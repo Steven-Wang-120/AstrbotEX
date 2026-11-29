@@ -6,9 +6,11 @@ from types import MappingProxyType
 from .jev import JevBackend
 from .mock import MockBackend
 from .laya import LayaBackend
+from .structured import StructuredBackend
 
 
-BACKEND_FACTORIES = MappingProxyType({"mock": MockBackend, "jev": JevBackend, "laya": LayaBackend})
+BACKEND_FACTORIES = MappingProxyType({"mock": MockBackend, "jev": JevBackend, "laya": LayaBackend,
+                                      "structured": StructuredBackend})
 
 
 def backend_names() -> tuple[str, ...]:

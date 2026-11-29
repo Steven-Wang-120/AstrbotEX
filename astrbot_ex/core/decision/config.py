@@ -327,7 +327,7 @@ class DecisionConfigStore:
         if not isinstance(raw, dict) or set(raw) != set(defaults):
             raise ManagementError("invalid_config", 400)
         value = copy.deepcopy(raw)
-        if not isinstance(value["backend"], str) or value["backend"] not in {"mock", "jev", "laya"}:
+        if not isinstance(value["backend"], str) or value["backend"] not in {"mock", "jev", "laya", "structured"}:
             raise ManagementError("unknown_backend", 400)
         if not isinstance(value["mock"], dict) or set(value["mock"]) != {"kind"} or not isinstance(value["mock"]["kind"], str) or value["mock"]["kind"] not in {
                 "wait", "request_replan", "start", "cancel"}:

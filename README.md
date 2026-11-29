@@ -227,6 +227,14 @@ D:\Code\AstrBotEX
 
 `plugins/` 目录包含六个分类目录，当前仅内置一个 YOLO 视觉插件（`astrbotex_embedded_yolo_vision_plugin`），默认不启用。其他插件需要从 EXplugin 项目部署或自行开发。
 
+### 上层结构化动作
+
+在 Dashboard 的「决策」页选择「上层结构化动作」并保存。启用 EX 前可测试本地入口；它需要恰好一个已启用且就绪的动作插件，测试本身不会调用模型或执行动作。
+
+可信上层通过控制通道调用 `upper.steps.inject`，为每个指令段提供插件能识别的 `structured_action` 对象。原有的 `text` 字段仍然必填。动作由插件声明，可通过 `upper.capabilities.get` 查询；批次进度通过 `upper.primitives.get` 查询。`injected` 回执表示首段已绑定，执行结果以进度为准。仅发送文字的 A.E.B 版本需要先适配该字段。
+
+插件可通过 `create_primitive_provider(observations, registry)` 提供 `catalog`、`bind_structured(action)` 和 `execution_params(binding)`，并可选提供 `tool_definitions()`。绑定函数返回状态为 `ready` 的对象时必须给出该插件声明的 `action_id`；执行参数仍经 EX 原有动作准入检查。
+
 ## 开发与测试
 
 ### 运行测试

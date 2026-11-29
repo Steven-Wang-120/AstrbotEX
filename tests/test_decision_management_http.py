@@ -152,6 +152,43 @@ class DecisionManagementHTTPTests(ManagementHTTPFixture, unittest.TestCase):
             set_mode.assert_not_called()
         self.assert_idle()
 
+    def test_structured_config_probes_and_activates_without_model_or_credentials(self):
+        from types import SimpleNamespace
+
+        config = self.get_config()["saved"]
+        config["backend"] = "structured"
+        code, _, _ = self.write("/config", {"config": config})
+        self.assertEqual(code, 200)
+        code, missing, _ = self.write("/test", {"provider": "structured"})
+        self.assertEqual(code, 202)
+        self.assertEqual(self.operation(missing)["result"]["error_code"], "primitive_provider_unavailable")
+        self.assert_idle()
+
+        provider = SimpleNamespace(catalog={}, bind_structured=lambda command: command,
+                                   execution_params=lambda binding: binding["params"])
+        self.server.decision_service.set_primitive_owner(
+            SimpleNamespace(create_primitive_provider=lambda *_: provider), None, owner_id="fixture")
+        code, probe, _ = self.write("/test", {"provider": "structured"})
+        self.assertEqual(code, 202)
+        result = self.operation(probe)["result"]
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["network_called"])
+        self.assertFalse(result["inference_called"])
+        self.assertTrue(result["binding"]["current_config_verified"])
+        self.assert_idle()
+        _, view, _ = self.request("/api/v1/ex/decision/view")
+        self.assertTrue(view["ex"]["can_start"])
+
+        code, activation, _ = self.write("/mode", {"mode": "execute"})
+        self.assertEqual(code, 202)
+        self.assertEqual(self.operation(activation)["state"], "succeeded")
+        self.assertEqual(self.server.decision_service.status()["mode"], "execute")
+        self.assertEqual(self.server.action_ledger.list_commands().result(1), ())
+        code, stop, _ = self.write("/stop", {"reason": "test_completed"})
+        self.assertEqual(code, 202)
+        self.assertEqual(self.operation(stop)["state"], "succeeded")
+        self.assert_idle()
+
     def test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite(self):
         original = self.get_config()
         barrier, results = threading.Barrier(3), []

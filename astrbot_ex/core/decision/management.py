@@ -283,7 +283,7 @@ class DecisionManagement:
         saved = self.store.saved
         name = config["backend"]
         reference = saved.get("secret_ref" if name == "jev" else "laya_secret_ref")
-        saved_key = self.store.secrets.read(reference) if name != "mock" else ""
+        saved_key = self.store.secrets.read(reference) if name in {"jev", "laya"} else ""
         binding = {"config_matches_saved": config == saved,
                    "session_matches": operation["ex_session"] == self.store.ex_session == self.service.goals.ex_session,
                    "provider_matches_saved": name == saved["backend"],
@@ -292,8 +292,12 @@ class DecisionManagement:
                    "current": self._current(operation) and not self.store.storage_uncertain and
                               operation.get("_probe_sequence") == self._probe_sequence}
         result = operation.get("result") or {}
-        binding["current_config_verified"] = (name != "mock" and result.get("ok") is True and
-            result.get("inference_ok") is True and all(binding.values()) and self._provider_fault() is None)
+        if name == "structured":
+            verified = self.service.primitive_input_status()[0]
+        else:
+            verified = name != "mock" and result.get("inference_ok") is True
+        binding["current_config_verified"] = (verified and result.get("ok") is True
+            and all(binding.values()) and self._provider_fault() is None)
         return binding
 
     def operation(self, operation_id):
@@ -437,6 +441,8 @@ class DecisionManagement:
         name = config["backend"]
         if name == "mock":
             return create_backend("mock", **config["mock"])
+        if name == "structured":
+            return create_backend("structured")
         if probe:
             if name == "jev":
                 config = copy.deepcopy(config)
@@ -571,6 +577,10 @@ class DecisionManagement:
                     if self.controller is None:
                         raise ManagementError("runtime_controller_unavailable")
                     name = config["backend"]
+                    if name == "structured":
+                        ready, reason = self.service.primitive_input_status()
+                        if not ready:
+                            raise ManagementError(reason)
                     if name in {"jev", "laya"}:
                         reference = config["secret_ref" if name == "jev" else "laya_secret_ref"]
                         try:
@@ -739,7 +749,7 @@ class DecisionManagement:
         self._assert_current(operation)
         name = config["backend"]
         probe_config = copy.deepcopy(config)
-        if name != "mock":
+        if name in {"jev", "laya"}:
             # Explicit test authorization is temporary and cannot open execution.
             probe_config[name]["allow_live_http"] = True
         backend = self._make_backend(probe_config, probe=True, secret=credential)
@@ -747,6 +757,9 @@ class DecisionManagement:
             result = backend.probe() if name != "mock" else {
                 "ok": True, "probe_supported": False, "network_called": False,
                 "inference_called": False, "inference_ok": False, "error_code": None}
+            if name == "structured":
+                ready, reason = self.service.primitive_input_status()
+                result.update(ok=ready, error_code=reason or None)
             with self._lock:
                 self._assert_current(operation)
                 if sequence != self._probe_sequence:
@@ -754,11 +767,12 @@ class DecisionManagement:
                 operation["_probe_config"] = copy.deepcopy(config)
                 operation["_probe_credential"] = credential
                 binding = self._probe_binding(operation, config, credential)
-                binding["current_config_verified"] = (name != "mock" and result.get("ok") is True and
-                    result.get("inference_ok") is True and all(v for k, v in binding.items()
-                                                               if k != "current_config_verified"))
+                if name != "structured":
+                    binding["current_config_verified"] = (name != "mock" and result.get("ok") is True and
+                        result.get("inference_ok") is True and all(v for k, v in binding.items()
+                                                                   if k != "current_config_verified"))
                 code = result.get("error_code")
-                return {**result, "provider": name, "scope": "fixed_wait_inference" if name != "mock" else "local_constructor",
+                return {**result, "provider": name, "scope": "fixed_wait_inference" if name in {"jev", "laya"} else "local_constructor",
                         "error_category": "authentication" if code in {"http_401", "http_403", "missing_secret", "missing_or_invalid_secret"} else
                                           "inference" if code else None,
                         "binding": binding}
@@ -943,7 +957,7 @@ class DecisionManagement:
                      "failed" if quarantine or fault or provider_fault else "running" if self._running() else
                      "failed" if self._activation_error else "disabled")
             runtime_live = self.controller is not None and self.controller.runtime.state.value != "idle"
-            can_start = (self.store.saved["backend"] in {"jev", "laya"} and state in {"disabled", "failed"} and
+            can_start = (self.store.saved["backend"] in {"jev", "laya", "structured"} and state in {"disabled", "failed"} and
                          status["mode"] == "disabled" and not runtime_live and not status["blocked"] and
                          not quarantine and not fault and provider_fault not in {"restart_required", "ownership_unknown"})
             return {"schema_version": 1, "ex_session": self.store.ex_session, "revision": self.store.revision,
@@ -969,7 +983,9 @@ class DecisionManagement:
                 {"name": "laya", "probe": "health and fixed wait-only inference",
                  "model": defaults["laya"]["service_connection"]["model"],
                  "revision": defaults["laya"]["revision"], "connection_modes": ["external", "owned"],
-                 "execution_requires": "production backend gate; generation guard for owned"}]
+                 "execution_requires": "production backend gate; generation guard for owned"},
+                {"name": "structured", "probe": "local action provider",
+                 "input": "structured_action", "execution_requires": "enabled action provider and runtime gate"}]
 
     def actions(self, query):
         limit = self._page_int(query, "limit", 20, maximum=100)
@@ -1134,16 +1150,18 @@ class DecisionManagement:
                     config = self.store.validate(body["config"] if "config" in body else self.store.saved)
                     if "provider" in body:
                         provider = body["provider"]
-                        if not isinstance(provider, str) or provider not in {"jev", "laya"}:
-                            raise ManagementError("invalid_secret_provider", 400)
+                        if not isinstance(provider, str) or provider not in {"jev", "laya", "structured"}:
+                            raise ManagementError("invalid_test_provider", 400)
                         config["backend"] = provider
                     provider = config["backend"]
                     credential = body.get("value")
                     if credential is not None:
+                        if provider == "structured":
+                            raise ManagementError("invalid_secret_provider", 400)
                         credential = self.store.secrets.remember(credential)
                     else:
                         reference = config["secret_ref" if provider == "jev" else "laya_secret_ref"]
-                        credential = self.store.secrets.read(reference) if provider != "mock" else ""
+                        credential = self.store.secrets.read(reference) if provider in {"jev", "laya"} else ""
                     sequence = self._probe_sequence + 1
                     result = self._submit("test", lambda op: self._test(op, config, credential, sequence),
                                           supersede=False, probe_sequence=sequence)

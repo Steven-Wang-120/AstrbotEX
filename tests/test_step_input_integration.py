@@ -39,6 +39,7 @@ from astrbot_ex.core.plugin_actor import PluginActor
 from astrbot_ex.core.step_input import (
     METHOD_CAPABILITIES,
     METHOD_INJECT,
+    METHOD_PRIMITIVES,
     SCHEMA,
     StepInputIngress,
     StepInputLog,
@@ -452,7 +453,7 @@ class ControlLoopbackTest(unittest.TestCase):
         self.assertEqual(body["schema"], SCHEMA)
         self.assertTrue(body["input_ready"])
         self.assertEqual(body["ex_session"], SESSION)
-        self.assertEqual(body["methods"], [METHOD_CAPABILITIES, METHOD_INJECT])
+        self.assertEqual(body["methods"], [METHOD_CAPABILITIES, METHOD_INJECT, METHOD_PRIMITIVES])
 
     def test_three_segments_arrive_verbatim_in_order(self) -> None:
         peer = self._start()

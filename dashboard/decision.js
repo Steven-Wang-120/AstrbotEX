@@ -1,6 +1,7 @@
 /* C07 consumes the frozen management contract; business state comes only from /view. */
 window.DecisionPage = (() => {
   const BASE = '/api/v1/ex/decision';
+  const PROVIDERS = ['jev','laya','structured'];
   const TERMINAL = new Set(['succeeded', 'failed', 'blocked', 'superseded', 'unavailable']);
   const CONNECTION = {unverified:'尚未验证', testing:'正在验证', verified:'连接已验证', failed:'连接失败', disconnected:'连接已断开'};
   const EX = {disabled:'已停用', starting:'启动中', running:'已启用', stopping:'停止中', failed:'启用失败', uncertain:'状态暂不可确认'};
@@ -17,6 +18,9 @@ window.DecisionPage = (() => {
     invalid_service_connection:'请检查服务地址和连接配置。', invalid_base_url:'请检查服务地址。',
     invalid_auth_mode:'请检查服务认证方式。', http_401:'供应商认证失败，请检查密钥。', http_403:'供应商拒绝访问，请检查权限。',
     deadline_exceeded:'测试超时，草稿已保留。', service_not_ready:'服务尚未就绪。', owned_service_not_ready:'自启服务尚未就绪。',
+    primitive_provider_unavailable:'请先安装并启用一个支持结构化动作的插件。',
+    multiple_primitive_providers:'请只启用一个支持结构化动作的插件。',
+    invalid_structured_provider:'结构化动作插件初始化失败。',
     restart_required:'服务需要恢复，请先停止 EX。', route_not_found:'状态暂不可获取。'};
   const state = {initialized:false, active:false, generation:0, readEpoch:0, session:null, config:null, projection:null,
     stale:true, timer:null, flight:null, opTimer:null, opFlight:null, controllers:new Set(), operations:new Map(),
@@ -111,7 +115,7 @@ window.DecisionPage = (() => {
   function render() {
     text('decisionFreshness',!authenticated()?'等待管理凭据':state.stale?'状态暂不可确认':'当前状态已读取');
     const projection=state.stale?null:state.projection;
-    for(const provider of ['jev','laya']) {
+    for(const provider of PROVIDERS) {
       const selected=state.config?.saved.backend===provider;
       const button=el('decisionProvider'+provider);
       button.dataset.selected=String(selected);button.setAttribute('aria-pressed',String(selected));
@@ -141,13 +145,14 @@ window.DecisionPage = (() => {
     el('decisionTest').disabled=!ready || pending('test') || state.busy.has('save') || el('decisionSecretClear').checked;
     el('decisionReviewConfig').hidden=!(state.review || state.conflict);
     el('decisionReviewConfig').disabled=!state.config || state.busy.has('save');
-    for(const input of el('decisionConfigForm').querySelectorAll('input,select'))input.disabled=state.busy.has('save');
-    el('decisionSecret').disabled=state.busy.has('save') || el('decisionSecretClear').checked;
+    const editingModel=state.modalProvider!=='structured' && !state.busy.has('save');
+    for(const input of el('decisionConfigForm').querySelectorAll('input,select'))input.disabled=!editingModel;
+    el('decisionSecret').disabled=!editingModel || el('decisionSecretClear').checked;
   }
   function invalidateTest() {state.draftVersion++;state.testSequence++;state.testMessage='';}
   function changed() {invalidateTest();syncDraft();renderModal();updateButtons();}
   function syncDraft() {
-    if(!state.draft)return;
+    if(!state.draft || state.modalProvider==='structured')return;
     const provider=state.modalProvider, connection=state.draft[provider].service_connection;
     connection.base_url=el('decisionAddress').value.trim();connection.model=el('decisionModel').value;
     if(provider==='laya') {
@@ -156,8 +161,12 @@ window.DecisionPage = (() => {
     }
   }
   function populateModal() {
-    const provider=state.modalProvider, connection=state.draft[provider].service_connection;
-    text('decisionModalTitle',(provider==='jev'?'Jev':'Laya')+' 配置');
+    const provider=state.modalProvider, connection=state.draft[provider]?.service_connection;
+    text('decisionModalTitle',({jev:'Jev',laya:'Laya',structured:'上层结构化动作'})[provider]+' 配置');
+    if(provider==='structured') {
+      el('decisionSecret').value='';el('decisionSecretClear').checked=false;
+      renderModal();updateButtons();return;
+    }
     el('decisionAddress').value=connection.base_url;
     const option=document.createElement('option');option.value=provider==='jev'?'jev-1.13.0':'typed-decisions';option.textContent=option.value;
     el('decisionModel').replaceChildren(option);el('decisionModel').value=connection.model;
@@ -171,10 +180,15 @@ window.DecisionPage = (() => {
   }
   function renderModal() {
     if(!state.modalProvider)return;
+    const direct=state.modalProvider==='structured';
     const laya=state.modalProvider==='laya', owned=laya && el('decisionLayaMode').value==='owned';
+    for(const id of ['decisionAddress','decisionModel','decisionSecret','decisionSecretClear'])el(id).closest('label').hidden=direct;
+    el('decisionAddress').required=el('decisionModel').required=!direct;
+    el('decisionSecretState').hidden=direct;
+    text('decisionProbeHint',direct?'测试只检查本地动作插件，不启动任务。':'测试会调用一次模型，可能产生费用；不会保存配置或启动任务。');
     el('decisionLayaFields').hidden=!laya;el('decisionOwnedFields').hidden=!owned;
     el('decisionPython').required=el('decisionCache').required=el('decisionDevice').required=owned;
-    text('decisionServiceHint',!laya?'仅支持固定模型版本。':owned?'EX 只管理自行启动的服务。请填写已安装的真实部署信息。':'连接已启动的服务；停止 EX 不会终止外部服务。');
+    text('decisionServiceHint',direct?'上层需发送动作 ID 和参数。EX 会交给已启用的插件校验。':!laya?'仅支持固定模型版本。':owned?'EX 只管理自行启动的服务。请填写已安装的真实部署信息。':'连接已启动的服务；停止 EX 不会终止外部服务。');
     text('decisionSecretState',state.config?.secrets[state.modalProvider]?.configured?'已设置密钥；留空保留。':'尚未设置密钥；留空不修改。');
     text('decisionConfigNote',state.review?'会话或凭据已变化，请核对草稿。':state.conflict?'服务器配置已变化，草稿已保留。':dirty()?'有未保存的修改。':'配置与已保存内容一致。');
     text('decisionTestResult',state.testMessage);
@@ -187,7 +201,7 @@ window.DecisionPage = (() => {
     state.draft=clone(state.config.saved);state.draftBase=clone(state.config.saved);state.draft.backend=provider;
     state.draftRevision=state.config.revision;state.conflict=state.review=false;invalidateTest();populateModal();
     if(!el('decisionModal').open)el('decisionModal').showModal();
-    el('decisionAddress').focus();
+    el(provider==='structured'?'decisionTest':'decisionAddress').focus();
   }
   function closeModal(force=false) {
     if(!force && (state.busy.has('save') || !discardAllowed()))return false;
@@ -197,8 +211,10 @@ window.DecisionPage = (() => {
   }
   function reviewConfig() {
     if(!state.config || !state.draft)return;
-    const provider=state.modalProvider, connection=clone(state.draft[provider].service_connection), deployment=clone(state.draft.laya.deployment);
-    state.draft=clone(state.config.saved);state.draft.backend=provider;state.draft[provider].service_connection=connection;
+    const provider=state.modalProvider, previous=state.draft;
+    const deployment=clone(previous.laya.deployment);
+    state.draft=clone(state.config.saved);state.draft.backend=provider;
+    if(provider!=='structured')state.draft[provider].service_connection=clone(previous[provider].service_connection);
     if(provider==='laya')state.draft.laya.deployment=deployment;
     state.draftBase=clone(state.config.saved);state.draftRevision=state.config.revision;state.conflict=state.review=false;
     invalidateTest();renderModal();updateButtons();
@@ -206,6 +222,7 @@ window.DecisionPage = (() => {
   function validateDraft() {
     syncDraft();
     if(!el('decisionConfigForm').reportValidity())return false;
+    if(state.modalProvider==='structured')return true;
     try {
       const url=new URL(state.draft[state.modalProvider].service_connection.base_url);
       if(url.username || url.password || url.search || url.hash || !['http:','https:'].includes(url.protocol))throw new Error();
@@ -230,7 +247,7 @@ window.DecisionPage = (() => {
       const result=await request('/config',{ex_session:state.session,expected_revision:state.draftRevision,config});
       if(!current(captured))return;
       receiveConfig(result.data);committed=true;
-      await request('/secret',{ex_session:captured.session,expected_revision:result.data.revision,provider,action,...(action==='set'?{value}:{})});
+      if(provider!=='structured')await request('/secret',{ex_session:captured.session,expected_revision:result.data.revision,provider,action,...(action==='set'?{value}:{})});
       if(!current(captured))return;
       receiveConfig((await request('/config')).data);
       closeModal(true);message('配置已保存；尚未启用 EX。');schedule(0);
@@ -277,8 +294,9 @@ window.DecisionPage = (() => {
           if(!TERMINAL.has(op.state))continue;
           if(op.kind==='test' && validBinding(op.binding)) {
             const result=data.operation.result;
-            const success=op.state==='succeeded' && result?.ok===true && result?.inference_ok===true;
-            state.testMessage=success?(result.binding?.current_config_verified===true?'当前草稿测试通过，已保存连接已验证。':'当前草稿测试通过；不代表已保存连接已验证。'):
+            const local=result?.provider==='structured';
+            const success=op.state==='succeeded' && result?.ok===true && (local || result?.inference_ok===true);
+            state.testMessage=success?(local?'本地结构化动作入口可用。':result.binding?.current_config_verified===true?'当前草稿测试通过，已保存连接已验证。':'当前草稿测试通过；不代表已保存连接已验证。'):
               result?.health_ok===true && result?.error_code==='http_401'?'服务可达，但供应商认证失败。':errorMessage({code:result?.error_code || data.operation.error_code});
           } else if(op.kind!=='test')message(op.state==='succeeded'?'操作已完成，正在读取实际状态。':errorMessage({code:data.operation.error_code}),'');
           schedule(0);
@@ -302,7 +320,7 @@ window.DecisionPage = (() => {
   }
   function init() {
     if(state.initialized)return;state.initialized=true;
-    for(const provider of ['jev','laya'])el('decisionProvider'+provider).addEventListener('click',()=>openProvider(provider));
+    for(const provider of PROVIDERS)el('decisionProvider'+provider).addEventListener('click',()=>openProvider(provider));
     for(const input of el('decisionConfigForm').querySelectorAll('input,select'))input.addEventListener('input',changed);
     el('decisionConfigForm').addEventListener('submit',event=>{event.preventDefault();save();});
     el('decisionModal').addEventListener('cancel',event=>{event.preventDefault();closeModal();});
