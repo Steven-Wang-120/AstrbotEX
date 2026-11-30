@@ -1,0 +1,13 @@
+{
+  "policy_id": "approach",
+  "group": "A",
+  "missing_evidence": "unknown",
+  "required_evidence": [
+    "same_target_fresh",
+    "approach_pose_measured"
+  ],
+  "profile_refs": [
+    "approach.pose_tolerance"
+  ],
+  "requires_semantic_verification": true
+}

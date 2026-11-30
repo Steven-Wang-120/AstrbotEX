@@ -720,6 +720,8 @@ class LocalPluginManager:
                 bindings=config.get("ros2", {}).get("bindings", {}),
             ),
         )
+        if record.manifest.id in {"jetmax_navigation","jetmax_basic_actions","jetmax_joint"}:
+            context.jetmax_execution = lambda cmd: self.jetmax_owner_context(record.manifest.id,cmd)
         record.ros = context.ros
         factory = getattr(module, "create_plugin", None)
         if callable(factory):
@@ -842,7 +844,11 @@ class LocalPluginManager:
                     optional_topics[item.get("action_id", "")] = item["topic"]
                 projected_actions.append({key: value for key, value in item.items() if key != "topic"})
             action_projection["actions"] = projected_actions
-        action_projection["ros2_ports"] = parse_ports(data.get("ros2"))
+        if data.get("id") in {"jetmax_joint", "jetmax_navigation", "jetmax_basic_actions"}:
+            from astrbot_ex.jetmax_language.registry import owner_ports
+            usable_ports, action_projection["ros2_ports"] = owner_ports(data)
+        else:
+            usable_ports = action_projection["ros2_ports"] = parse_ports(data.get("ros2"))
         return PluginManifest(
             id=str(data.get("id", "")).strip(),
             name=str(data.get("name", "")).strip(),
@@ -864,7 +870,7 @@ class LocalPluginManager:
             publishes=self._parse_topics(data.get("publishes", [])),
             subscribes=self._parse_topics(data.get("subscribes", [])),
             actions=(self._parse_actions(data.get("actions", [])) if "action_api_version" not in data else []),
-            ros2_ports=parse_ports(data.get("ros2")),
+            ros2_ports=usable_ports,
             action_manifest_v2=(parse_action_manifest(action_projection, owner=data.get("id", ""))
                                 if "action_api_version" in data else None),
             v2_optional_topics=optional_topics,

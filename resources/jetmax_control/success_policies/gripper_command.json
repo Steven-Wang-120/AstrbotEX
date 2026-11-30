@@ -1,0 +1,13 @@
+{
+  "policy_id": "gripper_command",
+  "group": "A",
+  "missing_evidence": "unknown",
+  "required_evidence": [
+    "command_written",
+    "pwm_command_matches"
+  ],
+  "profile_refs": [
+    "gripper_command.pwm_range"
+  ],
+  "requires_semantic_verification": true
+}

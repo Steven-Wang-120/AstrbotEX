@@ -1,0 +1,67 @@
+{
+  "type": "object",
+  "properties": {
+    "target_ref": {
+      "type": "object",
+      "properties": {
+        "camera_id": {
+          "type": "string",
+          "enum": [
+            "camera1",
+            "camera2"
+          ]
+        },
+        "source_epoch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "stream_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "frame_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "object_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "camera_id",
+        "source_epoch",
+        "stream_id",
+        "frame_id",
+        "object_id"
+      ],
+      "additionalProperties": false
+    },
+    "approach_mode": {
+      "type": "string",
+      "enum": [
+        "visual_servo",
+        "calibrated_pose"
+      ]
+    },
+    "clearance_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "target_ref",
+    "approach_mode",
+    "clearance_m",
+    "timeout_ms"
+  ],
+  "additionalProperties": false
+}

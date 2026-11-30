@@ -1254,6 +1254,7 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
         try:
             if hasattr(self, "connections"):
                 self.connections.set_step_input_handler(None)
+                self.connections.set_jetmax_handler(None)
                 self.connections.set_control_session_provider(None)
         except Exception as exc:
             errors.append(exc)
@@ -1264,6 +1265,8 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
                 errors.append(exc)
 
     def server_close(self) -> None:
+        if hasattr(self, "jetmax"):
+            self.jetmax.close()
         self._closing = True
         errors = []
         self._close_step_input(errors)
@@ -1524,6 +1527,8 @@ def build_server(host: str, port: int, tick_hz: float, *,
     )
     decision_management.action_prompts.legacy = server.bridge
     server.connections = connections
+    from astrbot_ex.jetmax_control_wiring import install as install_jetmax
+    server.jetmax = install_jetmax(server, data_root)
 
     def reload_instance_data() -> None:
         """Reload all in-memory state that is persisted by an instance snapshot."""

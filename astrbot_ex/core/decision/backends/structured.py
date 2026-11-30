@@ -7,6 +7,7 @@ class StructuredBackend:
 
     def __init__(self):
         self._closed = False
+        self.epoch = 0
 
     @property
     def execution_allowed(self):
@@ -24,7 +25,8 @@ class StructuredBackend:
         raise ValueError("structured_action_required")
 
     def cancel(self):
-        pass
+        self.epoch += 1
 
     def close(self):
+        self.epoch += 1
         self._closed = True

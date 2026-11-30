@@ -1,0 +1,43 @@
+{
+  "type": "object",
+  "properties": {
+    "frame_id": {
+      "type": "string",
+      "enum": [
+        "map",
+        "odom"
+      ]
+    },
+    "x_m": {
+      "type": "number"
+    },
+    "y_m": {
+      "type": "number"
+    },
+    "yaw_rad": {
+      "type": "number"
+    },
+    "xy_tolerance_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "yaw_tolerance_rad": {
+      "type": "number",
+      "minimum": 0
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "frame_id",
+    "x_m",
+    "y_m",
+    "yaw_rad",
+    "xy_tolerance_m",
+    "yaw_tolerance_rad",
+    "timeout_ms"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,66 @@
+{
+  "type": "object",
+  "properties": {
+    "target_ref": {
+      "type": "object",
+      "properties": {
+        "camera_id": {
+          "type": "string",
+          "enum": [
+            "camera1",
+            "camera2"
+          ]
+        },
+        "source_epoch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "stream_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "frame_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "object_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "camera_id",
+        "source_epoch",
+        "stream_id",
+        "frame_id",
+        "object_id"
+      ],
+      "additionalProperties": false
+    },
+    "target_grip_deg": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 89
+    },
+    "lift_profile_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "target_ref",
+    "target_grip_deg",
+    "lift_profile_ref",
+    "timeout_ms"
+  ],
+  "additionalProperties": false
+}

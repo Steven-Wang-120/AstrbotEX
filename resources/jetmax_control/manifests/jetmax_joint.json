@@ -1,0 +1,439 @@
+{
+  "id": "jetmax_joint",
+  "name": "JetMax joint control",
+  "version": "0.1.0",
+  "entry": "main.py",
+  "enabled_default": false,
+  "provides": [
+    "action_owner"
+  ],
+  "action_api_version": 2,
+  "observation_guide": "guide.md",
+  "observation_sources": {
+    "jetmax_joint.arm_base": {
+      "topic": "jetmax_joint.arm_base.state",
+      "max_age_ms": 200,
+      "required_fields": [
+        "joint",
+        "source_epoch",
+        "position_raw",
+        "feedback_valid",
+        "last_written_deg",
+        "sensor_timestamp_available"
+      ]
+    },
+    "jetmax_joint.arm_shoulder": {
+      "topic": "jetmax_joint.arm_shoulder.state",
+      "max_age_ms": 200,
+      "required_fields": [
+        "joint",
+        "source_epoch",
+        "position_raw",
+        "feedback_valid",
+        "last_written_deg",
+        "sensor_timestamp_available"
+      ]
+    },
+    "jetmax_joint.arm_elbow": {
+      "topic": "jetmax_joint.arm_elbow.state",
+      "max_age_ms": 200,
+      "required_fields": [
+        "joint",
+        "source_epoch",
+        "position_raw",
+        "feedback_valid",
+        "last_written_deg",
+        "sensor_timestamp_available"
+      ]
+    },
+    "jetmax_joint.gripper": {
+      "topic": "jetmax_joint.gripper.state",
+      "max_age_ms": 200,
+      "required_fields": [
+        "joint",
+        "source_epoch",
+        "position_raw",
+        "feedback_valid",
+        "last_written_deg",
+        "sensor_timestamp_available"
+      ]
+    }
+  },
+  "actions": [
+    {
+      "action_id": "jetmax_joint.arm_base.move_raw.v1",
+      "description": "Move arm_base to an absolute raw target; report measured servo position.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target_raw": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 14000
+          }
+        },
+        "required": [
+          "target_raw",
+          "duration_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_joint.arm_shoulder.move_raw.v1",
+      "description": "Move arm_shoulder to an absolute raw target; report measured servo position.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target_raw": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 14000
+          }
+        },
+        "required": [
+          "target_raw",
+          "duration_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_shoulder"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_joint.arm_elbow.move_raw.v1",
+      "description": "Move arm_elbow to an absolute raw target; report measured servo position.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target_raw": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 14000
+          }
+        },
+        "required": [
+          "target_raw",
+          "duration_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_elbow"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_joint.gripper.set_angle.v1",
+      "description": "Write a PWM2 command angle; no measured opening or grasp result.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "absolute",
+              "delta"
+            ]
+          },
+          "target_deg": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 89
+          },
+          "delta_deg": {
+            "type": "integer",
+            "minimum": -90,
+            "maximum": 90
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.gripper"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    }
+  ],
+  "ros2": {
+    "schema_version": 1,
+    "ports": [
+      {
+        "id": "arm_base_state",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_base/state",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 32,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "arm_base_move",
+        "direction": "action",
+        "message_types": [
+          "jetmax_joint_interfaces/action/MoveServoRaw"
+        ],
+        "default_topic": "/jetmax_hw/arm_base/move",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "response_timeout_sec": 20,
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "arm_base_stop",
+        "direction": "service",
+        "message_types": [
+          "jetmax_joint_interfaces/srv/StopJoint"
+        ],
+        "default_topic": "/jetmax_hw/arm_base/stop",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "safety_stop": true,
+        "response_timeout_sec": 2,
+        "queue": {
+          "capacity": 2,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 65536
+        }
+      },
+      {
+        "id": "arm_shoulder_state",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_shoulder/state",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 32,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "arm_shoulder_move",
+        "direction": "action",
+        "message_types": [
+          "jetmax_joint_interfaces/action/MoveServoRaw"
+        ],
+        "default_topic": "/jetmax_hw/arm_shoulder/move",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "response_timeout_sec": 20,
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "arm_shoulder_stop",
+        "direction": "service",
+        "message_types": [
+          "jetmax_joint_interfaces/srv/StopJoint"
+        ],
+        "default_topic": "/jetmax_hw/arm_shoulder/stop",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "safety_stop": true,
+        "response_timeout_sec": 2,
+        "queue": {
+          "capacity": 2,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 65536
+        }
+      },
+      {
+        "id": "arm_elbow_state",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_elbow/state",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 32,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "arm_elbow_move",
+        "direction": "action",
+        "message_types": [
+          "jetmax_joint_interfaces/action/MoveServoRaw"
+        ],
+        "default_topic": "/jetmax_hw/arm_elbow/move",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "response_timeout_sec": 20,
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "arm_elbow_stop",
+        "direction": "service",
+        "message_types": [
+          "jetmax_joint_interfaces/srv/StopJoint"
+        ],
+        "default_topic": "/jetmax_hw/arm_elbow/stop",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "safety_stop": true,
+        "response_timeout_sec": 2,
+        "queue": {
+          "capacity": 2,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 65536
+        }
+      },
+      {
+        "id": "gripper_state",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/gripper/state",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 32,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "gripper_move",
+        "direction": "action",
+        "message_types": [
+          "jetmax_joint_interfaces/action/SetGripperAngle"
+        ],
+        "default_topic": "/jetmax_hw/gripper/set_angle",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "response_timeout_sec": 20,
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "gripper_stop",
+        "direction": "service",
+        "message_types": [
+          "jetmax_joint_interfaces/srv/StopJoint"
+        ],
+        "default_topic": "/jetmax_hw/gripper/stop",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "safety_stop": true,
+        "response_timeout_sec": 2,
+        "queue": {
+          "capacity": 2,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 65536
+        }
+      }
+    ]
+  }
+}

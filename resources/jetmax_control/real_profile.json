@@ -1,0 +1,11 @@
+{
+  "sensor_origin": "real",
+  "vision_annotations_ready": false,
+  "camera_to_base": null,
+  "calibrated_workspace": null,
+  "chassis": null,
+  "load": "unknown",
+  "stowed_raw_windows": null,
+  "dock_endpoint": null,
+  "action_limits": {}
+}

@@ -1,0 +1,374 @@
+{
+  "id": "jetmax_basic_actions",
+  "name": "jetmax_basic_actions",
+  "version": "0.1.0",
+  "entry": "main.py",
+  "enabled_default": false,
+  "provides": [
+    "action_owner"
+  ],
+  "action_api_version": 2,
+  "actions": [
+    {
+      "action_id": "jetmax_basic_actions.search.v1",
+      "description": "search",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target_query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "scan_viewpoints_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "max_duration_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "target_query",
+          "scan_viewpoints_ref",
+          "max_duration_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_basic_actions.approach.v1",
+      "description": "approach",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target_ref": {
+            "type": "object",
+            "properties": {
+              "camera_id": {
+                "type": "string",
+                "enum": [
+                  "camera1",
+                  "camera2"
+                ]
+              },
+              "source_epoch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "stream_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "frame_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "object_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "camera_id",
+              "source_epoch",
+              "stream_id",
+              "frame_id",
+              "object_id"
+            ],
+            "additionalProperties": false
+          },
+          "approach_mode": {
+            "type": "string",
+            "enum": [
+              "visual_servo",
+              "calibrated_pose"
+            ]
+          },
+          "clearance_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "target_ref",
+          "approach_mode",
+          "clearance_m",
+          "timeout_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_basic_actions.grasp.v1",
+      "description": "grasp",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target_ref": {
+            "type": "object",
+            "properties": {
+              "camera_id": {
+                "type": "string",
+                "enum": [
+                  "camera1",
+                  "camera2"
+                ]
+              },
+              "source_epoch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "stream_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "frame_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "object_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "camera_id",
+              "source_epoch",
+              "stream_id",
+              "frame_id",
+              "object_id"
+            ],
+            "additionalProperties": false
+          },
+          "target_grip_deg": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 89
+          },
+          "lift_profile_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "target_ref",
+          "target_grip_deg",
+          "lift_profile_ref",
+          "timeout_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_basic_actions.place.v1",
+      "description": "place",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "destination_pose": {
+            "type": "object",
+            "properties": {
+              "frame_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "x_m": {
+                "type": "number"
+              },
+              "y_m": {
+                "type": "number"
+              },
+              "z_m": {
+                "type": "number"
+              },
+              "yaw_rad": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "frame_id",
+              "x_m",
+              "y_m",
+              "z_m",
+              "yaw_rad"
+            ],
+            "additionalProperties": false
+          },
+          "destination_region_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "release_deg": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 89
+          }
+        },
+        "required": [
+          "release_deg"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    }
+  ],
+  "ros2": {
+    "schema_version": 1,
+    "ports": [
+      {
+        "id": "arm_base_move",
+        "direction": "action",
+        "message_types": [
+          "jetmax_joint_interfaces/action/MoveServoRaw"
+        ],
+        "default_topic": "/jetmax_hw/arm_base/move",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "arm_shoulder_move",
+        "direction": "action",
+        "message_types": [
+          "jetmax_joint_interfaces/action/MoveServoRaw"
+        ],
+        "default_topic": "/jetmax_hw/arm_shoulder/move",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "arm_elbow_move",
+        "direction": "action",
+        "message_types": [
+          "jetmax_joint_interfaces/action/MoveServoRaw"
+        ],
+        "default_topic": "/jetmax_hw/arm_elbow/move",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "gripper_move",
+        "direction": "action",
+        "message_types": [
+          "jetmax_joint_interfaces/action/SetGripperAngle"
+        ],
+        "default_topic": "/jetmax_hw/gripper/set_angle",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      }
+    ]
+  },
+  "observation_guide": "guide.md"
+}
