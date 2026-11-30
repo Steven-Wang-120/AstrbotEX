@@ -23,6 +23,7 @@ from astrbot_ex.core.decision.instruction_input import (
 from astrbot_ex.core.step_input import (
     METHOD_CAPABILITIES,
     METHOD_INJECT,
+    METHOD_PRIMITIVES,
     SCHEMA,
     StepInputError,
     StepInputIngress,
@@ -317,13 +318,14 @@ class IngressTest(unittest.TestCase):
             ex_session="current-ex-session",
         )
 
-    def _ingress(self, service=None, *, trusted=None, capacity=8, request_budget=0.6):
+    def _ingress(self, service=None, *, trusted=None, capacity=8, request_budget=0.6, registered_actions=None):
         service = service or FakeService()
         log = StepInputLog(self.path)
         ingress = StepInputIngress(
             log=log,
             adapter=DecisionInstructionInput(service),
             trusted_context=lambda connection_id: trusted if trusted is not None else self.trusted,
+            registered_actions=registered_actions,
             queue_capacity=capacity,
             request_budget_sec=request_budget,
             worker_budget_sec=2.0,
@@ -361,7 +363,7 @@ class IngressTest(unittest.TestCase):
         self.assertIsNone(binary)
         self.assertTrue(result["ok"])
         self.assertEqual(result["schema"], SCHEMA)
-        self.assertEqual(result["methods"], [METHOD_CAPABILITIES, METHOD_INJECT])
+        self.assertEqual(result["methods"], [METHOD_CAPABILITIES, METHOD_INJECT, METHOD_PRIMITIVES])
         self.assertTrue(result["input_ready"])
         self.assertEqual(result["ex_session"], "current-ex-session")
         self.assertEqual(result["limits"]["max_segments"], 64)
@@ -373,6 +375,30 @@ class IngressTest(unittest.TestCase):
         self.assertFalse(result["input_ready"])
         self.assertEqual(result["input_ready_reason"], "backend_unsupported")
         self.assertNotEqual(result["backend"], "mock")
+
+    def test_registered_actions_only_on_explicit_trusted_control_request(self):
+        rows = [{"action_id": "arm.move.v2", "available": True},
+                {"action_id": "lamp.set.v1", "available": False}]
+        calls = []
+        def read_registered():
+            calls.append(True)
+            return rows
+
+        ingress, _, service = self._ingress(registered_actions=read_registered)
+        result, _ = ingress.handle("c1", METHOD_CAPABILITIES, {})
+        self.assertNotIn("registered_actions", result)
+        self.assertEqual(calls, [])
+        request = {"include_registered_actions": True}
+        result, _ = ingress.handle("c1", METHOD_CAPABILITIES, request)
+        self.assertEqual(result["registered_actions"], rows)
+        self.assertEqual(calls, [True])
+        self.assertFalse(service.calls)
+
+        untrusted, _, _ = self._ingress(registered_actions=read_registered)
+        untrusted._trusted_context = lambda connection_id: None
+        result, _ = untrusted.handle("c1", METHOD_CAPABILITIES, request)
+        self.assertEqual(result["error"]["code"], "session_mismatch")
+        self.assertEqual(calls, [True])
 
     def test_capabilities_report_missing_local_identity(self) -> None:
         ingress, _, _ = self._ingress(trusted=build_trusted_context(

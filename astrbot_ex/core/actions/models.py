@@ -1529,6 +1529,7 @@ class ActionDeclarationV2:
     max_duration_ms: int | None = None
     cancel_timeout_ms: int | None = None
     danger: str = "low"
+    prompt: str = ""
 
     def supports(self, operation: str) -> bool:
         return operation in self.operations
@@ -1548,6 +1549,8 @@ class ActionDeclarationV2:
             data["max_duration_ms"] = self.max_duration_ms
         if self.cancel_timeout_ms is not None:
             data["cancel_timeout_ms"] = self.cancel_timeout_ms
+        if self.prompt:
+            data["prompt"] = self.prompt
         return data
 
 
@@ -1583,7 +1586,7 @@ class ActionManifestV2:
 
 def _validate_action_declaration(owner: str, raw: Any, path: str) -> ActionDeclarationV2:
     item = require_object(raw, path)
-    _reject_unknown_fields(item, frozenset({"action_id", "description", "schema", "resources", "operations", "requires_runtime_state", "requires_observations", "max_duration_ms", "cancel_timeout_ms", "danger"}), path)
+    _reject_unknown_fields(item, frozenset({"action_id", "description", "schema", "resources", "operations", "requires_runtime_state", "requires_observations", "max_duration_ms", "cancel_timeout_ms", "danger", "prompt"}), path)
     action_id = require_id(item.get("action_id"), f"{path}.action_id")
     if _ACTION_ID_RE.match(action_id) is None:
         reject(ErrorCode.INVALID_ACTION_ID, f"{path}.action_id", f"invalid action_id: {action_id}")
@@ -1594,6 +1597,9 @@ def _validate_action_declaration(owner: str, raw: Any, path: str) -> ActionDecla
             f"action_id must be owned by '{owner}': {action_id}",
         )
     description = require_text(item.get("description"), f"{path}.description")
+    prompt = item.get("prompt", "")
+    if not isinstance(prompt, str) or len(prompt) > 4000:
+        reject(ErrorCode.INVALID_TYPE, f"{path}.prompt", "must be text of at most 4000 characters")
     schema = item.get("schema")
     if schema is None:
         reject(ErrorCode.MISSING_FIELD, f"{path}.schema", "is required")
@@ -1662,6 +1668,7 @@ def _validate_action_declaration(owner: str, raw: Any, path: str) -> ActionDecla
         max_duration_ms=max_duration_ms,
         cancel_timeout_ms=cancel_timeout_ms,
         danger=danger,
+        prompt=prompt.strip(),
     )
 
 

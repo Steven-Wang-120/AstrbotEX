@@ -55,6 +55,7 @@ try:  # B09 is a separate task; its absence is a dependency gap, not a failure.
     from astrbot_ex.core.step_input import (
         METHOD_CAPABILITIES,
         METHOD_INJECT,
+        METHOD_PRIMITIVES,
         StepInputIngress,
         StepInputLog,
         build_trusted_context,
@@ -234,6 +235,7 @@ class UpperControlCrossEndTests(unittest.TestCase):
             log=StepInputLog(self.log_path),
             adapter=DecisionInstructionInput(self.service),
             trusted_context=self.manager.control_trusted_context,
+            primitive_status=lambda: pipeline.status() if (pipeline := self.service.primitives) else {},
             request_budget_sec=2.0,
             worker_budget_sec=5.0,
         )
@@ -340,7 +342,7 @@ class UpperControlCrossEndTests(unittest.TestCase):
         self.assertTrue(body["ok"])
         self.assertEqual(body["schema"], SCHEMA)
         self.assertEqual(body["visibility"], "decision_only")
-        self.assertEqual(body["methods"], [METHOD_CAPABILITIES, METHOD_INJECT])
+        self.assertEqual(body["methods"], [METHOD_CAPABILITIES, METHOD_INJECT, METHOD_PRIMITIVES])
         self.assertTrue(body["input_ready"], body.get("input_ready_reason"))
         self.assertEqual(body["ex_session"], SESSION)
         self.assertEqual(body["backend"], "JevBackend")
@@ -573,6 +575,48 @@ class UpperControlCrossEndTests(unittest.TestCase):
 
 
 @unittest.skipUnless(B09_AVAILABLE, B09_REASON)
+class StructuredUpperControlCrossEndTests(unittest.TestCase):
+    setUp = UpperControlCrossEndTests.setUp
+    _teardown = UpperControlCrossEndTests._teardown
+    start_control = UpperControlCrossEndTests.start_control
+    call = UpperControlCrossEndTests.call
+    assert_no_execution = UpperControlCrossEndTests.assert_no_execution
+
+    def _make_backend(self):
+        from astrbot_ex.core.decision.backends.structured import StructuredBackend
+        return StructuredBackend()
+
+    def test_structured_batch_is_bound_once_and_exposes_progress(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        action = {"action_id": "arm.move.v1", "params": {"meters": 3}}
+        provider = SimpleNamespace(
+            catalog={"actions": [action["action_id"]]},
+            bind_structured=Mock(return_value={"state": "ready", **action}),
+            execution_params=lambda binding: binding["params"],
+        )
+        self.service.set_primitive_owner(
+            SimpleNamespace(create_primitive_provider=lambda *_: provider), None, owner_id="arm")
+        payload = upper_batch(["Move arm"])
+        payload["segments"][0]["structured_action"] = action
+        peer = self.start_control()
+        response, _ = self.call(peer, METHOD_INJECT, payload)
+        self.assertEqual(response["phase"], "injected", response)
+        replay, _ = self.call(peer, METHOD_INJECT, payload)
+        self.assertTrue(replay["duplicate"])
+        payload["segments"][0]["structured_action"]["params"]["meters"] = 4
+        conflict, _ = self.call(peer, METHOD_INJECT, payload)
+        self.assertEqual(conflict["error_code"], "id_conflict")
+        self.assertEqual(provider.bind_structured.call_count, 1)
+
+        wait_until(lambda: self.service.primitives.phase == "bound", label="shadow batch bound")
+        status, _ = self.call(peer, METHOD_PRIMITIVES, {})
+        self.assertEqual(status["primitives"]["phase"], "bound")
+        self.assertEqual(status["primitives"]["owner"], "arm")
+        self.assert_no_execution()
+
+
 class BackendTransportCaptureTests(unittest.TestCase):
     """The real HTTP transport, not the injected one, posting to a local capture.
 

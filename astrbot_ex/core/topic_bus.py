@@ -77,15 +77,21 @@ class TopicBus:
         self._next_token = 1
 
     def publish(self, topic: str, message: TopicMessage) -> None:
+        self._stage_publish(topic, message)()
+
+    def _stage_publish(self, topic: str, message: TopicMessage) -> Callable[[], None]:
+        """Commit the message without invoking subscribers under a caller's control lock."""
         with self._lock:
             self._latest[topic] = message
             self._recent[topic].append(message)
             handlers = list(self._subscribers.get(topic, {}).values())
             inboxes = list(self._inboxes.get(topic, {}).values())
-        for inbox in inboxes:
-            inbox._put(message)
-        for handler in handlers:
-            handler(message)
+        def deliver():
+            for inbox in inboxes:
+                inbox._put(message)
+            for handler in handlers:
+                handler(message)
+        return deliver
 
     def publish_payload(
         self,

@@ -178,6 +178,7 @@ async function managementFetch(path, options = {}) {
     managementCredentialEpoch += 1;
     resetEventLogState();
     window.DecisionPage?.credentialChanged();
+    window.ActionsPage?.credentialChanged();
     if (state.eventSource) state.eventSource.close();
     setText("managementCredentialStatus", "凭据无效或已失效，请重新输入。");
     setEventConnection(false, "等待凭据");
@@ -205,6 +206,7 @@ async function applyManagementCredential() {
   resetEventLogState();
   const epoch = managementCredentialEpoch;
   window.DecisionPage?.credentialChanged();
+  window.ActionsPage?.credentialChanged();
   input.value = "";
   if (state.eventSource) state.eventSource.close();
   setText("managementCredentialStatus", "正在验证凭据；仅保存在本页内存。");
@@ -257,6 +259,7 @@ function parseHash() {
   }
   if (parts[0] === "connections") return { page: "connections" };
   if (parts[0] === "decision") return { page: "decision" };
+  if (parts[0] === "actions") return { page: "actions" };
   if (parts[0] === "environments") return { page: "environments" };
   if (parts[0] === "archives") return { page: "archives" };
   if (parts[0] === "logs") return { page: "logs" };
@@ -270,6 +273,7 @@ function writeHash(push = false) {
   if (state.activePage === "plugins") hash = `#/plugins/${state.activePluginTab}`;
   else if (state.activePage === "connections") hash = "#/connections";
   else if (state.activePage === "decision") hash = "#/decision";
+  else if (state.activePage === "actions") hash = "#/actions";
   else if (state.activePage === "environments") hash = "#/environments";
   else if (state.activePage === "archives") hash = "#/archives";
   else if (state.activePage === "connection" && state.activeConnectionId) {
@@ -290,6 +294,10 @@ function switchPage(page, options = {}) {
     writeHash();
     return;
   }
+  if (state.activePage === "actions" && page !== "actions" && window.ActionsPage?.leave() === false) {
+    writeHash();
+    return;
+  }
   state.activePage = page;
   document.querySelectorAll(".page").forEach((el) => el.classList.toggle("active", el.id === `page-${page}`));
   document.querySelectorAll(".nav-item[data-page]").forEach((el) => {
@@ -299,6 +307,7 @@ function switchPage(page, options = {}) {
   const fab = $("pluginUploadFab");
   if (fab) fab.hidden = page !== "plugins";
   if (page === "decision") window.DecisionPage?.enter();
+  if (page === "actions") window.ActionsPage?.enter();
   if (page === "plugins") renderPluginGrid();
   if (page === "logs") renderEvents();
   if (page === "plugin") renderPluginDashboard();
@@ -1648,7 +1657,7 @@ function setPluginDashboardTitle(text) {
 }
 
 window.addEventListener("beforeunload", (event) => {
-  if (state.configDirty || state.pubsubDirty || state.connectionDirty || environmentHasDrafts() || window.DecisionPage?.hasDraft()) {
+  if (state.configDirty || state.pubsubDirty || state.connectionDirty || environmentHasDrafts() || window.DecisionPage?.hasDraft() || window.ActionsPage?.hasDraft()) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -1658,6 +1667,7 @@ window.addEventListener("beforeunload", (event) => {
 
 function bindActions() {
   window.DecisionPage?.init();
+  window.ActionsPage?.init();
   setText("apiBaseLabel", API_BASE.replace(/^https?:\/\//, ""));
   $("managementCredentialApply").addEventListener("click", (event) =>
     runAction(event.currentTarget, "验证中", applyManagementCredential)
@@ -1829,6 +1839,7 @@ function bindActions() {
 
 async function applyRoute(route) {
   if (route.page === "decision") { switchPage("decision", { silent: true }); return; }
+  if (route.page === "actions") { switchPage("actions", { silent: true }); return; }
   if (route.page === "connection" && route.connectionId) {
     state.activeConnectionId = route.connectionId;
     state.connectionDirty = false;

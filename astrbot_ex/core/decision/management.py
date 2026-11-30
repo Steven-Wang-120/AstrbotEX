@@ -21,10 +21,11 @@ from urllib.parse import parse_qs, urlparse
 from ..serialization import to_jsonable
 from ..contracts import require_id, require_sequence
 from ..actions.ledger import OwnerBinding
+from .action_prompts import ActionPrompts
 from .backends.registry import create_backend
 from .backends.jev import API_HOST, API_PATH
 from .backends.connection import bearer_headers
-from .config import DecisionConfigStore, ManagementError
+from .config import SECRET_KEYS, DecisionConfigStore, ManagementError
 from .history import RequestHistory, display
 from .owned_laya import Deployment, OwnedLayaService
 
@@ -122,6 +123,8 @@ class DecisionManagement:
             cache=Path(os.environ.get("ASTRBOTEX_LAYA_CACHE", "/data/shared/AstrEX_project_data/models/pretrained/laya/hub")),
             output=self.data_root / "execution/laya", state_path=self.data_root / "execution/laya/service-state.json")
         self.store = DecisionConfigStore(self.data_root, self.service.goals.ex_session, port=deployment.port)
+        self.action_prompts = ActionPrompts(self.service.catalog, self.data_root)
+        self.service.configure_text_actions(self.action_prompts)
         self.credential_path = self.store.secrets.credential_path
         self._deployment = deployment
         self._laya = None
@@ -282,8 +285,7 @@ class DecisionManagement:
     def _probe_binding(self, operation, config, credential):
         saved = self.store.saved
         name = config["backend"]
-        reference = saved.get("secret_ref" if name == "jev" else "laya_secret_ref")
-        saved_key = self.store.secrets.read(reference) if name != "mock" else ""
+        saved_key = self.store.secrets.read(saved[SECRET_KEYS[name]]) if name in SECRET_KEYS else ""
         binding = {"config_matches_saved": config == saved,
                    "session_matches": operation["ex_session"] == self.store.ex_session == self.service.goals.ex_session,
                    "provider_matches_saved": name == saved["backend"],
@@ -292,8 +294,12 @@ class DecisionManagement:
                    "current": self._current(operation) and not self.store.storage_uncertain and
                               operation.get("_probe_sequence") == self._probe_sequence}
         result = operation.get("result") or {}
-        binding["current_config_verified"] = (name != "mock" and result.get("ok") is True and
-            result.get("inference_ok") is True and all(binding.values()) and self._provider_fault() is None)
+        if name == "structured":
+            verified = self.service.primitive_input_status()[0]
+        else:
+            verified = name != "mock" and result.get("inference_ok") is True
+        binding["current_config_verified"] = (verified and result.get("ok") is True
+            and all(binding.values()) and self._provider_fault() is None)
         return binding
 
     def operation(self, operation_id):
@@ -437,6 +443,8 @@ class DecisionManagement:
         name = config["backend"]
         if name == "mock":
             return create_backend("mock", **config["mock"])
+        if name == "structured":
+            return create_backend("structured")
         if probe:
             if name == "jev":
                 config = copy.deepcopy(config)
@@ -445,7 +453,7 @@ class DecisionManagement:
                 config = copy.deepcopy(config)
                 config["laya"].update(enabled=False, execution_enabled=False)
         backend_config = self.store.backend_config(name, config)
-        reference = config["secret_ref" if name == "jev" else "laya_secret_ref"]
+        reference = config[SECRET_KEYS[name]]
         credential = self.store.secrets.read(reference) if secret is None else secret
         kwargs = {"config": backend_config, "secret_provider": lambda: credential}
         if name == "laya":
@@ -479,8 +487,7 @@ class DecisionManagement:
                 self.laya.guard(self.laya.generation)
         gate_epoch, revision = context or (operation["_gate_epoch"], operation["framework_config_revision"])
         name = config["backend"]
-        reference = config.get("secret_ref" if name == "jev" else "laya_secret_ref")
-        credential = self.store.secrets.read(reference) if name in {"jev", "laya"} else None
+        credential = self.store.secrets.read(config[SECRET_KEYS[name]]) if name in SECRET_KEYS else None
         def factory():
             self._assert_current(operation)
             return self._make_backend(config, secret=credential)
@@ -571,8 +578,16 @@ class DecisionManagement:
                     if self.controller is None:
                         raise ManagementError("runtime_controller_unavailable")
                     name = config["backend"]
-                    if name in {"jev", "laya"}:
-                        reference = config["secret_ref" if name == "jev" else "laya_secret_ref"]
+                    if name == "structured":
+                        ready, reason = self.service.primitive_input_status()
+                        if not ready:
+                            raise ManagementError(reason)
+                    if name == "openai_json":
+                        ready, reason = self.service.text_action_status()
+                        if not ready:
+                            raise ManagementError(reason)
+                    if name in SECRET_KEYS:
+                        reference = config[SECRET_KEYS[name]]
                         try:
                             bearer_headers(config[name]["service_connection"]["auth_mode"],
                                            lambda: self.store.secrets.read(reference))
@@ -739,7 +754,7 @@ class DecisionManagement:
         self._assert_current(operation)
         name = config["backend"]
         probe_config = copy.deepcopy(config)
-        if name != "mock":
+        if name in {"jev", "laya"}:
             # Explicit test authorization is temporary and cannot open execution.
             probe_config[name]["allow_live_http"] = True
         backend = self._make_backend(probe_config, probe=True, secret=credential)
@@ -747,6 +762,9 @@ class DecisionManagement:
             result = backend.probe() if name != "mock" else {
                 "ok": True, "probe_supported": False, "network_called": False,
                 "inference_called": False, "inference_ok": False, "error_code": None}
+            if name == "structured":
+                ready, reason = self.service.primitive_input_status()
+                result.update(ok=ready, error_code=reason or None)
             with self._lock:
                 self._assert_current(operation)
                 if sequence != self._probe_sequence:
@@ -754,11 +772,12 @@ class DecisionManagement:
                 operation["_probe_config"] = copy.deepcopy(config)
                 operation["_probe_credential"] = credential
                 binding = self._probe_binding(operation, config, credential)
-                binding["current_config_verified"] = (name != "mock" and result.get("ok") is True and
-                    result.get("inference_ok") is True and all(v for k, v in binding.items()
-                                                               if k != "current_config_verified"))
+                if name != "structured":
+                    binding["current_config_verified"] = (name != "mock" and result.get("ok") is True and
+                        result.get("inference_ok") is True and all(v for k, v in binding.items()
+                                                                   if k != "current_config_verified"))
                 code = result.get("error_code")
-                return {**result, "provider": name, "scope": "fixed_wait_inference" if name != "mock" else "local_constructor",
+                return {**result, "provider": name, "scope": "fixed_wait_inference" if name in SECRET_KEYS else "local_constructor",
                         "error_category": "authentication" if code in {"http_401", "http_403", "missing_secret", "missing_or_invalid_secret"} else
                                           "inference" if code else None,
                         "binding": binding}
@@ -883,8 +902,8 @@ class DecisionManagement:
                 effective not in (saved, self._effective_config(saved, "execute"))):
             return None
         name = saved["backend"]
-        if name in {"jev", "laya"}:
-            reference = saved["secret_ref" if name == "jev" else "laya_secret_ref"]
+        if name in SECRET_KEYS:
+            reference = saved[SECRET_KEYS[name]]
             current_credential = self.store.secrets.read(reference)
             if not hmac.compare_digest((credential or "").encode(), (current_credential or "").encode()):
                 return None
@@ -943,7 +962,7 @@ class DecisionManagement:
                      "failed" if quarantine or fault or provider_fault else "running" if self._running() else
                      "failed" if self._activation_error else "disabled")
             runtime_live = self.controller is not None and self.controller.runtime.state.value != "idle"
-            can_start = (self.store.saved["backend"] in {"jev", "laya"} and state in {"disabled", "failed"} and
+            can_start = (self.store.saved["backend"] in {*SECRET_KEYS, "structured"} and state in {"disabled", "failed"} and
                          status["mode"] == "disabled" and not runtime_live and not status["blocked"] and
                          not quarantine and not fault and provider_fault not in {"restart_required", "ownership_unknown"})
             return {"schema_version": 1, "ex_session": self.store.ex_session, "revision": self.store.revision,
@@ -969,7 +988,11 @@ class DecisionManagement:
                 {"name": "laya", "probe": "health and fixed wait-only inference",
                  "model": defaults["laya"]["service_connection"]["model"],
                  "revision": defaults["laya"]["revision"], "connection_modes": ["external", "owned"],
-                 "execution_requires": "production backend gate; generation guard for owned"}]
+                 "execution_requires": "production backend gate; generation guard for owned"},
+                {"name": "structured", "probe": "local action provider",
+                 "input": "structured_action", "execution_requires": "enabled action provider and runtime gate"},
+                {"name": "openai_json", "probe": "fixed wait-only inference", "input": "text",
+                 "execution_requires": "registered actions and runtime gate"}]
 
     def actions(self, query):
         limit = self._page_int(query, "limit", 20, maximum=100)
@@ -1024,7 +1047,16 @@ class DecisionManagement:
     def after_restore(self):
         self.invalidate("configuration_restored")
         self.store.reload_after_restore()
+        self.action_prompts.reload()
         self.service.management_stop("configuration_restored")
+
+    def _action_preview(self, operation, config, instruction, draft):
+        self._assert_current(operation)
+        backend = self._make_backend(config, probe=True)
+        try:
+            return self.action_prompts.bind_text(backend, instruction, draft=draft)
+        finally:
+            backend.close()
 
     def _read_body(self, handler):
         length = handler.headers.get("Content-Length", "")
@@ -1087,6 +1119,8 @@ class DecisionManagement:
                     result = self.response(**page)
                 elif subpath == "/actions":
                     result = self.response(**self.actions(query))
+                elif subpath == "/action-prompts":
+                    result = self.response(**self.action_prompts.snapshot())
                 else:
                     raise ManagementError("route_not_found", 404)
                 handler._send_json(result)
@@ -1097,10 +1131,36 @@ class DecisionManagement:
             self._check_write(body, stopping=subpath == "/stop")
             common = {"ex_session", "expected_revision"}
             extra = {"/config": {"config"}, "/secret": {"provider", "action", "value"},
-                     "/test": {"provider", "config", "value"}, "/stop": {"reason"}, "/mode": {"mode"}}
+                     "/test": {"provider", "config", "value"}, "/stop": {"reason"}, "/mode": {"mode"},
+                     "/action-prompts": {"action_key", "prompt", "prompt_revision", "action_version"},
+                     "/action-preview": {"instruction", "draft"}}
             if set(body) - (common | extra.get(subpath, set())):
                 raise ManagementError("unknown_request_field", 400)
             config = copy.deepcopy(self.store.saved)
+            if subpath == "/action-prompts":
+                if set(body) != common | extra[subpath] or not isinstance(body["action_key"], str):
+                    raise ManagementError("invalid_action_prompt_request", 400)
+                with self._lock:
+                    self._check_write(body)
+                    snapshot = self.action_prompts.save(body["action_key"], body["prompt"],
+                        prompt_revision=body["prompt_revision"], action_version=body["action_version"])
+                handler._send_json(self.response(**snapshot))
+                return True
+            if subpath == "/action-preview":
+                instruction = body.get("instruction")
+                if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 4000:
+                    raise ManagementError("invalid_action_instruction", 400)
+                draft = body.get("draft")
+                if draft is not None and (not isinstance(draft, dict)
+                        or set(draft) != {"action_key", "action_version", "prompt"}):
+                    raise ManagementError("invalid_action_prompt_request", 400)
+                with self._lock:
+                    self._check_write(body)
+                    config = {**copy.deepcopy(self.store.saved), "backend": "openai_json"}
+                    result = self._submit("action_preview", lambda op: self._action_preview(op, config, instruction, draft),
+                                          supersede=False)
+                handler._send_json(result, 202)
+                return True
             if subpath == "/config":
                 with self._apply_serial, self._lock:
                     self._idle()
@@ -1114,7 +1174,7 @@ class DecisionManagement:
                 return True
             if subpath == "/secret":
                 provider = body.get("provider", "jev")
-                if not isinstance(provider, str) or provider not in {"jev", "laya"}:
+                if not isinstance(provider, str) or provider not in SECRET_KEYS:
                     raise ManagementError("invalid_secret_provider", 400)
                 with self._apply_serial, self._lock:
                     self._idle()
@@ -1134,16 +1194,17 @@ class DecisionManagement:
                     config = self.store.validate(body["config"] if "config" in body else self.store.saved)
                     if "provider" in body:
                         provider = body["provider"]
-                        if not isinstance(provider, str) or provider not in {"jev", "laya"}:
-                            raise ManagementError("invalid_secret_provider", 400)
+                        if not isinstance(provider, str) or provider not in {*SECRET_KEYS, "structured"}:
+                            raise ManagementError("invalid_test_provider", 400)
                         config["backend"] = provider
                     provider = config["backend"]
                     credential = body.get("value")
                     if credential is not None:
+                        if provider == "structured":
+                            raise ManagementError("invalid_secret_provider", 400)
                         credential = self.store.secrets.remember(credential)
                     else:
-                        reference = config["secret_ref" if provider == "jev" else "laya_secret_ref"]
-                        credential = self.store.secrets.read(reference) if provider != "mock" else ""
+                        credential = self.store.secrets.read(config[SECRET_KEYS[provider]]) if provider in SECRET_KEYS else ""
                     sequence = self._probe_sequence + 1
                     result = self._submit("test", lambda op: self._test(op, config, credential, sequence),
                                           supersede=False, probe_sequence=sequence)

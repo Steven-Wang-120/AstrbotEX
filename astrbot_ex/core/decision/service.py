@@ -15,6 +15,7 @@ from ..actions.dispatcher import DispatcherBusy
 from ..actions.ledger import LedgerBusy, LedgerClosed, LedgerFault, OwnerBinding
 from ..actions.models import ActionCommand, ActionStatus, ContractError, TERMINAL_STATUSES, validate_params
 from .backends import MockBackend
+from .primitive_pipeline import PrimitivePipeline
 from .goal_manager import GoalManager
 from .instruction_input import InstructionInputError
 from .models import BackendDecision, DecisionSnapshot, VersionSet, validate_backend_selection
@@ -81,6 +82,12 @@ class DecisionService:
         self._instruction_result = None
         self._instruction_rounds = 0
         self._last_instruction = None
+        self._structured_primitives = None
+        self._text_primitives = None
+        self._primitive_owner = None
+        self._primitive_reason = "primitive_provider_unavailable"
+        self._primitive_request = None
+        self._primitive_running = None
         self._live_snapshot = None
         self._timed_out = False
         self._next_request_ns = 0
@@ -137,11 +144,25 @@ class DecisionService:
             self._condition.notify_all()
 
     def submit_goal(self, raw) -> dict:
+        return self._submit_goal(raw)
+
+    def _submit_goal(self, raw, *, pipeline=None) -> dict:
         with self._condition:
             if self._closed:
                 raise RuntimeError("decision service closed")
             self._check_backend_switch()
+            goal_id = raw.get('goal_id') if isinstance(raw, dict) else raw.goal_id
+            if pipeline is None:
+                if getattr(self.backend, "primitive_only", False):
+                    raise ValueError("bound_primitive_required")
+                if self.primitives is not None and goal_id in self.primitives.owned_goals:
+                    raise ValueError("primitive_goal_id_reserved")
+            elif (pipeline is not self.primitives or pipeline.phase != "submitting"
+                    or pipeline.goal_id != goal_id):
+                raise RuntimeError("primitive_dispatch_changed")
             result = self.goals.submit(raw)
+            if self.primitives is not None and pipeline is None:
+                self.primitives.cancel("superseded_by_goal")
             if self.goals.status()["phase"] in {"pending_cancel", "blocked"}:
                 self._queue_stop()
             self._dirty = True
@@ -154,6 +175,8 @@ class DecisionService:
                 raise RuntimeError("decision service closed")
             epoch = self.goals.gate_epoch
             result = self.goals.cancel(raw)
+            if self.primitives is not None:
+                self.primitives.cancel('goal_canceled')
             if self.goals.gate_epoch != epoch:
                 self._queue_stop()
                 self._condition.notify_all()
@@ -238,6 +261,8 @@ class DecisionService:
         with self._condition:
             if self._closed:
                 raise RuntimeError("decision service closed")
+            if self.primitives is not None:
+                self.primitives.cancel(reason)
             self.goals.stop(reason)  # closes Dispatcher gate immediately
             self._queue_stop(new_request=True)
             return copy.deepcopy(self._stop_operation)
@@ -309,7 +334,10 @@ class DecisionService:
     def backend_requests_idle(self) -> bool:
         with self._lock:
             return (self._live_snapshot is None and self._backend_input is None and
-                    self._backend_result is None and not self._backend_applying)
+                    self._backend_result is None and not self._backend_applying and
+                    self._primitive_running is None and self._primitive_request is None and
+                    (self._instruction_running is None or self._instruction_running[4] is None) and
+                    (self._instruction_input is None or self._instruction_input[4] is None))
 
     def _backend_idle(self) -> tuple[int, int, int]:
         """Under the state lock; called again at the atomic replacement boundary."""
@@ -323,8 +351,7 @@ class DecisionService:
         if (self._stop_pending or self._review_future is not None or
                 self._stop_operation is not None and self._stop_operation["state"] != "proven"):
             raise RuntimeError("backend_switch_stop_in_progress")
-        if (self._live_snapshot is not None or self._backend_input is not None or
-                self._backend_result is not None or self._backend_applying):
+        if not self.backend_requests_idle():
             raise RuntimeError("backend_switch_request_in_progress")
         with self.actions.dispatcher._lock:
             dispatcher = self.actions.dispatcher
@@ -574,8 +601,9 @@ class DecisionService:
 
     def _validate_response(self, snapshot, decision):
         current = self._versions(self.catalog.snapshot())
+        current_values = current.to_dict()
         for key, value in snapshot.versions.to_dict().items():
-            if current.to_dict()[key] != value:
+            if current_values[key] != value:
                 raise RuntimeError(f"{key}_changed")
         goal, _, phase = self.goals.current()
         if goal is None or phase != "active" or self._clock() >= goal.expires_ns:
@@ -596,6 +624,22 @@ class DecisionService:
             if live["health"]["status"] != "ok":
                 raise RuntimeError(live["health"]["reason_code"])
         self.observations.request_observations(snapshot.observations)
+        if decision is None:
+            # A bound primitive already names its single allowed action and exact parameters.
+            # Keep the same admission, observation, revision and dispatcher checks as model selections.
+            pipeline = self.primitives
+            if (pipeline is None or not pipeline.owns(goal) or pipeline.phase != "running"
+                    or pipeline.goal_id != snapshot.goal["goal_id"] or self._current_rows(goal)):
+                raise RuntimeError("primitive_dispatch_changed")
+            if pipeline.text_input:
+                pipeline.provider.validate_binding(pipeline.binding)
+            candidates = [option for owner in snapshot.owners for option in owner["candidates"]
+                          if option["kind"] == "start" and option["eligible"]
+                          and option["action_id"] == pipeline.binding["action_id"]]
+            if (len(snapshot.owners) != 1 or len(candidates) != 1
+                    or snapshot.owners[0]["owner"] != pipeline.bound_owner):
+                raise RuntimeError("bound_action_unavailable")
+            return candidates
         return validate_backend_selection(snapshot, decision, current)
 
     def _reject_decision(self, snapshot, decision, reason) -> None:
@@ -637,7 +681,7 @@ class DecisionService:
             catalog = self.catalog.snapshot()
             entries = {e["owner"]: e for e in catalog.entries}
             threshold = getattr(self.backend, "min_confidence", None)
-            if (self.mode == "execute" and threshold is not None and any(
+            if (decision is not None and self.mode == "execute" and threshold is not None and any(
                     choice.get("confidence", 0) < threshold for choice in decision.choices)):
                 if getattr(self.backend, "execution_allowed", False) is not True:
                     raise RuntimeError("backend_execute_not_allowed")
@@ -711,6 +755,8 @@ class DecisionService:
                             "action_id": action["action_id"], "operation": "start",
                             "params": snapshot.goal["parameters"][action["action_id"]],
                             "lease_ms": min(int(ttl), action.get("max_duration_ms", 1000))})
+                        if decision is None:
+                            self.primitives.steps[-1]["action_submit_ns"] = self._clock()
                         future = self.actions.start(command)
                         admitted.append((command.command_id, entry["owner"], entry["generation"], future))
                 except Exception:
@@ -734,6 +780,11 @@ class DecisionService:
             self._record(snapshot, "partial_execution", "partial_dispatch_failure", commands=batch["commands"])
             raise
         self._record(snapshot, "admitted", commands=batch["commands"])
+        if decision is None:
+            try:
+                self._poll_rows()
+            except Exception as exc:
+                raise _ApplicationIOError(str(exc)) from exc
 
     def _settle_observed_stop(self) -> None:
         # Controller/lifecycle may have completed this stop on the synchronous
@@ -802,21 +853,38 @@ class DecisionService:
         while True:
             with self._condition:
                 self._condition.wait_for(lambda: self._closed or self._backend_input is not None
-                                         or self._instruction_input is not None)
+                                         or self._instruction_input is not None or self._primitive_request is not None)
                 if self._closed:
                     self._settle_instruction_locked("unknown", "closed")
                     return
                 snapshot = self._backend_input
                 instruction = None
+                primitive = None
                 if snapshot is None:
                     instruction = self._instruction_input
                     self._instruction_input = None
                     # Mark the slot busy in the same lock acquisition so a
                     # second submit cannot slip in between pickup and start.
                     self._instruction_running = instruction
+                    if instruction is None:
+                        primitive = self._primitive_request
+                        self._primitive_request = None
+                        self._primitive_running = primitive
+                        pipeline = self.primitives
                 else:
                     self._backend_input = None
                 backend = self.backend
+            if primitive is not None:
+                try:
+                    if pipeline is not None:
+                        pipeline.bind_round(*primitive)
+                except Exception:
+                    pass  # The pipeline exposes the binding failure; never replay.
+                finally:
+                    with self._condition:
+                        self._primitive_running = None
+                        self._condition.notify_all()
+                continue
             if instruction is not None:
                 # Serialized with decide(): one non-thread-safe client, one thread.
                 self._run_instruction_round(backend, instruction)
@@ -870,7 +938,15 @@ class DecisionService:
         if self._closed:
             return False, "closed"
         backend = self.backend
-        if not callable(getattr(backend, "consume_instruction", None)):
+        if getattr(backend, "structured_only", False):
+            if self.primitives is None:
+                return False, self._primitive_reason
+        elif getattr(backend, "text_action_only", False):
+            if self.mode not in {"shadow", "execute"}:
+                return False, "decision_disabled"
+            if not self.text_action_status()[0]:
+                return self.text_action_status()
+        elif not callable(getattr(backend, "consume_instruction", None)):
             return False, "backend_unsupported"
         supports = getattr(backend, "supports_instruction_input", None)
         if callable(supports):
@@ -882,14 +958,62 @@ class DecisionService:
         return True, ""
 
     def _instruction_busy_locked(self) -> str:
+        if self.primitives is not None and self.primitives.active:
+            return "primitive_batch_active"
         if self._instruction_input is not None or self._instruction_running is not None:
             return "instruction_pending"
         if self._backend_input is not None or self._backend_result is not None:
             return "backend_busy"
-        if self.goals.active is not None:
+        if self.goals.active is not None or self.goals.pending_replace is not None:
             # An existing goal keeps its authority; a new batch never preempts it.
             return "active_goal"
         return ""
+
+    def primitive_input_status(self) -> tuple[bool, str]:
+        with self._lock:
+            return self._structured_primitives is not None, self._primitive_reason
+
+    @property
+    def primitives(self):
+        return self._text_primitives if getattr(self.backend, "text_action_only", False) else self._structured_primitives
+
+    def configure_text_actions(self, provider):
+        with self._condition:
+            if self._text_primitives is not None:
+                raise RuntimeError("text_actions_already_configured")
+            self._text_primitives = PrimitivePipeline(self, provider, None, text_input=True)
+
+    def text_action_status(self):
+        pipeline = self._text_primitives
+        ready = pipeline is not None and pipeline.provider.catalog_ready
+        return ready, "" if ready else "no_available_actions"
+
+    def set_primitive_owner(self, owner, registry, *, owner_id=None, reason="primitive_provider_unavailable"):
+        with self._condition:
+            if owner is not None and owner is self._primitive_owner:
+                return
+            previous = self._structured_primitives
+            if previous is not None:
+                if (previous.owns(self.goals.active) or previous.owns(self.goals.pending_replace)):
+                    self.request_stop("primitive_owner_changed")
+                else:
+                    previous.cancel("primitive_owner_changed")
+            self._primitive_owner = None
+            self._structured_primitives = None
+            self._primitive_reason = reason
+            if owner is not None:
+                try:
+                    provider = owner.create_primitive_provider(self.observations, registry)
+                    if (not owner_id or not callable(getattr(provider, "bind_structured", None))
+                            or not callable(getattr(provider, "execution_params", None))):
+                        raise ValueError("invalid_structured_provider")
+                    self._structured_primitives = PrimitivePipeline(self, provider, owner_id)
+                except Exception:
+                    self._primitive_reason = "invalid_structured_provider"
+                else:
+                    self._primitive_owner = owner
+                    self._primitive_reason = ""
+            self._condition.notify_all()
 
     def submit_instruction(self, batch, *, timeout_sec: float = 2.0, on_settled=None) -> dict:
         """Queue one immutable batch and wait at most ``timeout_sec`` for it.
@@ -908,7 +1032,19 @@ class DecisionService:
             busy = self._instruction_busy_locked()
             if busy:
                 raise InstructionInputError("input_busy", busy)
-            self._instruction_input = (batch, self.config_revision, self._backend_name, on_settled)
+            structured = [segment.structured_action_json is not None for segment in batch.segments]
+            pipeline = None
+            if getattr(self.backend, "structured_only", False):
+                if not all(structured):
+                    raise InstructionInputError("invalid_batch", "structured_action_required")
+                pipeline = self.primitives
+            elif any(structured):
+                raise InstructionInputError("backend_unsupported", "structured_backend_required")
+            elif getattr(self.backend, "text_action_only", False):
+                pipeline = self.primitives
+            if pipeline is not None:
+                pipeline.begin(batch)
+            self._instruction_input = (batch, self.config_revision, self._backend_name, on_settled, pipeline)
             self._instruction_result = None
             self._condition.notify_all()
             deadline = time.monotonic() + max(0.0, float(timeout_sec))
@@ -943,7 +1079,7 @@ class DecisionService:
             self._condition.notify_all()
 
     def _run_instruction_round(self, backend, instruction) -> None:
-        batch, epoch, backend_name, on_settled = instruction
+        batch, epoch, backend_name, on_settled, pipeline = instruction
         phase, detail = "unknown", ""
         if epoch != self.config_revision or backend_name != self._backend_name:
             # A configuration switch invalidated this generation; the new
@@ -951,17 +1087,24 @@ class DecisionService:
             phase, detail = "rejected", "session_mismatch"
         else:
             consume = getattr(backend, "consume_instruction", None)
-            if not callable(consume):
+            if pipeline is None and not callable(consume):
                 phase, detail = "rejected", "backend_unsupported"
             else:
                 try:
-                    outcome = consume(batch) or {}
-                    phase = "injected" if outcome.get("accepted") is True else "rejected"
-                    detail = str(outcome.get("detail") or outcome.get("model") or "")
+                    if pipeline is not None:
+                        bound = pipeline.bind_round(batch.batch_id, 0)
+                        phase = 'injected' if bound is not None else 'rejected'
+                        detail = bound.get('model', '') if bound is not None else 'binding_canceled'
+                    else:
+                        outcome = consume(batch) or {}
+                        phase = "injected" if outcome.get("accepted") is True else "rejected"
+                        detail = str(outcome.get("detail") or outcome.get("model") or "")
                 except Exception as exc:  # noqa: BLE001
                     code = getattr(exc, "code", None)
                     if isinstance(code, str) and code:
                         phase, detail = "rejected", code
+                    elif isinstance(exc, ValueError) and pipeline is not None:
+                        phase, detail = "rejected", "invalid_action"
                     else:
                         phase, detail = "unknown", type(exc).__name__
         with self._lock:
@@ -983,9 +1126,14 @@ class DecisionService:
             self._instruction_result = (phase, detail)
             self._condition.notify_all()
 
+    def _completion_for(self, goal):
+        if self.primitives is not None and self.primitives.owns(goal):
+            return self.primitives.complete
+        return self.completion_hook
+
     def _finish_proven_completion(self, goal, epoch) -> None:
         """Post-stop hook; all refresh/journal I/O is outside safety locks."""
-        hook = self.completion_hook
+        hook = self._completion_for(goal)
         if hook is None or goal is None:
             return
         self._poll_rows()
@@ -1071,7 +1219,7 @@ class DecisionService:
                     or self.actions.dispatcher._gate or self.actions.dispatcher.blocked
                     or self.actions._stop_proof_epoch < self.actions.dispatcher._epoch):
                 return
-            hook = self.completion_hook
+            hook = self._completion_for(goal)
             proof_epoch = self.actions._stop_proof_epoch
             summary = {"status": status, "reason_code": reason,
                 "details": {"stop_evidence": {"stopped": True, "source": "ex-framework",
@@ -1284,7 +1432,20 @@ class DecisionService:
                 with self._condition:
                     self._backend_applying = False
         with self._condition:
-            if self._live_snapshot is None and self._dirty and now >= self._next_request_ns:
+            goal, _, phase = self.goals.current()
+            pipeline = self.primitives
+            bound_goal = pipeline is not None and pipeline.owns(goal)
+            if bound_goal:
+                # No model polling for an already-bound goal, including while its
+                # command is active or while committed completion is being observed.
+                if (phase != "active" or pipeline.phase != "running" or pipeline.goal_id != goal.payload()["goal_id"]
+                        or pipeline.steps[-1].get("dispatch_attempted") or self._current_rows(goal)):
+                    return
+                pipeline.steps[-1]["dispatch_attempted"] = True
+                snapshot = self.build_snapshot()
+            elif (self._live_snapshot is None and self._dirty and now >= self._next_request_ns
+                    and self._instruction_input is None and self._instruction_running is None
+                    and self._primitive_request is None and self._primitive_running is None):
                 self._dirty = False
                 snapshot = self.build_snapshot()
                 if snapshot and snapshot.owners:
@@ -1292,6 +1453,18 @@ class DecisionService:
                     self._backend_input = snapshot
                     self._next_request_ns = now + self._interval_ns
                     self._condition.notify_all()
+        if bound_goal and snapshot is not None:
+            try:
+                self._apply(snapshot, None)
+            except (OSError, FutureTimeout, _ApplicationIOError, LedgerBusy, LedgerClosed, LedgerFault, DispatcherBusy):
+                raise
+            except Exception as exc:
+                with self._condition:
+                    if pipeline.active and pipeline.owns(self.goals.current()[0]):
+                        self.request_stop("bound_dispatch_rejected")
+                        pipeline.phase, pipeline.reason = "rejected", str(exc)[:128]
+                        pipeline.steps[-1].update(state="rejected", reason=pipeline.reason)
+                self._record(snapshot, "discarded", str(exc))
 
     def _run(self) -> None:
         while True:
@@ -1301,6 +1474,8 @@ class DecisionService:
             try:
                 self._process_control()
                 self._step()
+                if self.primitives is not None:
+                    self.primitives.tick()
             except Exception as exc:
                 with self._condition:
                     if self._closed:
@@ -1344,6 +1519,7 @@ class DecisionService:
                         "rounds": self._instruction_rounds,
                         "last": copy.deepcopy(self._last_instruction),
                     },
+                    "primitives": self.primitives.status() if self.primitives is not None else None,
                     "closed": self._closed}
 
     def snapshot(self) -> dict | None:

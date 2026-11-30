@@ -1329,7 +1329,7 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
 
 
 def _build_step_input(decision_service: DecisionService, connections: ConnectionManager,
-                      data_root: Path) -> StepInputIngress:
+                      data_root: Path, *, registered_actions=None) -> StepInputIngress:
     """Wire the upper-step ingress.
 
     Built after the decision service (it needs the existing backend slot) and
@@ -1354,13 +1354,19 @@ def _build_step_input(decision_service: DecisionService, connections: Connection
                     "description": str(action.get("description") or "")[:200],
                     "available": bool(entry.get("available")),
                 })
-        return {"catalog_version": str(snapshot.revision), "actions": actions[:128]}
+        pipeline = decision_service.primitives
+        tools = getattr(pipeline.provider, "tool_definitions", None) if pipeline else None
+        return {"catalog_version": str(snapshot.revision), "actions": actions[:128],
+                "primitive_catalog": pipeline.catalog if pipeline else None,
+                "primitive_tools": tools() if callable(tools) else []}
 
     ingress = StepInputIngress(
         log=log,
         adapter=adapter,
         trusted_context=connections.control_trusted_context,
         catalog_summary=catalog_summary,
+        registered_actions=registered_actions,
+        primitive_status=lambda: pipeline.status() if (pipeline := decision_service.primitives) else {},
     )
     # The session is a runtime value; a reloaded record cannot pin it.
     connections.set_control_session_provider(lambda: decision_service.goals.ex_session)
@@ -1503,6 +1509,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
         environment_manager=environment_manager,
         action_dispatcher=dispatcher,
         capability_catalog=catalog,
+        on_primitive_owner=decision_service.set_primitive_owner,
     )
     server.local_plugins.discover()
     server.local_plugins.load_enabled()
@@ -1515,6 +1522,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
         event_bus=runtime.event_bus,
         topic_bus=runtime.topic_bus,
     )
+    decision_management.action_prompts.legacy = server.bridge
     server.connections = connections
 
     def reload_instance_data() -> None:
@@ -1595,7 +1603,10 @@ def build_server(host: str, port: int, tick_hz: float, *,
             public_handler=server.task_public_delivery.enqueue)
         connections.set_task_turn_handler(server.decision_controller.turn)
         interaction_core.task_authority_invalidator = server.decision_controller.invalidate_local
-        server.step_input_ingress = _build_step_input(decision_service, connections, data_root)
+        server.step_input_ingress = _build_step_input(
+            decision_service, connections, data_root,
+            registered_actions=decision_management.action_prompts.registered_actions,
+        )
     except BaseException:
         server.server_close()
         raise

@@ -81,6 +81,7 @@ stop_request = service.cancel(command_id, binding, "mock stop").result(timeout=5
   "action_api_version": 2, "observation_guide": "guide.md",
   "actions": [{
     "action_id": "mock_owner.move.v2", "description": "Mock bounded move",
+    "prompt": "Use the distance explicitly requested, in meters. Do not infer a missing distance.",
     "schema": {"type": "object", "properties": {
       "meters": {"type": "integer", "minimum": 0, "maximum": 100}
     }, "required": ["meters"], "additionalProperties": false},
@@ -92,6 +93,8 @@ stop_request = service.cancel(command_id, binding, "mock stop").result(timeout=5
 ```
 
 `astrbot_ex/core/local_plugins.py#LocalPluginManager._manifest_from_bytes` 将本地安装字段投影到 `astrbot_ex/core/actions/models.py#parse_action_manifest`；不要直接向严格 action parser 传完整安装 JSON。已有 ROS 端口声明仍走本地 `ros2.ports` 解析/投影，不创建另一 ROS context。
+
+`prompt` 是可选的动作默认说明（最多 4000 字符），可写使用场景、参数单位与例句。Dashboard 的「动作」页可以覆盖这段说明，覆盖仅供自然语言解析使用。参数规则、资源、观测与执行条件依然由 manifest 声明。
 
 - `action_api_version` 必须为整数 2（不是 bool/2.0）；actions 非空且 ID 唯一，ID 为 owner 命名空间的 `owner.name.vN`。`action_owner` 对应独立 action runtime kind，不借用 motion_bridge。
 - resources 是 manifest 声明的互斥资源，不能让模型生成。operations 必须非空且唯一；声明 cancel 必须有正数 `cancel_timeout_ms`，未声明 cancel 不得填该字段。

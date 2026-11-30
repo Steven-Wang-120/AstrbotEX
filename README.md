@@ -227,6 +227,24 @@ D:\Code\AstrBotEX
 
 `plugins/` 目录包含六个分类目录，当前仅内置一个 YOLO 视觉插件（`astrbotex_embedded_yolo_vision_plugin`），默认不启用。其他插件需要从 EXplugin 项目部署或自行开发。
 
+### 上层结构化动作
+
+在 Dashboard 的「决策」页选择「上层结构化动作」并保存。启用 EX 前可测试本地入口；它需要恰好一个已启用且就绪的动作插件，测试本身不会调用模型或执行动作。
+
+可信上层通过控制通道调用 `upper.steps.inject`，为每个指令段提供插件能识别的 `structured_action` 对象。原有的 `text` 字段仍然必填。动作由插件声明，可通过 `upper.capabilities.get` 查询；批次进度通过 `upper.primitives.get` 查询。`injected` 回执表示首段已绑定，执行结果以进度为准。仅发送文字的 A.E.B 版本需要先适配该字段。
+
+A.E.B 手动同步目录时，在 `upper.capabilities.get` 中显式传入 `include_registered_actions: true`。可信 Control 连接收到 `registered_actions`，其中包含 V2 和旧版 Topic 动作的 ID 及当时的可用状态。该目录不包含 EX 动作提示词；空数组表示 EX 当前没有已注册的动作。
+
+### 自然语言动作
+
+在「决策 → 自然语言动作」填写兼容 Chat Completions 的服务地址、模型和认证方式。模型需支持 JSON 对象输出。选择这个供应商并启用 EX 后，A.E.B 可通过现有 `upper.steps.inject` 发送原有的 `text`，每段最多解析为 8 个有先后顺序的动作。EX 先校验该段的全部参数，再逐个按当前执行条件放行；失败、停止或执行状态不明时没有后续动作。执行进度仍通过 `upper.primitives.get` 查询。`injected` 不是执行成功。
+
+在「动作」页可查看插件登记的动作、编辑提示词或恢复插件默认值。参数规则来自插件。输入示例运行「试解析」会使用已保存的模型配置和当前提示词草稿，只返回动作顺序和参数。插件修改动作说明、参数规则或默认提示词后，旧覆盖会保留记录并停止生效，直到重新保存。
+
+动作页同时支持 V2 SDK 动作和旧版 Topic 动作。旧版没有设备完成回执，只能单独执行或作为整个批次的最后一步；EX 会重新检查插件、运行状态和必需的观测，然后发布到声明的 Topic。进度为 `published` 时表示已发布，设备是否完成仍未知。需要等待完成后再接下一步的动作应使用 V2。外部 `bridge.proposal.submit` 在决策模式下仍然禁用。
+
+插件可通过 `create_primitive_provider(observations, registry)` 提供 `catalog`、`bind_structured(action)` 和 `execution_params(binding)`，并可选提供 `tool_definitions()`。绑定函数返回状态为 `ready` 的对象时必须给出该插件声明的 `action_id`；执行参数仍经 EX 原有动作准入检查。
+
 ## 开发与测试
 
 ### 运行测试

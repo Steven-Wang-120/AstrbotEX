@@ -143,6 +143,7 @@ class ActionDeclaration:
     requires_blocks: list[str] = field(default_factory=list)
     requires_runtime_state: list[str] = field(default_factory=list)
     danger: str = "low"
+    prompt: str = ""
 
 
 @dataclass(slots=True)
@@ -223,6 +224,7 @@ class LocalPluginManager:
         environment_manager: Any = None,
         action_dispatcher: Any = None,
         capability_catalog: CapabilityCatalog | None = None,
+        on_primitive_owner=None,
     ) -> None:
         self.plugins_root = plugins_root
         self.state_path = state_path
@@ -231,6 +233,7 @@ class LocalPluginManager:
         self.topic_bus = topic_bus
         self.environment_manager = environment_manager
         self.action_dispatcher = action_dispatcher
+        self.on_primitive_owner = on_primitive_owner
         self.capability_catalog = capability_catalog
         self._config_lock = threading.RLock()
         self.records: dict[str, LocalPluginRecord] = {}
@@ -316,7 +319,18 @@ class LocalPluginManager:
                 directory_version=directory_version,
                 directory_status=directory_status,
             ))
-        return self.capability_catalog.refresh(inputs)
+        catalog = self.capability_catalog.refresh(inputs)
+        if self.on_primitive_owner is not None:
+            owners = [(item.owner, self.records[item.owner].plugin) for item in inputs
+                      if item.enabled and item.state == "ready" and not item.directory_status
+                      and callable(getattr(self.records[item.owner].plugin, "create_primitive_provider", None))]
+            if len(owners) == 1:
+                owner_id, plugin = owners[0]
+                self.on_primitive_owner(plugin, self.registry, owner_id=owner_id)
+            else:
+                reason = "multiple_primitive_providers" if owners else "primitive_provider_unavailable"
+                self.on_primitive_owner(None, self.registry, reason=reason)
+        return catalog
 
     def list_plugins(self) -> list[dict[str, Any]]:
         return [self._serialize(record) for record in self.records.values()]
@@ -676,9 +690,11 @@ class LocalPluginManager:
         if record.root.resolve() not in entry.parents and entry != record.root.resolve():
             raise ValueError("entry path escapes plugin root")
         module_name = f"astrbotex_local_plugin_{record.manifest.id}"
-        if module_name in sys.modules:
-            del sys.modules[module_name]
-        spec = importlib.util.spec_from_file_location(module_name, entry)
+        for name in tuple(sys.modules):
+            if name == module_name or name.startswith(module_name + "."):
+                del sys.modules[name]
+        spec = importlib.util.spec_from_file_location(
+            module_name, entry, submodule_search_locations=[str(record.root.resolve())])
         if spec is None or spec.loader is None:
             raise ValueError(f"cannot import plugin entry: {record.manifest.entry}")
         module = importlib.util.module_from_spec(spec)
@@ -1035,6 +1051,9 @@ class LocalPluginManager:
             if not action_id or not topic:
                 continue
             schema = raw.get("schema", {"type": "object", "properties": {}})
+            prompt = raw.get("prompt", "")
+            if not isinstance(prompt, str) or len(prompt) > 4000:
+                raise ValueError(f"invalid action prompt: {action_id}")
             items.append(
                 ActionDeclaration(
                     action_id=action_id,
@@ -1044,6 +1063,7 @@ class LocalPluginManager:
                     requires_blocks=[str(item) for item in raw.get("requires_blocks", [])],
                     requires_runtime_state=[str(item) for item in raw.get("requires_runtime_state", [])],
                     danger=str(raw.get("danger", "low")).strip() or "low",
+                    prompt=prompt.strip(),
                 )
             )
         return items
@@ -1088,6 +1108,7 @@ class LocalPluginManager:
             "requires_blocks": item.requires_blocks,
             "requires_runtime_state": item.requires_runtime_state,
             "danger": item.danger,
+            **({"prompt": item.prompt} if item.prompt else {}),
         }
 
     def _pubsub_payload(self, record: LocalPluginRecord) -> dict[str, Any]:
