@@ -1329,7 +1329,7 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
 
 
 def _build_step_input(decision_service: DecisionService, connections: ConnectionManager,
-                      data_root: Path) -> StepInputIngress:
+                      data_root: Path, *, registered_actions=None) -> StepInputIngress:
     """Wire the upper-step ingress.
 
     Built after the decision service (it needs the existing backend slot) and
@@ -1365,6 +1365,7 @@ def _build_step_input(decision_service: DecisionService, connections: Connection
         adapter=adapter,
         trusted_context=connections.control_trusted_context,
         catalog_summary=catalog_summary,
+        registered_actions=registered_actions,
         primitive_status=lambda: pipeline.status() if (pipeline := decision_service.primitives) else {},
     )
     # The session is a runtime value; a reloaded record cannot pin it.
@@ -1602,7 +1603,10 @@ def build_server(host: str, port: int, tick_hz: float, *,
             public_handler=server.task_public_delivery.enqueue)
         connections.set_task_turn_handler(server.decision_controller.turn)
         interaction_core.task_authority_invalidator = server.decision_controller.invalidate_local
-        server.step_input_ingress = _build_step_input(decision_service, connections, data_root)
+        server.step_input_ingress = _build_step_input(
+            decision_service, connections, data_root,
+            registered_actions=decision_management.action_prompts.registered_actions,
+        )
     except BaseException:
         server.server_close()
         raise

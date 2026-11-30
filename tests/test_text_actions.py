@@ -150,6 +150,8 @@ class ActionPromptHTTPTests(ManagementHTTPFixture, unittest.TestCase):
         model = ModelServer([legacy])
         self.addCleanup(model.close)
         install_legacy_plugin(self.server, self.root)
+        self.assertEqual(self.server.decision_management.action_prompts.registered_actions(),
+                         [{"action_id": "legacy_lamp.set.v1", "available": True}])
         original = self.catalog()
         row = original["actions"][0]
         self.assertTrue(row["available"], row)

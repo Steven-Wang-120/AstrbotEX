@@ -233,6 +233,8 @@ D:\Code\AstrBotEX
 
 可信上层通过控制通道调用 `upper.steps.inject`，为每个指令段提供插件能识别的 `structured_action` 对象。原有的 `text` 字段仍然必填。动作由插件声明，可通过 `upper.capabilities.get` 查询；批次进度通过 `upper.primitives.get` 查询。`injected` 回执表示首段已绑定，执行结果以进度为准。仅发送文字的 A.E.B 版本需要先适配该字段。
 
+A.E.B 手动同步目录时，在 `upper.capabilities.get` 中显式传入 `include_registered_actions: true`。可信 Control 连接收到 `registered_actions`，其中包含 V2 和旧版 Topic 动作的 ID 及当时的可用状态。该目录不包含 EX 动作提示词；空数组表示 EX 当前没有已注册的动作。
+
 ### 自然语言动作
 
 在「决策 → 自然语言动作」填写兼容 Chat Completions 的服务地址、模型和认证方式。模型需支持 JSON 对象输出。选择这个供应商并启用 EX 后，A.E.B 可通过现有 `upper.steps.inject` 发送原有的 `text`，每段最多解析为 8 个有先后顺序的动作。EX 先校验该段的全部参数，再逐个按当前执行条件放行；失败、停止或执行状态不明时没有后续动作。执行进度仍通过 `upper.primitives.get` 查询。`injected` 不是执行成功。

@@ -62,28 +62,42 @@ class ActionPrompts:
             except (AttributeError, KeyError, OSError, TypeError, ValueError, RecursionError, ManagementError):
                 self._error = "action_prompt_storage_unavailable"
 
+    def _registered_rows(self):
+        snapshot = self.catalog.snapshot()
+        rows = []
+        for entry in snapshot.entries:
+            for action in entry["manifest"]["actions"]:
+                can_start = "start" in action["operations"]
+                rows.append({
+                    **action, "owner": entry["owner"], "dispatch_only": False,
+                    "available": entry["available"] and can_start,
+                    "unavailable_reason": entry["unavailable_reason"] or ("" if can_start else "start_unsupported"),
+                })
+        if self.legacy is not None:
+            topic_actions = self.legacy.text_topic_actions()
+            counts = Counter(row["action_id"] for row in [*rows, *topic_actions])
+            for row in topic_actions:
+                if counts[row["action_id"]] > 1:
+                    row = {**row, "available": False, "unavailable_reason": "duplicate_action_id"}
+                rows.append({**row, "dispatch_only": True})
+        return snapshot.revision, rows
+
+    def registered_actions(self):
+        """Read-only A.E.B directory. No EX prompt text or execution authority."""
+        _, rows = self._registered_rows()
+        by_id = {}
+        for row in rows:  # A V2 declaration takes precedence over a colliding legacy ID.
+            action_id = row["action_id"]
+            by_id.setdefault(action_id, {"action_id": action_id, "available": bool(row["available"])})
+        return [by_id[action_id] for action_id in sorted(by_id)]
+
     def snapshot(self):
         with self._lock:
             if self._error:
                 raise ManagementError(self._error, 503)
-            snapshot = self.catalog.snapshot()
-            rows = []
-            for entry in snapshot.entries:
-                for action in entry["manifest"]["actions"]:
-                    can_start = "start" in action["operations"]
-                    rows.append(self._action_row({
-                        **action, "owner": entry["owner"], "dispatch_only": False,
-                        "available": entry["available"] and can_start,
-                        "unavailable_reason": entry["unavailable_reason"] or ("" if can_start else "start_unsupported"),
-                    }))
-            if self.legacy is not None:
-                topic_actions = self.legacy.text_topic_actions()
-                counts = Counter(row["action_id"] for row in [*rows, *topic_actions])
-                for row in topic_actions:
-                    if counts[row["action_id"]] > 1:
-                        row = {**row, "available": False, "unavailable_reason": "duplicate_action_id"}
-                    rows.append(self._action_row({**row, "dispatch_only": True}))
-            return {"prompt_revision": self._revision, "catalog_revision": snapshot.revision,
+            revision, registered = self._registered_rows()
+            rows = [self._action_row(action) for action in registered]
+            return {"prompt_revision": self._revision, "catalog_revision": revision,
                     "actions": sorted(rows, key=lambda row: (row["owner"], row["action_id"]))}
 
     def _action_row(self, action):

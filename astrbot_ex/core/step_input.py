@@ -390,6 +390,7 @@ class StepInputIngress:
         adapter: DecisionInstructionInput,
         trusted_context: Callable[[str], TrustedControlContext | None],
         catalog_summary: Callable[[], Mapping[str, Any]] | None = None,
+        registered_actions: Callable[[], list[dict[str, Any]]] | None = None,
         primitive_status: Callable[[], Mapping[str, Any]] | None = None,
         queue_capacity: int = 32,
         request_budget_sec: float = 1.5,
@@ -400,6 +401,7 @@ class StepInputIngress:
         self.adapter = adapter
         self._trusted_context = trusted_context
         self._catalog_summary = catalog_summary
+        self._registered_actions = registered_actions
         self._primitive_status = primitive_status
         self._queue: queue.Queue[InstructionBatch | None] = queue.Queue(
             maxsize=max(1, int(queue_capacity))
@@ -457,7 +459,7 @@ class StepInputIngress:
         if feature != "control":
             return _error_response("session_mismatch", "upper.* 只允许在 control 通道"), None
         if method == METHOD_CAPABILITIES:
-            return self._capabilities(connection_id), None
+            return self._capabilities(connection_id, include_actions=payload.get("include_registered_actions") is True), None
         if method == METHOD_INJECT:
             return self._inject(connection_id, payload, binary), None
         if method == METHOD_PRIMITIVES:
@@ -468,8 +470,17 @@ class StepInputIngress:
             return {'ok': True, 'ex_session': trusted.ex_session, 'primitives': value}, None
         return _error_response("unsupported_method", f"未知方法: {method}"), None
 
-    def _capabilities(self, connection_id: str) -> dict[str, Any]:
+    def _capabilities(self, connection_id: str, *, include_actions: bool = False) -> dict[str, Any]:
         trusted = self._safe_trusted(connection_id)
+        directory = {}
+        if include_actions:
+            if _trust_reason(trusted):
+                return _error_response("session_mismatch", "control connection unavailable")
+            if self._registered_actions is not None:
+                try:
+                    directory["registered_actions"] = self._registered_actions()
+                except Exception:
+                    return _error_response("action_catalog_unavailable", "EX action directory unavailable")
         ready, reason = self.adapter.supports()
         if ready:
             trust_reason = _trust_reason(trusted)
@@ -482,6 +493,7 @@ class StepInputIngress:
             except Exception:
                 summary = {}
         return {
+            **directory,
             "ok": True,
             "schema": SCHEMA,
             "visibility": VISIBILITY,
