@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ASTRBOTEX · CONTROL PANEL</title>
-    <link rel="stylesheet" href="./styles.css?v=20261006-c07" />
+    <link rel="stylesheet" href="./styles.css?v=20261130-actions" />
     <link rel="stylesheet" href="/dashboard/environment-diagnostics.css?v=20261101" />
     <link rel="stylesheet" href="/dashboard/logs.css?v=20261101" />
   </head>
@@ -45,6 +45,9 @@
           </button>
           <button class="nav-item" data-page="decision">
             <span class="nav-num">08</span><span class="nav-label">决策</span>
+          </button>
+          <button class="nav-item" data-page="actions">
+            <span class="nav-num">09</span><span class="nav-label">动作</span>
           </button>
         </nav>
 
@@ -783,6 +786,45 @@
               </section>
             </div>
           </section>
+          <section class="page" id="page-actions">
+            <div class="page-head">
+              <span class="page-head-num">09</span>
+              <div class="page-head-text"><h1>动作</h1><p>管理插件动作提示词，试解析自然语言指令。</p></div>
+              <div class="page-head-actions"><button class="btn btn-ghost btn-sm" id="actionRefresh">刷新动作</button></div>
+            </div>
+            <p id="actionMessage" class="decision-muted" role="status" aria-live="polite"></p>
+            <div class="action-layout">
+              <section class="panel">
+                <div class="panel-head"><h2>插件动作</h2></div>
+                <label class="connection-field"><span>搜索</span><input class="config-input" id="actionSearch" type="search" placeholder="动作名或插件" /></label>
+                <p class="decision-muted" id="actionEmpty"></p>
+                <div class="action-list" id="actionList"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><h2>提示词</h2></div>
+                <p class="decision-muted" id="actionSelectHint">选择一个动作查看和编辑提示词。</p>
+                <div class="action-detail" id="actionEditor" hidden>
+                  <div><strong id="actionName"></strong><p class="decision-muted" id="actionDescription"></p></div>
+                  <p class="decision-muted" id="actionDispatchHint" hidden>旧版 Topic 动作没有完成回执，可单独使用或放在最后。</p>
+                  <label class="connection-field"><span id="actionPromptSource">动作提示词</span><textarea class="config-input" id="actionPrompt" maxlength="4000" rows="5" placeholder="说明适用场景、参数单位和例句"></textarea></label>
+                  <div class="action-buttons">
+                    <button class="btn btn-primary btn-sm" id="actionSave" disabled>保存提示词</button>
+                    <button class="btn btn-ghost btn-sm" id="actionReset" disabled>恢复插件默认</button>
+                  </div>
+                  <details><summary>参数规则</summary><pre class="action-json" id="actionSchema"></pre></details>
+                </div>
+              </section>
+              <section class="panel action-preview">
+                <div class="panel-head"><h2>试解析</h2></div>
+                <p class="decision-muted">使用<a href="#/decision">决策</a>中保存的「自然语言动作」模型，显示动作顺序和参数，不执行动作。</p>
+                <label class="connection-field"><span>输入指令</span><textarea class="config-input" id="actionInstruction" maxlength="4000" rows="2" placeholder="例如：张开夹爪，再抬高机械臂"></textarea></label>
+                <button class="btn btn-ghost btn-sm" id="actionPreview" disabled>试解析</button>
+                <p class="decision-muted" id="actionPreviewMessage" role="status" aria-live="polite"></p>
+                <pre class="action-json" id="actionPreviewResult" hidden></pre>
+              </section>
+            </div>
+          </section>
+
           <section class="page" id="page-decision">
             <header class="page-head"><div class="page-head-num">08</div><div class="page-head-text">
               <h1>决策</h1><p>连接模型、启停 EX 与查看当前任务</p></div>
@@ -802,6 +844,9 @@
                   </button>
                   <button type="button" class="decision-provider" id="decisionProviderstructured" aria-haspopup="dialog" aria-controls="decisionModal" aria-pressed="false">
                     <strong>上层结构化动作</strong><span>接收上层提供的动作和参数</span><small id="decisionProviderStatestructured">点击配置</small>
+                  </button>
+                  <button type="button" class="decision-provider" id="decisionProvideropenai_json" aria-haspopup="dialog" aria-controls="decisionModal" aria-pressed="false">
+                    <strong>自然语言动作</strong><span>由 EX 解析原话和动作参数</span><small id="decisionProviderStateopenai_json">点击配置</small>
                   </button>
                 </div>
                 <p class="decision-muted" id="decisionConnection">连接暂不可确认</p>
@@ -830,9 +875,12 @@
               <form id="decisionConfigForm">
                 <label class="connection-field"><span>服务地址</span><input id="decisionAddress" class="config-input" type="url" required autocomplete="off" spellcheck="false" /></label>
                 <label class="connection-field"><span>支持的模型</span><select id="decisionModel" class="config-input" required></select></label>
+                <label class="connection-field" hidden><span>模型名称</span><input id="decisionModelName" class="config-input" maxlength="200" autocomplete="off" spellcheck="false" /></label>
                 <div id="decisionLayaFields" hidden>
                   <label class="connection-field"><span>服务方式</span><select id="decisionLayaMode" class="config-input">
                     <option value="external">连接已启动服务</option><option value="owned">由 EX 自启</option></select></label>
+                </div>
+                <div id="decisionAuthFields" hidden>
                   <label class="connection-field"><span>认证</span><select id="decisionAuth" class="config-input">
                     <option value="none">无需认证</option><option value="bearer">密钥认证</option></select></label>
                 </div>
@@ -881,8 +929,9 @@
     <input id="pluginZipInput" type="file" accept=".zip,application/zip" hidden />
     <input id="archiveZipInput" type="file" accept=".zip,application/zip" hidden />
     <script src="./environments.js?v=20261101"></script>
-    <script src="/dashboard/decision.js?v=20261129-structured"></script>
+    <script src="/dashboard/decision.js?v=20261130-actions"></script>
+    <script src="/dashboard/actions.js?v=20261130"></script>
     <script src="/dashboard/logs.js?v=20261101"></script>
-    <script src="./app.js?v=20261101"></script>
+    <script src="./app.js?v=20261130-actions"></script>
   </body>
 </html>

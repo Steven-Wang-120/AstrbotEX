@@ -1,7 +1,7 @@
 /* C07 consumes the frozen management contract; business state comes only from /view. */
 window.DecisionPage = (() => {
   const BASE = '/api/v1/ex/decision';
-  const PROVIDERS = ['jev','laya','structured'];
+  const PROVIDERS = ['jev','laya','structured','openai_json'];
   const TERMINAL = new Set(['succeeded', 'failed', 'blocked', 'superseded', 'unavailable']);
   const CONNECTION = {unverified:'尚未验证', testing:'正在验证', verified:'连接已验证', failed:'连接失败', disconnected:'连接已断开'};
   const EX = {disabled:'已停用', starting:'启动中', running:'已启用', stopping:'停止中', failed:'启用失败', uncertain:'状态暂不可确认'};
@@ -21,6 +21,8 @@ window.DecisionPage = (() => {
     primitive_provider_unavailable:'请先安装并启用一个支持结构化动作的插件。',
     multiple_primitive_providers:'请只启用一个支持结构化动作的插件。',
     invalid_structured_provider:'结构化动作插件初始化失败。',
+    no_available_actions:'请先启用至少一个提供动作的插件。',
+    invalid_openai_json_config:'请检查模型名称和服务地址。',
     restart_required:'服务需要恢复，请先停止 EX。', route_not_found:'状态暂不可获取。'};
   const state = {initialized:false, active:false, generation:0, readEpoch:0, session:null, config:null, projection:null,
     stale:true, timer:null, flight:null, opTimer:null, opFlight:null, controllers:new Set(), operations:new Map(),
@@ -154,15 +156,17 @@ window.DecisionPage = (() => {
   function syncDraft() {
     if(!state.draft || state.modalProvider==='structured')return;
     const provider=state.modalProvider, connection=state.draft[provider].service_connection;
-    connection.base_url=el('decisionAddress').value.trim();connection.model=el('decisionModel').value;
+    connection.base_url=el('decisionAddress').value.trim();
+    connection.model=el(provider==='openai_json'?'decisionModelName':'decisionModel').value.trim();
+    if(provider==='openai_json' || provider==='laya')connection.auth_mode=el('decisionAuth').value;
     if(provider==='laya') {
-      connection.mode=el('decisionLayaMode').value;connection.auth_mode=el('decisionAuth').value;
+      connection.mode=el('decisionLayaMode').value;
       state.draft.laya.deployment=connection.mode==='owned'?{launcher:'subprocess',python:el('decisionPython').value.trim(),cache:el('decisionCache').value.trim(),device:el('decisionDevice').value}:null;
     }
   }
   function populateModal() {
     const provider=state.modalProvider, connection=state.draft[provider]?.service_connection;
-    text('decisionModalTitle',({jev:'Jev',laya:'Laya',structured:'上层结构化动作'})[provider]+' 配置');
+    text('decisionModalTitle',({jev:'Jev',laya:'Laya',structured:'上层结构化动作',openai_json:'自然语言动作'})[provider]+' 配置');
     if(provider==='structured') {
       el('decisionSecret').value='';el('decisionSecretClear').checked=false;
       renderModal();updateButtons();return;
@@ -170,8 +174,9 @@ window.DecisionPage = (() => {
     el('decisionAddress').value=connection.base_url;
     const option=document.createElement('option');option.value=provider==='jev'?'jev-1.13.0':'typed-decisions';option.textContent=option.value;
     el('decisionModel').replaceChildren(option);el('decisionModel').value=connection.model;
+    el('decisionModelName').value=provider==='openai_json'?connection.model:'';
     el('decisionLayaMode').value=provider==='laya'?connection.mode:'external';
-    el('decisionAuth').value=provider==='laya'?connection.auth_mode:'bearer';
+    el('decisionAuth').value=connection.auth_mode;
     const deployment=state.draft.laya.deployment;
     el('decisionPython').value=deployment?.python || '';el('decisionCache').value=deployment?.cache || '';
     el('decisionDevice').value=deployment?.device || '';
@@ -181,14 +186,19 @@ window.DecisionPage = (() => {
   function renderModal() {
     if(!state.modalProvider)return;
     const direct=state.modalProvider==='structured';
+    const natural=state.modalProvider==='openai_json';
     const laya=state.modalProvider==='laya', owned=laya && el('decisionLayaMode').value==='owned';
     for(const id of ['decisionAddress','decisionModel','decisionSecret','decisionSecretClear'])el(id).closest('label').hidden=direct;
-    el('decisionAddress').required=el('decisionModel').required=!direct;
+    el('decisionModel').closest('label').hidden=direct || natural;
+    el('decisionModelName').closest('label').hidden=!natural;
+    el('decisionAddress').required=!direct;
+    el('decisionModel').required=!direct && !natural;
+    el('decisionModelName').required=natural;
     el('decisionSecretState').hidden=direct;
     text('decisionProbeHint',direct?'测试只检查本地动作插件，不启动任务。':'测试会调用一次模型，可能产生费用；不会保存配置或启动任务。');
-    el('decisionLayaFields').hidden=!laya;el('decisionOwnedFields').hidden=!owned;
+    el('decisionLayaFields').hidden=!laya;el('decisionAuthFields').hidden=!laya && !natural;el('decisionOwnedFields').hidden=!owned;
     el('decisionPython').required=el('decisionCache').required=el('decisionDevice').required=owned;
-    text('decisionServiceHint',direct?'上层需发送动作 ID 和参数。EX 会交给已启用的插件校验。':!laya?'仅支持固定模型版本。':owned?'EX 只管理自行启动的服务。请填写已安装的真实部署信息。':'连接已启动的服务；停止 EX 不会终止外部服务。');
+    text('decisionServiceHint',direct?'上层需发送动作 ID 和参数。EX 会交给已启用的插件校验。':natural?'填写支持 JSON 输出的 Chat Completions 服务和模型。EX 会用它解析指令，再校验每个动作。':!laya?'仅支持固定模型版本。':owned?'EX 只管理自行启动的服务。请填写已安装的真实部署信息。':'连接已启动的服务；停止 EX 不会终止外部服务。');
     text('decisionSecretState',state.config?.secrets[state.modalProvider]?.configured?'已设置密钥；留空保留。':'尚未设置密钥；留空不修改。');
     text('decisionConfigNote',state.review?'会话或凭据已变化，请核对草稿。':state.conflict?'服务器配置已变化，草稿已保留。':dirty()?'有未保存的修改。':'配置与已保存内容一致。');
     text('decisionTestResult',state.testMessage);

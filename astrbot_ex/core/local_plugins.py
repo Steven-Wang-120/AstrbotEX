@@ -143,6 +143,7 @@ class ActionDeclaration:
     requires_blocks: list[str] = field(default_factory=list)
     requires_runtime_state: list[str] = field(default_factory=list)
     danger: str = "low"
+    prompt: str = ""
 
 
 @dataclass(slots=True)
@@ -1050,6 +1051,9 @@ class LocalPluginManager:
             if not action_id or not topic:
                 continue
             schema = raw.get("schema", {"type": "object", "properties": {}})
+            prompt = raw.get("prompt", "")
+            if not isinstance(prompt, str) or len(prompt) > 4000:
+                raise ValueError(f"invalid action prompt: {action_id}")
             items.append(
                 ActionDeclaration(
                     action_id=action_id,
@@ -1059,6 +1063,7 @@ class LocalPluginManager:
                     requires_blocks=[str(item) for item in raw.get("requires_blocks", [])],
                     requires_runtime_state=[str(item) for item in raw.get("requires_runtime_state", [])],
                     danger=str(raw.get("danger", "low")).strip() or "low",
+                    prompt=prompt.strip(),
                 )
             )
         return items
@@ -1103,6 +1108,7 @@ class LocalPluginManager:
             "requires_blocks": item.requires_blocks,
             "requires_runtime_state": item.requires_runtime_state,
             "danger": item.danger,
+            **({"prompt": item.prompt} if item.prompt else {}),
         }
 
     def _pubsub_payload(self, record: LocalPluginRecord) -> dict[str, Any]:

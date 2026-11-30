@@ -8,12 +8,15 @@ from __future__ import annotations
 import copy
 import uuid
 
+from astrbot_ex.core.actions.models import TERMINAL_STATUSES
+
 
 class PrimitivePipeline:
-    def __init__(self, service, provider, owner_id):
+    def __init__(self, service, provider, owner_id, *, text_input=False):
         self.service, self.provider = service, provider
         self.owner_id = owner_id
-        self.catalog = provider.catalog
+        self.text_input = text_input
+        self.catalog = None if text_input else provider.catalog
         self.batch = None
         self.epoch = None
         self.backend = None
@@ -25,6 +28,9 @@ class PrimitivePipeline:
         self.goal_revision = None
         self.owned_goals = set()
         self.binding = None
+        self.remaining_actions = []
+        self.action_index = 0
+        self.action_count = 0
         self.instruction_received_ns = None
 
     @property
@@ -37,15 +43,21 @@ class PrimitivePipeline:
         self.index, self.phase, self.reason = 0, 'binding', ''
         self.instruction_received_ns = self.service._clock()
         self.steps, self.binding = [], None
+        self.remaining_actions, self.action_index, self.action_count = [], 0, 0
         self.goal_id, self.goal_revision = None, None
         self.owned_goals.clear()
 
     def owns(self, goal):
         return goal is not None and goal.payload()['goal_id'] in self.owned_goals
 
+    @property
+    def bound_owner(self):
+        return self.binding["owner"] if self.text_input else self.owner_id
+
     def cancel(self, reason):
         if self.active:
             self.phase, self.reason = 'canceled', reason
+            self.remaining_actions.clear()
             for row in self.service._rows:
                 if json_command(row).get('goal_id') == self.goal_id:
                     if self.steps:
@@ -69,11 +81,18 @@ class PrimitivePipeline:
             segment = batch.segments[index]
             started = self.service._clock()
         try:
-            bound = self.provider.bind_structured(segment.structured_action)
+            if self.text_input:
+                bound = self.provider.bind_text(self.backend, segment.text, has_following=index + 1 < len(batch.segments))
+            else:
+                bound = self.provider.bind_structured(segment.structured_action)
             if not isinstance(bound, dict) or not isinstance(bound.get("state"), str):
                 raise ValueError("invalid_structured_binding")
-            if bound["state"] == "ready" and not isinstance(bound.get("action_id"), str):
-                raise ValueError("invalid_structured_binding")
+            if bound["state"] == "ready":
+                if self.text_input:
+                    if not bound.get("actions"):
+                        raise ValueError("invalid_text_binding")
+                elif not isinstance(bound.get("action_id"), str):
+                    raise ValueError("invalid_structured_binding")
             bound = copy.deepcopy(bound)
         except Exception as exc:
             with self.service._condition:
@@ -87,13 +106,30 @@ class PrimitivePipeline:
         with self.service._condition:
             if not self._current(batch_id, index):
                 return None
-            self.binding = bound
+            if self.text_input and bound["state"] == "ready":
+                self.binding, *self.remaining_actions = bound["actions"]
+                self.action_index, self.action_count = 0, len(bound["actions"])
+            else:
+                self.binding = bound
             self.phase = 'ready'
-            self.steps.append({'segment_id': segment.segment_id, 'ordinal': segment.ordinal,
-                               'state': 'bound', 'binding': copy.deepcopy(bound), 'binding_started_ns': started,
-                               'binding_completed_ns': self.service._clock()})
+            self._record_binding(segment, started)
             self.service._condition.notify_all()
         return bound
+
+    def _record_binding(self, segment, started):
+        row = {'segment_id': segment.segment_id, 'ordinal': segment.ordinal,
+               'state': 'bound', 'binding': copy.deepcopy(self.binding), 'binding_started_ns': started,
+               'binding_completed_ns': self.service._clock()}
+        if self.text_input and self.binding['state'] == 'ready':
+            row.update(action_index=self.action_index, action_count=self.action_count)
+        self.steps.append(row)
+
+    def _advance_action(self):
+        self.action_index += 1
+        self.binding = self.remaining_actions.pop(0)
+        self.goal_id = self.goal_revision = None
+        self._record_binding(self.batch.segments[self.index], self.steps[-1]['binding_started_ns'])
+        self.phase = 'ready'
 
     def tick(self):
         # Only the control worker submits Goals; HTTP callbacks only fill fields.
@@ -134,12 +170,19 @@ class PrimitivePipeline:
                 self.steps[-1]['state'] = self.phase
                 return
             if service.mode != 'execute' or service.actions.control_mode != 'decision':
+                if self.text_input:
+                    while self.remaining_actions:
+                        self._advance_action()
                 self.phase, self.reason = 'bound', 'execution_disabled'
                 return
             batch_id, index = self.batch.batch_id, self.index
+            gate_epoch = service.goals.gate_epoch
             binding = self.binding
             segment = self.batch.segments[index]
             self.phase = 'submitting'
+        if self.text_input and binding["dispatch_only"]:
+            self._publish_terminal_topic(batch_id, index, gate_epoch, binding)
+            return
         # Plugin workers may publish observations while holding their own lock.
         # Resolve the target without the service lock, then recheck the batch.
         try:
@@ -161,7 +204,8 @@ class PrimitivePipeline:
                     'schema_version': 1, 'request_id': 'primitive-' + uuid.uuid4().hex,
                     'ex_session': self.batch.ex_session, 'task_id': self.batch.plan_id,
                     'step_id': segment.segment_id, 'goal_id': self.goal_id,
-                    'goal_text_en': 'Execute this one bound primitive once: ' + segment.text,
+                    'goal_text_en': ('Execute this validated action once.' if self.text_input else
+                                     'Execute this one bound primitive once: ' + segment.text),
                     'allowed_actions': [action], 'parameters': {action: params},
                     'completion': {'required_success_actions': [action]},
                     'lease_ms': 60000, 'expected_revision': service.goals.revision,
@@ -174,6 +218,37 @@ class PrimitivePipeline:
             except Exception as exc:
                 self.phase, self.reason = 'rejected', getattr(exc, 'code', str(exc))
                 self.steps[-1].update(state='rejected', reason=self.reason)
+
+    def _publish_terminal_topic(self, batch_id, index, gate_epoch, binding):
+        service = self.service
+        dispatcher = service.actions.dispatcher
+        try:
+            commit = self.provider.prepare_terminal_topic(binding)
+            with service._condition, service.goals._lock, dispatcher._lock:
+                if not self._current(batch_id, index) or self.phase != 'submitting':
+                    return
+                if (service.mode != 'execute' or service.actions.control_mode != 'decision'
+                        or self.batch.ex_session != service.goals.ex_session or service.goals.phase != 'idle'
+                        or gate_epoch != service.goals.gate_epoch or service._stop_pending
+                        or dispatcher._gate or dispatcher.blocked
+                        or any(row.held_resources or row.status not in TERMINAL_STATUSES for row in service._rows)):
+                    raise RuntimeError("legacy_action_gate_closed")
+                deliver = commit()
+                self.phase, self.reason = 'published', 'legacy_action_completion_unconfirmed'
+                self.steps[-1].update(state='published', reason=self.reason, published_ns=service._clock())
+        except Exception as exc:
+            with service._condition:
+                if self._current(batch_id, index) and self.phase == 'submitting':
+                    self.phase, self.reason = 'rejected', getattr(exc, 'code', str(exc))
+                    self.steps[-1].update(state='rejected', reason=self.reason)
+            return
+        try:
+            deliver()
+        except Exception:
+            # The publication has committed. A subscriber error must never retry it.
+            with service._condition:
+                if self.batch.batch_id == batch_id and self.phase == 'published':
+                    self.steps[-1]['subscriber_error'] = True
 
     def complete(self, goal, epoch, summary):
         """Consume the existing lower-result completion; no success evaluator."""
@@ -194,11 +269,15 @@ class PrimitivePipeline:
                 return True
             if summary['status'] != 'succeeded':
                 self.phase, self.reason = summary['status'], summary.get('reason_code', '')
+            elif self.remaining_actions:
+                self._advance_action()
             elif self.index + 1 == len(self.batch.segments):
                 self.phase, self.reason = 'completed', ''
             else:
                 self.index += 1
                 self.binding = None
+                self.goal_id = self.goal_revision = None
+                self.action_index = self.action_count = 0
                 self.phase = 'next'
             service._condition.notify_all()
             return True

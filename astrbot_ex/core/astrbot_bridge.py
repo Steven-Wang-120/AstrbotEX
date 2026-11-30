@@ -8,11 +8,11 @@ from typing import Any
 
 from astrbot_ex.core.event_bus import EventBus
 from astrbot_ex.core.actions.ledger import OwnerBinding
-from astrbot_ex.core.actions.models import ActionCommand
+from astrbot_ex.core.actions.models import ActionCommand, check_schema_supported, validate_params
 from astrbot_ex.core.local_plugins import LocalPluginManager
 from astrbot_ex.core.models import RuntimeState
 from astrbot_ex.core.serialization import to_jsonable
-from astrbot_ex.core.topic_bus import TopicBus
+from astrbot_ex.core.topic_bus import TopicBus, TopicMessage
 
 
 _MAX_SUMMARY_OBSTACLES = 5
@@ -70,16 +70,8 @@ class AstrBotBridge:
             return {"ok": False, "error": "legacy proposal context unavailable in decision mode",
                     "affordances": []}
         now = time.time()
-        status = self.controller.status()
         actions = [action.to_dict() for action in self.list_actions()]
-        core_seq = self._next_core_seq()
-        blocks = [
-            self._runtime_block(status, now, core_seq),
-            self._world_block(status, now, core_seq),
-            self._events_block(status, now, core_seq),
-            self._perception_block(status, now, core_seq),
-            *self._plugin_blocks(now),
-        ]
+        blocks = self._capture_blocks(now)
         context_id = self._context_id(now, blocks)
         context = {
             "context_id": context_id,
@@ -97,6 +89,15 @@ class AstrBotBridge:
         self._contexts[context_id] = context
         self._drop_old_contexts(now)
         return context
+
+    def _capture_blocks(self, now):
+        status = self.controller.status()
+        seq = self._next_core_seq()
+        return [
+            self._runtime_block(status, now, seq), self._world_block(status, now, seq),
+            self._events_block(status, now, seq), self._perception_block(status, now, seq),
+            *self._plugin_blocks(now),
+        ]
 
     def list_actions(self) -> list[BridgeAction]:
         if getattr(getattr(self.controller.runtime, "action_service", None), "control_mode", "legacy") == "decision":
@@ -118,25 +119,84 @@ class AstrBotBridge:
                 },
             ),
         ]
-        for record in self.local_plugins.records.values():
+        for record in tuple(self.local_plugins.records.values()):
             if not record.enabled:
                 continue
             for action in getattr(record.manifest, "actions", []):
-                if not action.topic:
-                    continue
-                actions.append(
-                    BridgeAction(
-                        action_id=action.action_id,
-                        owner=record.manifest.id,
-                        description=action.description,
-                        command_topic=action.topic,
-                        schema=action.schema,
-                        requires_blocks=action.requires_blocks,
-                        requires_runtime_state=action.requires_runtime_state,
-                        danger=action.danger,
-                    )
-                )
+                if action.topic:
+                    actions.append(self._declared_topic_action(record, action))
         return actions
+
+    @staticmethod
+    def _declared_topic_action(record, action):
+        return BridgeAction(action_id=action.action_id, owner=record.manifest.id,
+            description=action.description, command_topic=action.topic, schema=action.schema,
+            requires_blocks=action.requires_blocks, requires_runtime_state=action.requires_runtime_state,
+            danger=action.danger)
+
+    def _topic_record_ready(self, record):
+        registry = self.local_plugins.registry
+        slot = registry.get(record.manifest.id)
+        return (record.enabled and record.loaded and not record.error and
+                slot is not None and slot.enabled and slot.state == "ready" and slot.plugin is record.plugin
+                and not slot.stop_requested and not slot.teardown_requested and registry._runtime_slot_allowed(slot))
+
+    def text_topic_actions(self):
+        """Plugin declarations for EX's local parser; never an external proposal grant."""
+        rows = []
+        for record in tuple(self.local_plugins.records.values()):
+            for declaration in record.manifest.actions:
+                action = self._declared_topic_action(record, declaration)
+                schema = {"type": "object", **action.schema}
+                reason = ("reserved_action_id" if action.action_id in {"runtime.start.v1", "runtime.stop.v1"}
+                          else "plugin_unavailable" if not self._topic_record_ready(record)
+                          else "unsupported_action_schema" if check_schema_supported(schema) else "")
+                rows.append({**action.to_dict(), "schema": schema, "prompt": declaration.prompt,
+                             "available": not reason, "unavailable_reason": reason})
+        return rows
+
+    def prepare_terminal_topic(self, binding):
+        """Prepare one terminal Topic command. Only the decision pipeline can commit it."""
+        owner, action_id = binding["owner"], binding["action_id"]
+        record = self.local_plugins.records.get(owner)
+        if record is None or not self._topic_record_ready(record):
+            raise RuntimeError("legacy_action_unavailable")
+        manifest, plugin = record.manifest, record.plugin
+        declaration = next((a for a in manifest.actions if a.action_id == action_id), None)
+        if (declaration is None or action_id in {"runtime.start.v1", "runtime.stop.v1"}
+                or not declaration.topic.startswith(owner + ".")):
+            raise RuntimeError("legacy_action_unavailable")
+        action = self._declared_topic_action(record, declaration)
+        if validate_params({"type": "object", **action.schema}, binding["params"]):
+            raise RuntimeError("model_parameter_schema_invalid")
+        now = time.time()
+        blocks = self._capture_blocks(now) if action.requires_blocks else []
+        refs = [{"block_id": required} for required in action.requires_blocks]
+        command = {"params": binding["params"], "reason": "EX natural language action", "uses_blocks": refs}
+        context_id = self._context_id(now, blocks)
+        if self._validate_block_refs(command, action, {"blocks": blocks}):
+            raise RuntimeError("legacy_action_observations_unavailable")
+        required = set(action.requires_blocks)
+        cited = [b for b in blocks if required.intersection((b["block_id"], b["contract_id"]))]
+
+        def commit():
+            if (self.local_plugins.records.get(owner) is not record or record.manifest is not manifest
+                    or record.plugin is not plugin or not self._topic_record_ready(record)):
+                raise RuntimeError("legacy_action_unavailable")
+            runtime = self.controller.runtime
+            if (runtime.state != RuntimeState.RUNNING
+                    or (action.requires_runtime_state and runtime.state.value not in action.requires_runtime_state)
+                    or getattr(getattr(runtime, "action_service", None), "control_mode", "") != "decision"):
+                raise RuntimeError("legacy_action_runtime_unavailable")
+            issued_at = time.time()
+            if any(not self._is_fresh(timestamp=b["timestamp"], ttl_ms=b["ttl_ms"], now=issued_at) for b in cited):
+                raise RuntimeError("legacy_action_observations_unavailable")
+            payload = self._topic_payload(command, action, context_id)
+            message = TopicMessage(topic=action.command_topic, source="astrbot_bridge", timestamp=issued_at,
+                                   payload=payload)
+            return self.topic_bus._stage_publish(action.command_topic, message)
+
+        return commit
 
     def direct_action_start(self, command: dict[str, Any]):
         service = getattr(self.controller.runtime, "action_service", None)
@@ -260,14 +320,7 @@ class AstrBotBridge:
         if not action.command_topic:
             raise ValueError(f"action has no command topic: {action.action_id}")
 
-        payload = {
-            "context_id": context_id,
-            "action_id": action.action_id,
-            "owner": action.owner,
-            "params": params,
-            "reason": reason,
-            "uses_blocks": command.get("uses_blocks", []),
-        }
+        payload = self._topic_payload(command, action, context_id)
         self.topic_bus.publish_payload(
             action.command_topic,
             timestamp=time.time(),
@@ -279,6 +332,17 @@ class AstrBotBridge:
             "owner": action.owner,
             "command_topic": action.command_topic,
             "status": "published",
+        }
+
+    @staticmethod
+    def _topic_payload(command, action, context_id):
+        return {
+            "context_id": context_id,
+            "action_id": action.action_id,
+            "owner": action.owner,
+            "params": dict(command.get("params", {}) or {}),
+            "reason": str(command.get("reason", "AstrBot proposal")).strip() or "AstrBot proposal",
+            "uses_blocks": command.get("uses_blocks", []),
         }
 
     def _runtime_block(self, status: dict[str, Any], now: float, seq: int) -> dict[str, Any]:

@@ -82,7 +82,8 @@ class DecisionService:
         self._instruction_result = None
         self._instruction_rounds = 0
         self._last_instruction = None
-        self.primitives = None
+        self._structured_primitives = None
+        self._text_primitives = None
         self._primitive_owner = None
         self._primitive_reason = "primitive_provider_unavailable"
         self._primitive_request = None
@@ -630,11 +631,13 @@ class DecisionService:
             if (pipeline is None or not pipeline.owns(goal) or pipeline.phase != "running"
                     or pipeline.goal_id != snapshot.goal["goal_id"] or self._current_rows(goal)):
                 raise RuntimeError("primitive_dispatch_changed")
+            if pipeline.text_input:
+                pipeline.provider.validate_binding(pipeline.binding)
             candidates = [option for owner in snapshot.owners for option in owner["candidates"]
                           if option["kind"] == "start" and option["eligible"]
                           and option["action_id"] == pipeline.binding["action_id"]]
             if (len(snapshot.owners) != 1 or len(candidates) != 1
-                    or snapshot.owners[0]["owner"] != pipeline.owner_id):
+                    or snapshot.owners[0]["owner"] != pipeline.bound_owner):
                 raise RuntimeError("bound_action_unavailable")
             return candidates
         return validate_backend_selection(snapshot, decision, current)
@@ -938,6 +941,11 @@ class DecisionService:
         if getattr(backend, "structured_only", False):
             if self.primitives is None:
                 return False, self._primitive_reason
+        elif getattr(backend, "text_action_only", False):
+            if self.mode not in {"shadow", "execute"}:
+                return False, "decision_disabled"
+            if not self.text_action_status()[0]:
+                return self.text_action_status()
         elif not callable(getattr(backend, "consume_instruction", None)):
             return False, "backend_unsupported"
         supports = getattr(backend, "supports_instruction_input", None)
@@ -963,20 +971,35 @@ class DecisionService:
 
     def primitive_input_status(self) -> tuple[bool, str]:
         with self._lock:
-            return self.primitives is not None, self._primitive_reason
+            return self._structured_primitives is not None, self._primitive_reason
+
+    @property
+    def primitives(self):
+        return self._text_primitives if getattr(self.backend, "text_action_only", False) else self._structured_primitives
+
+    def configure_text_actions(self, provider):
+        with self._condition:
+            if self._text_primitives is not None:
+                raise RuntimeError("text_actions_already_configured")
+            self._text_primitives = PrimitivePipeline(self, provider, None, text_input=True)
+
+    def text_action_status(self):
+        pipeline = self._text_primitives
+        ready = pipeline is not None and pipeline.provider.catalog_ready
+        return ready, "" if ready else "no_available_actions"
 
     def set_primitive_owner(self, owner, registry, *, owner_id=None, reason="primitive_provider_unavailable"):
         with self._condition:
             if owner is not None and owner is self._primitive_owner:
                 return
-            if self.primitives is not None:
-                if (self.primitives.owns(self.goals.active)
-                        or self.primitives.owns(self.goals.pending_replace)):
+            previous = self._structured_primitives
+            if previous is not None:
+                if (previous.owns(self.goals.active) or previous.owns(self.goals.pending_replace)):
                     self.request_stop("primitive_owner_changed")
                 else:
-                    self.primitives.cancel("primitive_owner_changed")
+                    previous.cancel("primitive_owner_changed")
             self._primitive_owner = None
-            self.primitives = None
+            self._structured_primitives = None
             self._primitive_reason = reason
             if owner is not None:
                 try:
@@ -984,7 +1007,7 @@ class DecisionService:
                     if (not owner_id or not callable(getattr(provider, "bind_structured", None))
                             or not callable(getattr(provider, "execution_params", None))):
                         raise ValueError("invalid_structured_provider")
-                    self.primitives = PrimitivePipeline(self, provider, owner_id)
+                    self._structured_primitives = PrimitivePipeline(self, provider, owner_id)
                 except Exception:
                     self._primitive_reason = "invalid_structured_provider"
                 else:
@@ -1017,6 +1040,8 @@ class DecisionService:
                 pipeline = self.primitives
             elif any(structured):
                 raise InstructionInputError("backend_unsupported", "structured_backend_required")
+            elif getattr(self.backend, "text_action_only", False):
+                pipeline = self.primitives
             if pipeline is not None:
                 pipeline.begin(batch)
             self._instruction_input = (batch, self.config_revision, self._backend_name, on_settled, pipeline)

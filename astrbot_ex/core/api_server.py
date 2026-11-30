@@ -1521,6 +1521,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
         event_bus=runtime.event_bus,
         topic_bus=runtime.topic_bus,
     )
+    decision_management.action_prompts.legacy = server.bridge
     server.connections = connections
 
     def reload_instance_data() -> None:
