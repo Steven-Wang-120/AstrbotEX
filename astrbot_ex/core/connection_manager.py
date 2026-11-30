@@ -806,6 +806,8 @@ class ConnectionManager:
 
     def _validate(self, record: ConnectionRecord) -> None:
         config = record.config
+        if config.get("channel") == "communication":
+            raise ValueError("通信模式需要启用 EX 聊天服务，并通过 OneBot11 连接管理")
         if record.type in {"zmq_server", "websocket_server"}:
             self.port(config.get("port"))
         if record.type == "zmq_client" and not str(config.get("endpoint") or "").startswith("tcp://"):

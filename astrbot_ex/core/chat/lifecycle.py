@@ -32,6 +32,11 @@ class ChatLifecycle:
         try:
             if demo:
                 self.service.seed_demo()
+                if self.bot_id is None:
+                    with self.repository.transaction() as db:
+                        row = db.execute("SELECT id FROM users WHERE username='astrbot' AND kind='bot'").fetchone()
+                    if row:
+                        self.bot_id = row[0]
             if peer_relay:
                 self.configure_peer(peer_name, peer_relay, peer_auto_accept)
             elif self.peer_config.exists():
@@ -40,11 +45,12 @@ class ChatLifecycle:
                     raise ValueError("Configured OneBot account differs from the saved peer identity")
                 self.bot_id = config["bot_id"]
                 self.configure_peer(config["name"], config["relay"], config["auto_accept"])
-            if reverse_url:
+            if reverse_url and not (data_root / "chat/onebot-network.json").exists():
                 if self.bot_id is None or not bot_token:
                     raise ValueError("OneBot reverse URL requires bot ID and access token")
-                from .onebot11.transport import ReverseConnector
-                self.connector = ReverseConnector(self.service, self.bot_id, reverse_url, bot_token)
+            from .onebot11.network import OneBotNetwork
+            self.connector = OneBotNetwork(self.service, data_root, lambda: self.bot_id,
+                                           reverse_url=reverse_url, token=bot_token)
             from .native_api import create_app
             self.app = create_app(self.service, demo=demo, invite_token=invite_token, connector=self.connector)
         except BaseException:

@@ -176,6 +176,10 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
             return
         if self._try_send_static():
             return
+        if self._path() == "/api/v1/ex/chat/onebot":
+            from astrbot_ex.core.chat.onebot11.management import handle_http
+            handle_http(self)
+            return
         if self.server.decision_management.handle_http(self):
             return
         path = self._path()
@@ -396,6 +400,10 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if not self._authorize_http():
+            return
+        if self._path() == "/api/v1/ex/chat/onebot":
+            from astrbot_ex.core.chat.onebot11.management import handle_http
+            handle_http(self)
             return
         if self.server.decision_management.handle_http(self):
             return
@@ -733,6 +741,9 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
                 self.server.connections.delete(connection_id)
             except KeyError as exc:
                 self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.NOT_FOUND)
+                return
+            except (ValueError, RuntimeError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
                 return
             self._send_json({"ok": True, "connection_id": connection_id})
             return
@@ -1649,6 +1660,8 @@ def build_server(host: str, port: int, tick_hz: float, *,
             server.chat_lifecycle = ChatLifecycle.from_environment(data_root)
             server.chat_lifecycle.start()
             interaction_core.chat_service = server.chat_lifecycle.service
+            from astrbot_ex.core.chat.onebot11.connections import CommunicationConnections
+            server.connections = CommunicationConnections(connections, server.chat_lifecycle.connector)
         except BaseException:
             server.server_close()
             raise

@@ -1,6 +1,7 @@
 const API_BASE = window.ASTRBOTEX_API_BASE || window.location.origin;
 let managementCredential = "";
 let managementCredentialEpoch = 0;
+window.managementReady = () => Boolean(managementCredential);
 let lastEventId = null;
 let eventLogSeeded = false;
 const seenEventIds = new Set();
@@ -178,6 +179,7 @@ async function managementFetch(path, options = {}) {
     managementCredentialEpoch += 1;
     resetEventLogState();
     window.DecisionPage?.credentialChanged();
+    window.ChatAccountPage?.credentialChanged();
     if (state.eventSource) state.eventSource.close();
     setText("managementCredentialStatus", "凭据无效或已失效，请重新输入。");
     setEventConnection(false, "等待凭据");
@@ -205,6 +207,7 @@ async function applyManagementCredential() {
   resetEventLogState();
   const epoch = managementCredentialEpoch;
   window.DecisionPage?.credentialChanged();
+  window.ChatAccountPage?.credentialChanged();
   input.value = "";
   if (state.eventSource) state.eventSource.close();
   setText("managementCredentialStatus", "正在验证凭据；仅保存在本页内存。");
@@ -214,6 +217,11 @@ async function applyManagementCredential() {
     if (!managementCredential || epoch !== managementCredentialEpoch) return;
     setText("managementCredentialStatus", "凭据已应用；刷新后需要重新输入。");
     connectEvents();
+    if (state.activePage === "chat") window.ChatAccountPage?.enter();
+    if (["connections", "connection"].includes(state.activePage)) {
+      await refreshConnections({ preserveForm: false });
+      if (parseHash().page === "connection" && currentConnection()) switchPage("connection", { silent: true });
+    }
   } catch (error) {
     if (epoch !== managementCredentialEpoch) return;
     setText("managementCredentialStatus", error.message);
@@ -413,6 +421,11 @@ function connectionMark(type) {
 }
 
 async function refreshConnections(options = {}) {
+  if (!managementCredential) {
+    setText("connectionTotal", "—"); setText("connectionRunning", "—"); setText("connectionPeers", "—");
+    $("connectionGrid").innerHTML = '<div class="connection-empty"><b>等待管理凭据</b><span>在页面顶部输入并应用管理凭据后读取连接</span></div>';
+    return [];
+  }
   const preserveForm = options.preserveForm ?? state.connectionDirty;
   if (Object.keys(state.connectionTypes).length === 0) {
     const types = await apiJson("/api/v1/ex/connections/types");
@@ -450,7 +463,7 @@ function renderConnectionGrid() {
             <input type="checkbox" data-connection-toggle="${escapeHtml(connection.id)}" ${connection.enabled ? "checked" : ""} />
             <span></span>
           </label>
-          <span class="connection-protocol">${escapeHtml(meta.protocol || connection.type)}</span>
+          <span class="connection-protocol">${escapeHtml(connection.purpose === "communication" ? "OneBot11 · 通信" : meta.protocol || connection.type)}</span>
           <span class="connection-state connection-state-${escapeHtml(runtimeState)}"><i></i>${escapeHtml(connectionStateLabel(runtimeState))}</span>
         </div>
         <div class="connection-card-body">
@@ -516,10 +529,19 @@ function renderConnectionConfig(connection) {
   if (!form) return;
   const meta = connectionTypeMeta(connection.type);
   const allFields = Array.isArray(meta.fields) ? meta.fields : Object.keys(connection.config || {});
+  const websocket = connection.type.startsWith("websocket_");
   const channel = String(connection.config?.channel ?? meta.defaults?.channel ?? "text");
+  const communication = channel === "communication";
+  const hint = $("connectionCommunicationHint");
+  hint.hidden = !communication;
+  hint.textContent = connection.type === "websocket_client"
+    ? "通信 · OneBot11：EX 主动连接 AstrBot 的反向 WebSocket 服务。地址和令牌须与 AstrBot 配置一致。"
+    : "通信 · OneBot11：此端口用于 EX 聊天与 AstrBot 的连接。Docker 跨容器请监听 0.0.0.0；宿主访问还需映射端口。";
+  $("connectionMessageTestPanel").hidden = communication;
+  $("connectionTracePanel").hidden = communication;
   const fields = allFields.filter((key) => {
     if (key === "channel") {
-      return connection.type === "zmq_client" &&
+      return Boolean(meta.communication_supported) || connection.type === "zmq_client" &&
         String(connection.config?.protocol_profile ?? meta.defaults?.protocol_profile ?? "raw") === "astrbotex";
     }
     // The upper-step identity fields are local trust anchors; showing them on a
@@ -529,7 +551,11 @@ function renderConnectionConfig(connection) {
   });
   form.dataset.connectionId = connection.id;
   form.innerHTML = fields.map((key) => {
-    const field = CONNECTION_FIELDS[key] || { label: key, type: "text" };
+    let field = CONNECTION_FIELDS[key] || { label: key, type: "text" };
+    if (key === "channel" && meta.communication_supported) field = { label: "功能选择", type: "select", options: websocket ? [["raw", "原始消息"], ["communication", "通信（OneBot11）"]] : [["communication", "通信（OneBot11）"]] };
+    if (key === "token" && communication) field = { ...field, placeholder: connection.token_configured ? "已配置，留空保留原令牌" : "必填，与 AstrBot 保持一致" };
+    if (key === "ping_interval_sec" && communication) field = { ...field, label: "OneBot11 心跳（秒，0 关闭）", min: 0 };
+    if (key === "url" && communication) field = { ...field, placeholder: "ws://astrbot:6198/ws" };
     const value = connection.config?.[key] ?? meta.defaults?.[key] ?? "";
     if (field.type === "select") {
       const options = (field.options || []).map(([optionValue, optionLabel]) =>
@@ -573,11 +599,14 @@ function renderConnectionDetail(options = {}) {
   }
 
   const enabledInput = $("connectionEnabledInput");
-  if (enabledInput) enabledInput.checked = Boolean(connection.enabled);
+  if (enabledInput && (!preserveForm || !formBelongsToConnection)) enabledInput.checked = Boolean(connection.enabled);
   setText("connectionEnableLabel", connection.enabled ? "已启用" : "已停止");
   setText("connectionStateText", connectionStateLabel(runtime.state));
   const dot = $("connectionStateDot");
   if (dot) dot.className = `connection-state-dot connection-state-dot-${runtime.state || "stopped"}`;
+  setText("connectionStateText", connection.purpose === "communication" ? ({disabled:"已停止", listening:"监听中", connected:"已连接", connecting:"连接中", reconnecting:"重连中", error:"错误"}[runtime.protocol_state] || connectionStateLabel(runtime.state)) : connectionStateLabel(runtime.state));
+  setText("connectionStatReceivedLabel", connection.purpose === "communication" ? "API 调用" : "接收");
+  setText("connectionStatSentLabel", connection.purpose === "communication" ? "推送事件" : "发送");
   setText("connectionStatClients", String(runtime.clients || 0));
   setText("connectionStatReceived", String(runtime.received || 0));
   setText("connectionStatSent", String(runtime.sent || 0));
@@ -633,6 +662,8 @@ async function saveConnection() {
     }),
   });
   state.connections = state.connections.map((item) => item.id === connection.id ? result.connection : item);
+  state.activeConnectionId = result.connection.id;
+  writeHash();
   state.connectionDirty = false;
   $("connectionSaveButton")?.classList.remove("has-changes");
   renderConnectionDetail({ preserveForm: false });
@@ -704,6 +735,7 @@ function closeConnectionAddMenu() {
 
 async function refreshStatus(options = {}) {
   const { suppressToast = false } = options;
+  if (!managementCredential) { setConnection(false, "等待凭据"); return null; }
   try {
     const status = await apiJson("/api/status");
     renderStatus(status);
@@ -1801,6 +1833,10 @@ function bindActions() {
   $("connectionEnabledInput")?.addEventListener("change", (event) => {
     const connection = currentConnection();
     if (!connection) return;
+    if (state.connectionDirty) {
+      setText("connectionEnableLabel", event.currentTarget.checked ? "保存后启用" : "保存后停止");
+      return;
+    }
     setConnectionEnabled(connection.id, event.currentTarget.checked, event.currentTarget).catch((error) => {
       event.currentTarget.checked = !event.currentTarget.checked;
       showToast(error.message, "error");
@@ -1828,10 +1864,12 @@ function bindActions() {
 /* ============ ROUTE APPLICATION ============ */
 
 async function applyRoute(route) {
+  if (route.page === "chat") { switchPage("chat", { silent: true }); return; }
   if (route.page === "decision") { switchPage("decision", { silent: true }); return; }
   if (route.page === "connection" && route.connectionId) {
     state.activeConnectionId = route.connectionId;
     state.connectionDirty = false;
+    if (!managementCredential) { switchPage("connections", { silent: true }); return; }
     try {
       await refreshConnections({ preserveForm: false });
     } catch (error) {

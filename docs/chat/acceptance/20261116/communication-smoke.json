@@ -1,0 +1,14 @@
+{
+  "tested_at": "2026-11-16T14:41:21.999679+00:00",
+  "read_only": true,
+  "checks": [
+    "connection_and_chat_management_require_authentication",
+    "original_AstrBot_connection_projected_once_and_connected_with_token_redacted",
+    "all_12_installed_source_hashes_and_served_assets_match_verified_build",
+    "media_capabilities_and_chat_health_preserved",
+    "actual_browser_shows_friendly_auth_state_and_online_OneBot_in_connections_page"
+  ],
+  "mailbox_online": true,
+  "status": "passed",
+  "browser_errors": []
+}

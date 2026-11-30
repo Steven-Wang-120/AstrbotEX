@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "image": "local/astrbotex:communication-20261116",
+  "started_at": "2026-11-16T14:36:25.659451+00:00",
+  "compose_only_image_and_build_changed": true,
+  "consistent_backup_verified": true,
+  "backed_up_files": 29,
+  "database_version": 3,
+  "status": "passed",
+  "production_deployed": true,
+  "onebot_connected": true,
+  "database_quick_check": "ok",
+  "identity_and_credentials_preserved": true,
+  "existing_row_counts_preserved": true,
+  "other_services_recreated": false,
+  "image_id": "sha256:a48e082100d04339382bb22b497088f383a4908e47623368fa496cf387cb4ef9",
+  "completed_at": "2026-11-16T14:37:03.966550+00:00"
+}
