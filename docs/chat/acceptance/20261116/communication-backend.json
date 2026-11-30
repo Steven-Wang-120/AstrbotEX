@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "environment": "verified Linux deployment image",
+  "image": "local/astrbotex:communication-20261116",
+  "tests": 149,
+  "subtests": 62,
+  "scope": [
+    "tests/chat",
+    "tests/test_connection_manager.py",
+    "tests/test_api_server.py",
+    "tests/test_provider_connection.py",
+    "tests/test_interaction_core.py",
+    "tests/test_interaction_status.py"
+  ],
+  "network": "none",
+  "synthetic_test_data": true,
+  "warnings": [
+    "Existing Starlette httpx TestClient deprecation"
+  ]
+}

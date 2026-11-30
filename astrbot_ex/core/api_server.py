@@ -177,6 +177,10 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
             return
         if self._try_send_static():
             return
+        if self._path() == "/api/v1/ex/chat/onebot":
+            from astrbot_ex.core.chat.onebot11.management import handle_http
+            handle_http(self)
+            return
         if self.server.decision_management.handle_http(self):
             return
         path = self._path()
@@ -185,6 +189,32 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         backup_filename = self._match_backup_filename(path)
         if backup_filename is not None:
             self._send_backup_download(backup_filename)
+            return
+        if path == "/api/v1/ex/chat/account":
+            chat = getattr(self.server, "chat_lifecycle", None)
+            self._send_json(chat.peer_status() if chat else {"enabled": False, "error": "chat_listener_disabled"})
+            return
+        if path.startswith("/api/v1/ex/chat/account/"):
+            from astrbot_ex.core.chat.models import ChatError
+            chat = getattr(self.server, "chat_lifecycle", None)
+            account = getattr(chat, "peer_account", None)
+            if account is None:
+                self._send_json({"error": "chat_account_unavailable"}, 503)
+                return
+            try:
+                suffix = path.removeprefix("/api/v1/ex/chat/account/")
+                if suffix.startswith("messages/"):
+                    value = account.history(suffix.removeprefix("messages/"))
+                elif suffix.startswith("media/"):
+                    value = chat.service.media.as_attachment(account.bot_id, suffix.removeprefix("media/"))
+                elif suffix == "stickers":
+                    value = account.stickers()
+                else:
+                    self._send_json({"error": "not_found"}, 404)
+                    return
+                self._send_json(value)
+            except ChatError as exc:
+                self._send_json({"error": exc.code, "message": exc.message}, exc.status)
             return
         if path == "/api/status" or path == "/api/v1/ex/status":
             status = self.controller.status()
@@ -408,11 +438,61 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._authorize_http():
             return
+        if self._path() == "/api/v1/ex/chat/onebot":
+            from astrbot_ex.core.chat.onebot11.management import handle_http
+            handle_http(self)
+            return
         if self.server.decision_management.handle_http(self):
             return
         self.server.decision_management.invalidate("legacy_write")
         path = self._path()
         if self._voice_api(path, 'POST'):
+            return
+        if path.startswith("/api/v1/ex/chat/account"):
+            from astrbot_ex.core.chat.models import ChatError
+            from astrbot_ex.core.chat.peer_relay import Fault
+            chat = getattr(self.server, "chat_lifecycle", None)
+            if chat is None:
+                self._send_json({"error": "chat_listener_disabled"}, 503)
+                return
+            try:
+                if int(self.headers.get("Content-Length", "0")) > 16 * 1024 * 1024:
+                    self._send_json({"error": "attachment_too_large"}, 413)
+                    self.close_connection = True
+                    return
+                body = self._read_json()
+                if path == "/api/v1/ex/chat/account":
+                    if set(body) != {"name", "relay", "auto_accept"}:
+                        raise ValueError("Provide name, relay and auto_accept")
+                    result = chat.configure_peer(body["name"], body["relay"], body["auto_accept"])
+                elif chat.peer_account is None:
+                    raise ValueError("Create the chat account first")
+                elif path == "/api/v1/ex/chat/account/contacts" and set(body) == {"code"}:
+                    result = chat.peer_account.add_contact(body["code"])
+                elif path == "/api/v1/ex/chat/account/requests" and set(body) == {"flag", "approve"}:
+                    chat.peer_account.resolve(body["flag"], body["approve"])
+                    result = {"ok": True}
+                elif path == "/api/v1/ex/chat/account/messages" and set(body) == {"peer_id", "content", "client_message_id"}:
+                    result = chat.peer_account.send_content(body["peer_id"], body["content"], body["client_message_id"])
+                elif path == "/api/v1/ex/chat/account/attachments/prepare" and set(body) == {"kind", "name", "mime", "data"}:
+                    from astrbot_ex.core.chat.peer_content import MAX_ATTACHMENT_BYTES, attachment
+                    if not isinstance(body["data"], str) or len(body["data"]) > 4 * ((MAX_ATTACHMENT_BYTES + 2) // 3):
+                        raise ValueError("Attachment too large")
+                    result = attachment(body["kind"], body["name"], body["mime"], base64.b64decode(body["data"], validate=True))
+                elif path == "/api/v1/ex/chat/account/stickers" and set(body) in ({"attachment"}, {"media_id"}):
+                    value = body.get("attachment") or chat.service.media.as_attachment(chat.peer_account.bot_id, body["media_id"])
+                    chat.peer_account.favorite_sticker(value)
+                    result = {"ok": True}
+                elif path == "/api/v1/ex/chat/account/stickers/remove" and set(body) == {"sha256"}:
+                    chat.peer_account.remove_sticker(body["sha256"])
+                    result = {"ok": True}
+                else:
+                    raise ValueError("Invalid chat account request")
+                self._send_json(result)
+            except ChatError as exc:
+                self._send_json({"error": exc.code, "message": exc.message}, exc.status)
+            except (ValueError, TypeError, KeyError, Fault):
+                self._send_json({"error": "invalid_chat_account_request"}, 400)
             return
         if path == "/api/v1/ex/backups":
             self._create_backup()
@@ -700,6 +780,9 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
                 self.server.connections.delete(connection_id)
             except KeyError as exc:
                 self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.NOT_FOUND)
+                return
+            except (ValueError, RuntimeError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
                 return
             self._send_json({"ok": True, "connection_id": connection_id})
             return
@@ -1267,6 +1350,14 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
         self._closing = True
         errors = []
         self._close_step_input(errors)
+        chat = getattr(self, "chat_lifecycle", None)
+        if chat is not None:
+            try:
+                chat.close()
+                self.chat_lifecycle = None
+                self.interaction_core.chat_service = None
+            except Exception as exc:
+                errors.append(exc)
         if hasattr(self, '_event_streams_lock'):
             with self._event_streams_lock:
                 streams = list(self._event_streams)
@@ -1496,6 +1587,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
     server.action_ledger = ledger
     server.capability_catalog = catalog
     server.interaction_core = interaction_core
+    server.chat_lifecycle = None
     server.environment_manager = environment_manager
     server.static_root = (project_root / "dashboard").resolve()
     server.vision_sources = VisionSourceManager(data_root / "profiles" / "default" / "vision_sources.json")
@@ -1611,6 +1703,17 @@ def build_server(host: str, port: int, tick_hz: float, *,
     if selected_mode != "normal":
         environment_manager.select(selected_mode)
     environment_manager.start_diagnostics()
+    if os.environ.get("ASTREX_CHAT_ENABLED", "").lower() in {"1", "true"}:
+        try:
+            from astrbot_ex.core.chat.lifecycle import ChatLifecycle
+            server.chat_lifecycle = ChatLifecycle.from_environment(data_root)
+            server.chat_lifecycle.start()
+            interaction_core.chat_service = server.chat_lifecycle.service
+            from astrbot_ex.core.chat.onebot11.connections import CommunicationConnections
+            server.connections = CommunicationConnections(connections, server.chat_lifecycle.connector)
+        except BaseException:
+            server.server_close()
+            raise
     return server
 
 

@@ -1,0 +1,16 @@
+{
+  "tested_at": "2026-11-16T07:01:11.232059+00:00",
+  "target": "running local EX",
+  "read_only": true,
+  "checks": [
+    "management_api_requires_authentication",
+    "original_AstrBot_reverse_connection_running_and_secret_redacted",
+    "deployed_dashboard_matches_verified_source_hashes",
+    "all_deployed_changed_sources_match_verified_hashes",
+    "media_capabilities_and_Agent_connection_preserved",
+    "actual_deployed_browser_renders_connected_protocol_console"
+  ],
+  "mailbox_online": true,
+  "browser_errors": [],
+  "status": "passed"
+}

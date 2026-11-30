@@ -1,0 +1,16 @@
+{
+  "scope": "isolated real EX + Chromium + real network listeners",
+  "passed": [
+    "friendly_unauthenticated_state_without_red_error_or_false_zero_endpoints",
+    "invalid_credential_and_successful_reauthentication_refresh_page",
+    "existing_connection_form_communication_selection_starts_onebot_listener_and_moves_ownership",
+    "editing_keeps_redacted_token",
+    "stop_and_start_from_existing_connection_control",
+    "port_conflict_preserves_draft_and_restores_live_onebot_connection",
+    "identity_draft_debug_empty_state_and_390px_layout",
+    "reload_requires_credential_while_backend_connection_remains_available",
+    "delete_from_connections_removes_single_protocol_owner"
+  ],
+  "page_errors": [],
+  "status": "passed"
+}

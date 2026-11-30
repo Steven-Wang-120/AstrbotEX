@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-11-14",
+  "state": "peer_and_native_media_real_astrbot_probe_passed_deployment_pending",
+  "baseline": {
+    "ex_source_commit": "bc44433ec3fd37352a478c476e3f47984de291c6",
+    "astrbot_commit": null,
+    "napcat_version": null,
+    "python_version_observed": "3.12.10",
+    "sqlite_version_observed": "3.49.1",
+    "napcat_reference_commit": "72912f293924f43463b5976b01fc094a8ae11481",
+    "astrbot_version_tested": "4.26.7",
+    "astrbot_image_id": "sha256:3e43b5725d832755076c7cf5ea03eff18c77935c232a0079df6614e229bb22b2"
+  },
+  "status_values": [
+    "not_tested",
+    "passed",
+    "partial",
+    "requires_plugin_change",
+    "unsupported"
+  ],
+  "protocol_profiles": [
+    {
+      "name": "onebot11-reverse-ws-core",
+      "status": "partial",
+      "required_actions": [
+        "get_login_info",
+        "get_version_info",
+        "get_status",
+        "get_friend_list",
+        "get_group_list",
+        "get_group_info",
+        "get_group_member_info",
+        "get_group_member_list",
+        "send_private_msg",
+        "send_group_msg",
+        "send_msg",
+        "get_msg",
+        "delete_msg",
+        "can_send_image",
+        "get_image",
+        "get_stranger_info"
+      ],
+      "evidence": [
+        "tests/chat/test_chat_skeleton.py: real reverse WS simulated-peer roundtrip, permissions, echo and honest capability checks",
+        "docs/chat/acceptance/20261110/real-astrbot-roundtrip.json: unchanged AstrBot 4.26.7 builtin /sid, real Dart clients, and restart reconnect",
+        "docs/chat/acceptance/20261110/segments-astrbot-roundtrip.json: incoming mention/reply resolution and outgoing native mention/quote; actual Dart client",
+        "docs/chat/acceptance/20261111/native-image-astrbot-roundtrip.json: native human image visibility and OneBot text placeholder coexist with real AstrBot commands",
+        "tests/chat/test_peer_attachments.py: encrypted image/file/GIF, OneBot base64 replies, signed media URLs, ACK and restart; real AstrBot media acceptance separate",
+        "docs/chat/acceptance/20261113/real-astrbot-media.json: actual AstrBot image/file/GIF probe roundtrip; normal file:// outputs remain unsupported"
+      ],
+      "limitations": [
+        "OneBot media supports bounded base64:// only; URL/file:// outbound sources unsupported",
+        "Signed media URL base must be reachable from Agent; file plugins using local paths need adaptation",
+        "friend_list means established direct peers",
+        "Historical real builtin /sid evidence remains valid for its pinned build; current third-party plugins and QQ/NapCat comparison pending"
+      ]
+    },
+    {
+      "name": "napcat-extensions",
+      "status": "not_tested",
+      "required_actions": [],
+      "evidence": []
+    }
+  ],
+  "plugin_records": [
+    {
+      "plugin_repository": "AstrBot builtin_commands (bundled in pinned local image)",
+      "plugin_commit": null,
+      "plugin_source_sha256": {
+        "astrbot/core/platform/sources/aiocqhttp/aiocqhttp_platform_adapter.py": "a40d3a9efe96db58b4f7c7777de8c94caf79fb1b300f80e0ba2b48b4971aa134",
+        "astrbot/core/platform/sources/aiocqhttp/aiocqhttp_message_event.py": "054c2a09fb1fcc2464edbf19a1baca4a1884ec363f4ef05d74c6993052a8c500",
+        "astrbot/builtin_stars/builtin_commands/main.py": "d4d17942f837c7267efe15c189f646b8f75b7b863c69b7c676fb6cad2d808444",
+        "astrbot/builtin_stars/builtin_commands/commands/sid.py": "619193422a39012c67ac7d723395e472bf345799aef42970ea2f802cc702de33"
+      },
+      "astrbot_commit": null,
+      "astrbot_version": "4.26.7",
+      "astrbot_image_id": "sha256:3e43b5725d832755076c7cf5ea03eff18c77935c232a0079df6614e229bb22b2",
+      "napcat_version": null,
+      "ex_commit": null,
+      "source_unchanged": true,
+      "required_actions": [
+        "send_group_msg",
+        "send_private_msg",
+        "get_msg",
+        "get_group_member_info",
+        "get_stranger_info"
+      ],
+      "required_segments": [
+        "text",
+        "at",
+        "reply"
+      ],
+      "platform_checks": [
+        "aiocqhttp"
+      ],
+      "scenarios": [
+        {
+          "name": "alice-group-command",
+          "status": "passed",
+          "sender_id": "1",
+          "message_id": "2",
+          "reply_id": "3"
+        },
+        {
+          "name": "bob-group-command",
+          "status": "passed",
+          "sender_id": "2",
+          "message_id": "4",
+          "reply_id": "5"
+        },
+        {
+          "name": "bob-private-command",
+          "status": "passed",
+          "sender_id": "2",
+          "message_id": "6",
+          "reply_id": "7"
+        },
+        {
+          "name": "alice-group-mention-reply",
+          "status": "passed",
+          "sender_id": "1",
+          "message_id": "8",
+          "reply_id": "9"
+        },
+        {
+          "name": "alice-group-after-reconnect",
+          "status": "passed",
+          "sender_id": "1",
+          "message_id": "10",
+          "reply_id": "11"
+        },
+        {
+          "name": "private-membership-denied",
+          "status": "passed"
+        },
+        {
+          "name": "real-dart-clients-astrbot-roundtrip",
+          "status": "passed"
+        }
+      ],
+      "status": "partial",
+      "evidence": [
+        "docs/chat/acceptance/20261110/real-astrbot-roundtrip.json",
+        "docs/chat/acceptance/20261110/segments-astrbot-roundtrip.json"
+      ],
+      "limitations": [
+        "Only /sid is covered; other built-in commands untested",
+        "No third-party plugin or QQ/NapCat comparison",
+        "Android display awaits manual verification"
+      ],
+      "ex_revision": "2026-11-10.3 (see commit containing this record)"
+    }
+  ],
+  "plugin_record_template": {
+    "plugin_repository": null,
+    "plugin_commit": null,
+    "astrbot_commit": null,
+    "napcat_version": null,
+    "ex_commit": null,
+    "source_unchanged": null,
+    "required_actions": [],
+    "required_segments": [],
+    "platform_checks": [],
+    "scenarios": [
+      {
+        "name": "group-command",
+        "status": "not_tested",
+        "expected": "Correct trigger, recipient, persisted effect and mobile display",
+        "evidence": []
+      }
+    ],
+    "status": "not_tested",
+    "limitations": []
+  },
+  "required_scenarios": [
+    "private-text",
+    "group-command",
+    "mention",
+    "reply-and-get-msg",
+    "image-visible-on-phone",
+    "proactive-send",
+    "multiple-groups-and-bots",
+    "permission-denied",
+    "unsupported-action",
+    "reconnect-window",
+    "stable-ids-after-restart",
+    "mobile-sync-after-offline"
+  ],
+  "media_acceptance": {
+    "status": "partial",
+    "ex_revision": "2026-11-13.1 (see commit containing this record)",
+    "evidence": [
+      "docs/chat/acceptance/20261113/peer-media-roundtrip.json",
+      "docs/chat/acceptance/20261113/real-astrbot-media.json"
+    ],
+    "limitations": [
+      "Synthetic media probe only; no third-party plugin/model provider",
+      "Normal AstrBot static-image preprocessing may transcode",
+      "Ordinary file:// output requires plugin adaptation",
+      "Public relay/EX upgrade and physical Android acceptance pending"
+    ]
+  }
+}

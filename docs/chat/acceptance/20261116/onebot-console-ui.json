@@ -1,0 +1,17 @@
+{
+  "scope": "real isolated EX + real browser + real sockets",
+  "passed": [
+    "empty_state_and_management_auth",
+    "create_real_forward_ws_server",
+    "edit_and_keep_masked_token",
+    "toggle_refreshes_immediately_with_keyboard_focus_retained",
+    "port_conflict_keeps_form_and_existing_connection",
+    "poll_does_not_overwrite_identity_draft",
+    "debug_empty_state_and_removed_social_controls",
+    "desktop_and_390px_layout_without_horizontal_overflow",
+    "delete_refreshes_immediately",
+    "no_uncaught_browser_errors"
+  ],
+  "page_errors": [],
+  "status": "passed"
+}

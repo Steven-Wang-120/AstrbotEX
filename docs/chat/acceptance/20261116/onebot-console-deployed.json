@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "image": "local/astrbotex:onebot-console-20261116",
+  "started_at": "2026-11-16T06:48:16.559494+00:00",
+  "compose_only_image_and_build_changed": true,
+  "consistent_backup_verified": true,
+  "backed_up_files": 29,
+  "database_version": 3,
+  "status": "passed",
+  "production_deployed": true,
+  "onebot_connected": true,
+  "database_quick_check": "ok",
+  "identity_and_credentials_preserved": true,
+  "existing_row_counts_preserved": true,
+  "other_services_recreated": false,
+  "image_id": "sha256:a22cdcf1b0a3c588e1a803191f01fb88f815ab8f9e22d0dd8ab4725b9f5432bb",
+  "completed_at": "2026-11-16T06:48:54.580035+00:00"
+}
