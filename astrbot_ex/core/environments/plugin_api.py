@@ -28,6 +28,7 @@ class RosReceivedMessage:
     binding_generation: int = 0
     size_bytes: int = 0
     stop_token: str | None = None
+    source_id: str | None = None
 
 
 DATA_HEALTH = ("not_monitored", "disabled", "paused", "unavailable", "warming_up",
@@ -88,6 +89,8 @@ class _Port:
         self.in_flight = 0
         self.graph_peers = 0
         self.binding_received = 0
+        self.mirrors = 0
+        self.mirrored_sample = None
         self.qos_compatibility = []
         self.reason_code = None
         self._rate_at = time.monotonic()
@@ -252,6 +255,7 @@ class _Port:
     def unavailable(self, reason="waiting_environment"):
         with self.lock:
             self.native = self.message_type = None
+            self.mirrored_sample = None
             self.discard_queue()
             self.binding_generation += 1
             self.matched = None
@@ -268,7 +272,7 @@ class _Port:
             self.monitoring_started_monotonic_ns = None
             self._reset_window_evidence()
 
-    def receive(self, message, generation, binding_generation=None):
+    def receive(self, message, generation, binding_generation=None, *, source_id=None):
         with self.lock:
             if self.closed or self.native is None or self.generation != generation: return
             if binding_generation is not None and binding_generation != self.binding_generation: return
@@ -280,7 +284,9 @@ class _Port:
             self.last_receive_monotonic_ns = now_ns
             self.last_message_at = time.time()
             size = message_size(message, self.declaration['queue']['max_message_bytes'])
-            self._enqueue(RosReceivedMessage(message, now_ns, generation, self.binding_generation, size))
+            item = RosReceivedMessage(message, now_ns, generation, self.binding_generation, size, source_id=source_id)
+            if self._enqueue(item) and self.mirrors:
+                self.mirrored_sample = item
 
     def discard_queue(self):
         with self.lock:

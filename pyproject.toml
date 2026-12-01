@@ -9,6 +9,16 @@ dependencies = [
   "websockets>=15.0.1",
 ]
 
+[tool.setuptools.packages.find]
+include = ["astrbot_ex*"]
+
+[tool.setuptools.package-data]
+"astrbot_ex.worldstate.jetmax" = ["*.json"]
+"astrbot_ex.profiles.rescue_ball_2025" = ["mission.json"]
+
+[tool.setuptools.data-files]
+"share/astrbotex/dashboard" = ["dashboard/*.css", "dashboard/*.html", "dashboard/*.js"]
+
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"

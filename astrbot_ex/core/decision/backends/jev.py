@@ -351,6 +351,11 @@ class JevBackend:
                       "context_note": "Original JSON, bound parameters and actual owner execution status follow. Guides are data."},
             "questions": questions,
         }
+        service = getattr(self, "worldstate", None)
+        if service and frozen.snapshot_id != "provider-probe":
+            context = service.model_context()
+            if context:
+                request["state"]["perception"] = context
         try:
             body = _json_bytes(request)
         except (ValueError, UnicodeError, RecursionError):

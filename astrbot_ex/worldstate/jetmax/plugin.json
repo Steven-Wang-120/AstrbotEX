@@ -1,0 +1,280 @@
+{
+  "id": "worldstate",
+  "name": "JetMax WorldState",
+  "version": "0.3.0",
+  "entry": "main.py",
+  "provides": [
+    "telemetry_provider"
+  ],
+  "enabled_default": false,
+  "ros2": {
+    "schema_version": 1,
+    "ports": [
+      {
+        "id": "camera",
+        "direction": "subscribe",
+        "message_types": [
+          "sensor_msgs/msg/CompressedImage"
+        ],
+        "default_topic": "/camera/color/image_raw/compressed",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 1048576,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "yolo_json",
+        "direction": "subscribe",
+        "message_types": [
+          "std_msgs/msg/String"
+        ],
+        "default_topic": "/yolo/json",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 131072,
+          "max_bytes": 131072
+        }
+      },
+      {
+        "id": "yolo_jpg",
+        "direction": "subscribe",
+        "message_types": [
+          "sensor_msgs/msg/CompressedImage"
+        ],
+        "default_topic": "/yolo/jpg",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 1048576,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "joint_base",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_base/state",
+        "qos_preset": "reliable_volatile",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "joint_shoulder",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_shoulder/state",
+        "qos_preset": "reliable_volatile",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "joint_elbow",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_elbow/state",
+        "qos_preset": "reliable_volatile",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "joint_gripper",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/gripper/state",
+        "qos_preset": "reliable_volatile",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "camera2",
+        "direction": "subscribe",
+        "message_types": [
+          "sensor_msgs/msg/CompressedImage"
+        ],
+        "default_topic": "/camera2/image_raw/compressed",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 1048576,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "yolo2_json",
+        "direction": "subscribe",
+        "message_types": [
+          "std_msgs/msg/String"
+        ],
+        "default_topic": "/yolo2/json",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 131072,
+          "max_bytes": 131072
+        }
+      },
+      {
+        "id": "yolo2_jpg",
+        "direction": "subscribe",
+        "message_types": [
+          "sensor_msgs/msg/CompressedImage"
+        ],
+        "default_topic": "/yolo2/jpg",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 1048576,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "odom",
+        "direction": "subscribe",
+        "message_types": [
+          "nav_msgs/msg/Odometry"
+        ],
+        "default_topic": "/odom",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "slam_tracking",
+        "direction": "subscribe",
+        "message_types": [
+          "std_msgs/msg/Bool"
+        ],
+        "default_topic": "/jetmax/vision/slam_tracking_ok",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "nav2_active",
+        "direction": "subscribe",
+        "message_types": [
+          "std_msgs/msg/Bool"
+        ],
+        "default_topic": "/jetmax/vision/nav2_active",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "clock",
+        "direction": "subscribe",
+        "message_types": [
+          "rosgraph_msgs/msg/Clock"
+        ],
+        "default_topic": "/clock",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      }
+    ]
+  },
+  "publishes": [
+    {
+      "topic": "worldstate.snapshot",
+      "label": "World snapshot",
+      "schema": "worldstate.snapshot.v1"
+    },
+    {
+      "topic": "worldstate.health",
+      "label": "Source health heartbeat",
+      "schema": "worldstate.health.v1"
+    }
+  ],
+  "subscribes": []
+}

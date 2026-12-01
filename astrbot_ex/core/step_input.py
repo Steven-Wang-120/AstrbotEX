@@ -392,6 +392,7 @@ class StepInputIngress:
         catalog_summary: Callable[[], Mapping[str, Any]] | None = None,
         registered_actions: Callable[[], list[dict[str, Any]]] | None = None,
         primitive_status: Callable[[], Mapping[str, Any]] | None = None,
+        worldstate=None,
         queue_capacity: int = 32,
         request_budget_sec: float = 1.5,
         worker_budget_sec: float = 10.0,
@@ -403,6 +404,7 @@ class StepInputIngress:
         self._catalog_summary = catalog_summary
         self._registered_actions = registered_actions
         self._primitive_status = primitive_status
+        self._worldstate = worldstate
         self._queue: queue.Queue[InstructionBatch | None] = queue.Queue(
             maxsize=max(1, int(queue_capacity))
         )
@@ -460,6 +462,9 @@ class StepInputIngress:
             return _error_response("session_mismatch", "upper.* 只允许在 control 通道"), None
         if method == METHOD_CAPABILITIES:
             return self._capabilities(connection_id, include_actions=payload.get("include_registered_actions") is True), None
+        if method == 'upper.worldstate.read' and self._worldstate is not None:
+            from astrbot_ex.worldstate.api import upper_read
+            return upper_read(self._worldstate, self._safe_trusted(connection_id), payload, binary)
         if method == METHOD_INJECT:
             return self._inject(connection_id, payload, binary), None
         if method == METHOD_PRIMITIVES:
@@ -497,7 +502,7 @@ class StepInputIngress:
             "ok": True,
             "schema": SCHEMA,
             "visibility": VISIBILITY,
-            "methods": list(METHODS),
+            "methods": [*METHODS, *(["upper.worldstate.read"] if self._worldstate is not None else [])],
             "input_ready": bool(ready),
             "input_ready_reason": "" if ready else str(reason),
             "ex_session": trusted.ex_session if trusted is not None else "",

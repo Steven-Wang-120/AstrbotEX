@@ -181,8 +181,26 @@ class Ros2EnvironmentAdapter:
                         port.binding_generation += 1
                         epoch = port.binding_generation
                         if port.declaration["direction"] == "subscribe":
-                            native = node.create_subscription(cls, binding["topic"],
-                                lambda message, p=port, g=generation, e=epoch: p.receive(message, g, e), qos)
+                            def receive(message, info):
+                                gid = info.get("publisher_gid") if isinstance(info, dict) else getattr(info, "publisher_gid", None)
+                                if isinstance(gid, dict):
+                                    gid = gid.get("data")
+                                try:
+                                    source_id = bytes(gid).hex() if gid is not None else None
+                                except (TypeError, ValueError):
+                                    source_id = None
+                                if not source_id and (port.mirrors or port.facade.plugin_id == "worldstate_inputs"):
+                                    # Jazzy rclpy may omit the GID from MessageInfo. Only a unique
+                                    # publishing endpoint of the subscribed type identifies a sample.
+                                    try:
+                                        peers = [p for p in node.get_publishers_info_by_topic(port.resolved_topic)
+                                                 if p.topic_type == binding["message_type"]]
+                                        source_id = (bytes(peers[0].endpoint_gid).hex() if len(peers) == 1 else
+                                                     "ambiguous_publisher" if peers else "publisher_unknown")
+                                    except Exception:
+                                        source_id = "publisher_unknown"
+                                port.receive(message, generation, epoch, source_id=source_id)
+                            native = node.create_subscription(cls, binding["topic"], receive, qos)
                         else:
                             native = node.create_publisher(cls, binding["topic"], qos)
                         port.native, port.message_type = native, cls

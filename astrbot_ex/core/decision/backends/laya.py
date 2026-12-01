@@ -400,7 +400,10 @@ class LayaBackend:
             "epoch": item["source_epoch"], "seq": item["seq"], "age_ms": item["age_ms"],
             "guide": item["description_hash"], "health": item["health"], "data": item["data"],
         } for item in frozen.observations]
+        service = getattr(self, "worldstate", None)
+        context = service.model_context() if service and frozen.snapshot_id != "provider-probe" else []
         state = _json_bytes({
+            **({"perception": context} if context else {}),
             "goal": frozen.goal["goal_text_en"], "allowed_actions": frozen.goal["allowed_actions"],
             "bound_parameters": frozen.goal["parameters"], "owners": owners, "observations": observations,
         }).decode("ascii")
