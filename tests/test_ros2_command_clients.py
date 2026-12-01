@@ -94,7 +94,7 @@ class CommandAdapter:
         port.native = NativeAction() if action else NativeService()
         port.message_type = Action if action else Service
         port.generation = generation
-        port.binding_generation += 1
+        port.renew_binding_generation()
         port.mark_bound()
         port.state = 'ready'
         self.ports.append(port)
@@ -440,7 +440,7 @@ class CommandClientsTest(unittest.TestCase):
         self.assertIs(message_only.message, msg)
         self.assertIsNone(message_only.source_id)
         self.assertEqual((message_only.generation, message_only.binding_generation), (7, 3))
-        port.binding_generation += 1
+        port.renew_binding_generation()
         humble_callback(msg)
         self.assertIsNone(sub.get_nowait())
         cb(Goal(), SimpleNamespace(publisher_gid=b'old'))

@@ -1,0 +1,22 @@
+{
+  "status": "PASS",
+  "pid": 3264500,
+  "started": 1796138292.1177895,
+  "stages": [
+    {
+      "name": "isolated-controller-build",
+      "command": [
+        "bash",
+        "--noprofile",
+        "--norc",
+        "-c",
+        "source /opt/ros/humble/setup.bash && exec colcon build --executor sequential --packages-select jetmax_joint_interfaces jetmax_joint_nodes --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3 -DBUILD_TESTING=OFF"
+      ],
+      "cwd": "/home/jetmax/b03-fullflow-20261201/work/controller_ws",
+      "log": "/home/jetmax/b03-fullflow-20261201/evidence/controller-build.log",
+      "exit": 0
+    }
+  ],
+  "hardware_started": false,
+  "finished": 1796138419.3237011
+}

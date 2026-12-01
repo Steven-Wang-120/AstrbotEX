@@ -50,6 +50,11 @@ class CancelLeaseTests(WiringFixture):
             self.assertFalse(lock._is_owned(), "terminal IO held safety lock")
 
     def test_active_cancel_one_terminal_with_original_structured_proof_and_replay(self):
+        # This checks cancellation/replay semantics, not an 80ms scheduling SLA.
+        # Dedicated lease tests advance time explicitly; keep this flow in lease.
+        clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', return_value=time.monotonic_ns())
+        clock.start()
+        self.addCleanup(clock.stop)
         cid = self.active()
         raw = self.cancel()
         first = self.request("decision.goal.cancel", raw)
@@ -222,8 +227,9 @@ class CancelLeaseTests(WiringFixture):
         self.assertIsNotNone(self.s.goals.active)
         self.assertEqual(self.c.journal.snapshot()["goal_summaries"], [])
         self.assertFalse(self.c.state()["execution"]["stop_proven"])
+        self.server.action_dispatcher._enqueue(lambda: None, priority=True).result(3)
         self.server.action_dispatcher.reconcile_stop(cid, OwnerBinding("arm", 1),
-            StopEvidence(cid, True, "arm", "lease-test-cleanup")).result(1)
+            StopEvidence(cid, True, "arm", "lease-test-cleanup")).result(3)
         self.s.tick()
         self.assertEqual(self.s.goals.phase, "blocked")
         self.assertEqual(self.c.journal.snapshot()["goal_summaries"], [])

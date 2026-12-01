@@ -1,0 +1,19 @@
+{"python": "3.10.12", "rclpy": "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/__init__.py", "interfaces": "/home/jetmax/b03-fullflow-20261201/work/controller_ws/install/jetmax_joint_interfaces/local/lib/python3.10/dist-packages/jetmax_joint_interfaces/__init__.py", "controller": "/home/jetmax/b03-fullflow-20261201/work/controller_ws/install/jetmax_joint_nodes/local/lib/python3.10/dist-packages/jetmax_joint_nodes/__init__.py", "domain": 89, "hardware_backend": false}
+test_busy_reject_and_single_joint_cancel_leave_other_joint_running (__main__.Controller03Test) ... [WARN] [1796140951.551331466] [jetmax_hw.arm_base]: Goal rejected: Joint busy; no queue or replacement
+ok
+test_four_real_controller_nodes_types_units_results_and_single_fake_bus (__main__.Controller03Test) ... ok
+test_cancel_rejection_has_bounded_original_uuid_retries_and_retains_resources (__main__.NativeRosTest) ... ok
+test_cancel_uses_original_when_motion_gate_is_closed_and_commit_precedes_cancel (__main__.NativeRosTest) ... ok
+test_closed_gate_and_wrong_type_never_reach_native_server (__main__.NativeRosTest) ... ok
+test_closed_port_recovers_original_with_shared_root_services_and_closed_environment (__main__.NativeRosTest) ... ok
+test_duplicate_and_conflict_have_one_native_send (__main__.NativeRosTest) ... ok
+test_generated_goal_uuid_feedback_result_and_commit (__main__.NativeRosTest) ... ok
+test_internal_original_uuid_get_result_and_cache_expiry_never_resend (__main__.NativeRosTest) ... ok
+test_late_ack_result_retains_original_after_public_timeout (__main__.NativeRosTest) ... ok
+test_native_rejection_is_saved (__main__.NativeRosTest) ... ok
+test_store_failure_has_no_native_send (__main__.NativeRosTest) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 20.725s
+
+OK

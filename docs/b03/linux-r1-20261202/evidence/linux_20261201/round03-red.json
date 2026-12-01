@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "expected_failures": 2,
+  "names": [
+    "tests.test_decision_management_http.DecisionManagementHTTPTests.test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault",
+    "tests.test_snapshot_integration_review.AdmissionRejectionReviewTest.test_unresolved_rejection_closes_gate_before_ledger_wait"
+  ]
+}

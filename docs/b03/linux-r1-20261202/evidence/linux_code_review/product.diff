@@ -1,0 +1,243 @@
+--- G05/astrbot_ex/core/actions/dispatcher.py
++++ Linux_R1/astrbot_ex/core/actions/dispatcher.py
+@@ -530,9 +530,11 @@
+                     else:
+                         busy = uncertain = False
+             if refused:
+-                return self._persist(command.command_id, ActionStatus.REJECTED, "execution_gate_closed")
++                return self._persist(command.command_id, ActionStatus.REJECTED, "execution_gate_closed",
++                                     start_refusal=True)
+             if busy:
+-                return self._persist(command.command_id, ActionStatus.REJECTED, "actor_busy")
++                return self._persist(command.command_id, ActionStatus.REJECTED, "actor_busy",
++                                     start_refusal=True)
+             if uncertain:
+                 self._block("actor_submit_uncertain")
+                 return self._persist(command.command_id, ActionStatus.UNKNOWN, "actor_submit_uncertain")
+@@ -597,7 +599,8 @@
+                 return None
+ 
+     def _persist(self, command_id: str, status: str, reason: str = "",
+-                 details: dict[str, Any] | None = None, evidence: StopEvidence | None = None) -> ActionSnapshot:
++                 details: dict[str, Any] | None = None, evidence: StopEvidence | None = None,
++                 *, start_refusal: bool = False) -> ActionSnapshot:
+         snapshot_facts = None
+         with self._lock:
+             live = self._live.get(command_id)
+@@ -646,7 +649,12 @@
+                 snapshot_facts = self._freeze_snapshot(live,status,refs)
+         if timeout_reason and status != ActionStatus.TIMED_OUT:
+             self._block(timeout_reason)
+-            self._persist(command_id, ActionStatus.TIMED_OUT, timeout_reason)
++            expired = self._persist(command_id, ActionStatus.TIMED_OUT, timeout_reason)
++            # Admission can consume the remaining lease before actor delivery.
++            # Return that durable timeout to start(), rather than attempting a
++            # second terminal rejection. Ordinary late plugin reports still fail.
++            if start_refusal:
++                return expired
+         elif timeout_reason:
+             reason = timeout_reason
+         with self._lock:
+@@ -654,7 +662,7 @@
+             if terminal and not (status == ActionStatus.CANCELED and evidence is not None and
+                                  live.status in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT,
+                                                  ActionStatus.FAILED)):
+-                if status != live.status:
++                if status != live.status and not (start_refusal and live.status == ActionStatus.TIMED_OUT):
+                     reject(ErrorCode.ILLEGAL_TRANSITION, "status", "terminal status cannot change")
+                 unchanged = True
+             else:
+@@ -665,7 +673,13 @@
+             return self.ledger.get(command_id).result()
+         if terminal:
+             return self.ledger.reconcile_stop(command_id, live.binding, evidence).result()
+-        if status == ActionStatus.FAILED:
++        blocked_before_commit = status in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT)
++        if blocked_before_commit:
++            # The ledger's COMMIT is independently observable. Revoke global
++            # admission before waiting for it, including rejection converted to
++            # unknown after a native child may already have been submitted.
++            self._block("uncertain_action")
++        elif status == ActionStatus.FAILED:
+             with self._lock:
+                 self._gate = False
+                 self._epoch += 1
+@@ -696,7 +710,7 @@
+             self._wake.set()
+         for item in deferred:
+             _fail_report(item.future, RuntimeError("action became terminal before callback completed"))
+-        if uncertain:
++        if uncertain and not blocked_before_commit:
+             self._block("uncertain_action")
+         return snapshot
+ 
+--- G05/astrbot_ex/core/actions/ledger.py
++++ Linux_R1/astrbot_ex/core/actions/ledger.py
+@@ -197,7 +197,16 @@
+                         # after its busy timeout. Short waits resolved internally
+                         # are included in latency, but produce no result code.
+                         code = getattr(exc, "sqlite_errorcode", None)
+-                        if code is not None and (code & 0xFF) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
++                        # sqlite_errorcode and the named constants are absent on
++                        # Python 3.10 (Humble). The primary SQLite codes are 5/6;
++                        # older bindings expose only the standard lock messages.
++                        contended = isinstance(code, int) and (code & 0xFF) in (5, 6)
++                        if code is None and isinstance(exc, sqlite3.OperationalError):
++                            message = str(exc).lower()
++                            contended = message in ('database is locked', 'database table is locked',
++                                                    'database schema is locked') or message.startswith(
++                                                        ('database table is locked:', 'database schema is locked:'))
++                        if contended:
+                             self._sqlite_busy_errors += 1
+                         self._fault = exc
+                         self._admission_blocked = True
+--- G05/astrbot_ex/core/decision/backends/jev.py
++++ Linux_R1/astrbot_ex/core/decision/backends/jev.py
+@@ -220,7 +220,11 @@
+                 raise JevBackendError("response_too_large")
+         if expected_length is not None and size != expected_length:
+             raise JevBackendError("incomplete_response")
+-        return HTTPReply(response.status, b"".join(chunks), response.getheader("Retry-After"))
++        reply = HTTPReply(response.status, b"".join(chunks), response.getheader("Retry-After"))
++        # Python 3.10 read1() can reach Content-Length without marking the
++        # response closed. Finish it before returning the socket to the pool.
++        response.close()
++        return reply
+ 
+ 
+ def _json_bytes(value):
+--- G05/astrbot_ex/core/decision/backends/laya.py
++++ Linux_R1/astrbot_ex/core/decision/backends/laya.py
+@@ -169,8 +169,10 @@
+             raise LayaBackendError("incomplete_response")
+         # Only the timing header is relevant; do not retain arbitrary headers.
+         timing = response.getheader("X-Inference-Time-Ms")
+-        return HTTPReply(response.status, b"".join(chunks),
+-                         {"X-Inference-Time-Ms": timing} if timing is not None else {})
++        reply = HTTPReply(response.status, b"".join(chunks),
++                          {"X-Inference-Time-Ms": timing} if timing is not None else {})
++        response.close()  # Complete Python 3.10's response state before reuse.
++        return reply
+ 
+ 
+ def _json_bytes(value):
+--- G05/astrbot_ex/core/decision/config.py
++++ Linux_R1/astrbot_ex/core/decision/config.py
+@@ -396,11 +396,14 @@
+             raise ManagementError("storage_write_uncertain", 500)
+ 
+     def check(self, expected_revision, ex_session):
+-        self._check_storage()
+-        if ex_session != self.ex_session:
+-            raise ManagementError("session_conflict")
+-        if type(expected_revision) is not int or expected_revision != self.revision:
+-            raise ManagementError("revision_conflict")
++        # A live writer temporarily owns a rollback marker. Readers must wait
++        # for that publication rather than latch it as crash recovery debris.
++        with self._lock:
++            self._check_storage()
++            if ex_session != self.ex_session:
++                raise ManagementError("session_conflict")
++            if type(expected_revision) is not int or expected_revision != self.revision:
++                raise ManagementError("revision_conflict")
+ 
+     def _load(self):
+         try:
+--- G05/astrbot_ex/core/environments/target_registry.py
++++ Linux_R1/astrbot_ex/core/environments/target_registry.py
+@@ -457,6 +457,11 @@
+                     entry.deadline_reported=True
+                     deadlines.append((entry.operation,entry.record))
+                 for kind,future in tuple(entry.futures.items()):
++                    # An ACK can require get_result_async() on its original
++                    # client. Leave it for that client's live framework lane.
++                    if (kind=='ack' and entry.binding_active and lane is not None
++                            and lane!=entry.lane):
++                        continue
+                     if future.done():
+                         entry.futures.pop(kind,None)
+                         entry.retained_futures.append(future)
+@@ -472,7 +477,10 @@
+                         raise ValueError('original goal ACK identity mismatch')
+                     with self._lock:
+                         entry=self._entries[key]
+-                        normal=(entry.binding_active and not entry.requires_reconciliation
++                        # A public timeout does not revoke the original accepted
++                        # handle. Retain its result stream even when earlier
++                        # original-UUID query attempts have already exhausted.
++                        normal=(entry.binding_active
+                                 and (lane is None or lane==entry.lane))
+                     result_future=response.get_result_async() if response.accepted and normal else None
+                     self.observe_ack(key,source,response,result_future)
+--- G05/astrbot_ex/core/plugin_actor.py
++++ Linux_R1/astrbot_ex/core/plugin_actor.py
+@@ -104,6 +104,7 @@
+         self._ready = threading.Event()
+         self._thread: threading.Thread | None = None
+         self._runtime_active = False
++        self._worker_in_flight = False
+         self._enabled = False
+         self.last_error: str | None = None
+         self._action_condition = threading.Condition()
+@@ -223,6 +224,27 @@
+             self._stop_draining = draining
+             self._action_condition.notify()
+ 
++    def wait_worker_idle(self, timeout: float | None = None) -> None:
++        """After worker admission is revoked, drain a step already selected.
++
++        Call without registry/runtime locks. An actor cannot wait for its own
++        callback; that callback is already the serialized final step.
++        """
++        if threading.current_thread() is self._thread:
++            return
++        budget = self.call_timeout if timeout is None else timeout
++        if (type(budget) not in (int, float) or not math.isfinite(budget) or budget <= 0):
++            raise ValueError('worker quiescence needs a finite positive timeout')
++        deadline = time.monotonic() + budget
++        with self._action_condition:
++            if self._worker_step_enabled():
++                raise RuntimeError('revoke worker admission before waiting for quiescence')
++            while self._worker_in_flight:
++                remaining = deadline - time.monotonic()
++                if remaining <= 0:
++                    raise TimeoutError(f'plugin worker did not quiesce: {self.thread_name}')
++                self._action_condition.wait(remaining)
++
+     def submit_action(self, command: Any) -> Future[Any]:
+         """Queue a frozen command for on_action_command; never select a method from payload."""
+         frozen = copy.deepcopy(command)
+@@ -314,7 +336,11 @@
+                     self._execute_action(invocation)
+                 elif isinstance(invocation, _Invocation):
+                     self._execute(invocation)
+-                elif not self._closing and self._worker_step_enabled():
++                elif not self._closing:
++                    with self._action_condition:
++                        if self._closing or not self._worker_step_enabled():
++                            continue
++                        self._worker_in_flight = True
+                     try:
+                         self._invoke("on_worker_step", (), {})
+                         if self._worker_interval_s:
+@@ -323,6 +349,10 @@
+                         self.last_error = str(exc)
+                         self._runtime_active = False
+                         self._emit_worker_error_safely(exc)
++                    finally:
++                        with self._action_condition:
++                            self._worker_in_flight = False
++                            self._action_condition.notify_all()
+         finally:
+             with self._action_condition:
+                 self._closing = True
+--- G05/astrbot_ex/core/plugin_registry.py
++++ Linux_R1/astrbot_ex/core/plugin_registry.py
+@@ -237,6 +237,7 @@
+         if slot.action_owner:
+             slot.actor.set_action_draining(False)
+         slot.actor.set_stop_draining(False)
++        slot.actor.wait_worker_idle()
+ 
+     def _stop_requested_for(self, slot: PluginSlot, epoch: int) -> bool:
+         with self._lock:

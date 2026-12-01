@@ -1,0 +1,59 @@
+{
+  "hostname": "astrex",
+  "boot_id": "05022123-c928-437d-ba8f-7b62ac862404",
+  "time": 1796184236.6778662,
+  "inspection": "READ_ONLY_NO_SERVICE_CHANGE",
+  "protected_processes": [
+    {
+      "pid": 3560,
+      "same_at_native_preflight": true,
+      "same_now": true
+    },
+    {
+      "pid": 3562,
+      "same_at_native_preflight": true,
+      "same_now": true
+    },
+    {
+      "pid": 3564,
+      "same_at_native_preflight": true,
+      "same_now": true
+    },
+    {
+      "pid": 3885,
+      "same_at_native_preflight": true,
+      "same_now": true
+    },
+    {
+      "pid": 3886,
+      "same_at_native_preflight": true,
+      "same_now": true
+    },
+    {
+      "pid": 2631063,
+      "same_at_native_preflight": false,
+      "same_now": false
+    },
+    {
+      "pid": 2840649,
+      "same_at_native_preflight": true,
+      "same_now": true
+    },
+    {
+      "pid": 3434466,
+      "same_at_native_preflight": true,
+      "same_now": true
+    }
+  ],
+  "service_replacement_issued": false,
+  "real_hardware_goals_sent": 0,
+  "boot_unchanged": true,
+  "driver_library_paths": [
+    "/home/jetmax/astrex/jetmax-joints-20261127/install/jetmax_joint_interfaces/lib/libjetmax_joint_interfaces__rosidl_generator_c.so",
+    "/home/jetmax/astrex/jetmax-joints-20261127/install/jetmax_joint_interfaces/lib/libjetmax_joint_interfaces__rosidl_generator_py.so",
+    "/home/jetmax/astrex/jetmax-joints-20261127/install/jetmax_joint_interfaces/lib/libjetmax_joint_interfaces__rosidl_typesupport_c.so",
+    "/home/jetmax/astrex/jetmax-joints-20261127/install/jetmax_joint_interfaces/lib/libjetmax_joint_interfaces__rosidl_typesupport_introspection_c.so",
+    "/home/jetmax/astrex/jetmax-joints-20261127/install/jetmax_joint_interfaces/local/lib/python3.10/dist-packages/jetmax_joint_interfaces/jetmax_joint_interfaces_s__rosidl_typesupport_c.cpython-310-aarch64-linux-gnu.so",
+    "/home/jetmax/astrex/jetmax-joints-20261127/install/jetmax_joint_nodes/lib/jetmax_joint_nodes/libjetmax_position_query.so"
+  ]
+}

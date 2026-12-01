@@ -169,8 +169,10 @@ def _http_transport(port, method, path, body, deadline, cancel, max_bytes, *, on
             raise LayaBackendError("incomplete_response")
         # Only the timing header is relevant; do not retain arbitrary headers.
         timing = response.getheader("X-Inference-Time-Ms")
-        return HTTPReply(response.status, b"".join(chunks),
-                         {"X-Inference-Time-Ms": timing} if timing is not None else {})
+        reply = HTTPReply(response.status, b"".join(chunks),
+                          {"X-Inference-Time-Ms": timing} if timing is not None else {})
+        response.close()  # Complete Python 3.10's response state before reuse.
+        return reply
 
 
 def _json_bytes(value):

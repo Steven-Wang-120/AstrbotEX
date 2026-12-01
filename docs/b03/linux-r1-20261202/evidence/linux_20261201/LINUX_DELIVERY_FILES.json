@@ -1,0 +1,176 @@
+{
+  "workspace": "/home/jetmax/b03-fullflow-20261201",
+  "source_base": "G05 / 6fc2ebce7471e46016843ee10ee4f6ebd1993d6d",
+  "acceptance": "LINUX_SOFTWARE_AND_ISOLATED_NATIVE_ROS_ONLY",
+  "software": {
+    "status": "PASS",
+    "pid": 3639348,
+    "started": 1796183562.808634,
+    "stages": [
+      {
+        "name": "final-full-suite",
+        "command": [
+          "/home/jetmax/b03-fullflow-20261201/venv/bin/python",
+          "-E",
+          "-B",
+          "-X",
+          "utf8",
+          "-c",
+          "import unittest,traceback,sys\nclass LiveResult(unittest.TextTestResult):\n def addFailure(self,test,err):\n  super().addFailure(test,err)\n  self.stream.writeln('\\nFAIL: '+str(test))\n  traceback.print_exception(*err,file=sys.stderr)\n def addError(self,test,err):\n  super().addError(test,err)\n  self.stream.writeln('\\nERROR: '+str(test))\n  traceback.print_exception(*err,file=sys.stderr)\nsuite=unittest.defaultTestLoader.discover('tests')\nresult=unittest.TextTestRunner(verbosity=2,resultclass=LiveResult).run(suite)\nraise SystemExit(not result.wasSuccessful())\n"
+        ],
+        "cwd": "/home/jetmax/b03-fullflow-20261201/work/repo",
+        "log": "/home/jetmax/b03-fullflow-20261201/evidence/linux-full-final-06.log",
+        "exit": 0
+      }
+    ],
+    "expected_tests": 1654,
+    "timeout_seconds": 1200,
+    "real_hardware_goals_sent": 0,
+    "tests_run": 1654,
+    "seconds": 663.035,
+    "source_hashes_unchanged": true,
+    "finished": 1796184232.0279815
+  },
+  "native": {
+    "status": "PASS",
+    "pid": 3311753,
+    "started": 1796142175.2262309,
+    "test_file_sha256": "ec494d96656252ac39d9195e7749335f6334359a8e6457f43f132d916dc8b056",
+    "stages": [
+      {
+        "name": "native-ros",
+        "command": [
+          "bash",
+          "--noprofile",
+          "--norc",
+          "-c",
+          "source /opt/ros/humble/setup.bash && source /home/jetmax/b03-fullflow-20261201/work/controller_ws/install/local_setup.bash && exec /home/jetmax/b03-fullflow-20261201/venv/bin/python -B -X utf8 /home/jetmax/b03-fullflow-20261201/tools/test_native_ros.py"
+        ],
+        "cwd": "/home/jetmax/b03-fullflow-20261201",
+        "log": "/home/jetmax/b03-fullflow-20261201/evidence/native-ros-05.log",
+        "exit": 0
+      }
+    ],
+    "domain": 89,
+    "localhost_only": true,
+    "backend": "memory_test_server",
+    "real_hardware_goals_sent": 0,
+    "tests_run": 12,
+    "seconds": 22.841,
+    "finished": 1796142201.429005
+  },
+  "files": [
+    {
+      "path": "astrbot_ex/core/actions/dispatcher.py",
+      "sha256": "c80a26fb87ba7065c51c10336a7502f56fb27894ec922036b95b3f7523aa3fe6",
+      "bytes": 55465
+    },
+    {
+      "path": "astrbot_ex/core/actions/ledger.py",
+      "sha256": "4eeb6ecaa573fe00aa67c36f7fe8b5f8621a55bef8c15cd800834eb70237d14b",
+      "bytes": 38451
+    },
+    {
+      "path": "astrbot_ex/core/decision/backends/jev.py",
+      "sha256": "7a1fdc95d5671fb264fa41c3154a945c44bd2e3d403eb8538f3510f5b2c904cc",
+      "bytes": 41966
+    },
+    {
+      "path": "astrbot_ex/core/decision/backends/laya.py",
+      "sha256": "01b33dce70a3b92198602043fed12f94c54b392aea63e01af5d15e6ba03123b5",
+      "bytes": 37211
+    },
+    {
+      "path": "astrbot_ex/core/decision/config.py",
+      "sha256": "9111e773f8dee7b7b3c140e67e73e0463f29cf5da1a01eb22150f6d12b2e5a82",
+      "bytes": 25568
+    },
+    {
+      "path": "astrbot_ex/core/environments/target_registry.py",
+      "sha256": "d43792774d68a15ca29d6b30d01be4e17b71ad656225b656a4ceba2b75327b24",
+      "bytes": 26635
+    },
+    {
+      "path": "astrbot_ex/core/plugin_actor.py",
+      "sha256": "1f3636c99942cd9a3d964ffe5273e098a53e67b3d499d7e5e388d7e1521a2886",
+      "bytes": 23423
+    },
+    {
+      "path": "astrbot_ex/core/plugin_registry.py",
+      "sha256": "e491dd32922eee4cd529c34ad1df179e853b217d9bc1eb45e74c6153cd608a53",
+      "bytes": 22769
+    },
+    {
+      "path": "tests/segment_crash_helper.py",
+      "sha256": "ea051ac889760ac7da59adb90cceee5e0178a31eab15ade1aac5aae429c6b5ea",
+      "bytes": 2698
+    },
+    {
+      "path": "tests/test_action_dispatcher.py",
+      "sha256": "8b79453a4be3a98e82bb8cee52a59c338d1fb272e4c82339080ac2f10627f601",
+      "bytes": 69133
+    },
+    {
+      "path": "tests/test_action_ledger.py",
+      "sha256": "f1142c51c3e53a2c0e43bb2648b0d30b60f95dd7ed6e3de153f9668493c2a95c",
+      "bytes": 31967
+    },
+    {
+      "path": "tests/test_action_runtime_integration.py",
+      "sha256": "0f97e2cfe509fe851cb4aec77fb9e4b077c1c697f469399c09ec1dfdce944667",
+      "bytes": 17044
+    },
+    {
+      "path": "tests/test_b07_shadow_acceptance.py",
+      "sha256": "79baa7ca0810257f828138ca2dc825449a597de9aceb7c92883bd8f76d3fc8fb",
+      "bytes": 6144
+    },
+    {
+      "path": "tests/test_decision_cancel_lease.py",
+      "sha256": "4299c16166a8350fc747ea7d71748b57d68ecf5e8a7b0cda382a2f2ca391457e",
+      "bytes": 16531
+    },
+    {
+      "path": "tests/test_decision_journal.py",
+      "sha256": "1330830b382743c33f0f43c2c11690bbab369085bc2774b0c6407af0fda61d4b",
+      "bytes": 21748
+    },
+    {
+      "path": "tests/test_decision_management_http.py",
+      "sha256": "3f7a376c49d295bb0fa6aea899a09e0523d1fe783670a61905b000c611a7c63e",
+      "bytes": 21426
+    },
+    {
+      "path": "tests/test_decision_replanning.py",
+      "sha256": "07224f1448a2c62d8e9dd6b1536f45c3edd5d5eed3a284cd3baf3172dc86ac82",
+      "bytes": 21343
+    },
+    {
+      "path": "tests/test_provider_connection.py",
+      "sha256": "28920c455c422c3f2aeb7d86f739a58ace07b96f533cd452dbf3916679049d22",
+      "bytes": 18664
+    },
+    {
+      "path": "tests/test_snapshot_integration_review.py",
+      "sha256": "06b255586571ce557b8c117425ed86e760e369f0480957fc448a158066e38309",
+      "bytes": 14217
+    },
+    {
+      "path": "tests/test_target_registry.py",
+      "sha256": "a0da00d93b4e1eb610f95a550cd2554d332513cedb99a9b10a87a344fb0dca4b",
+      "bytes": 7872
+    },
+    {
+      "path": "tests/test_terminal_snapshot.py",
+      "sha256": "bae425c9490f81e718f144d4e0d3118f9d04aa3f9b55dc01557cdd3bc318db1d",
+      "bytes": 28165
+    },
+    {
+      "path": "tests/wiring_fixture.py",
+      "sha256": "913620d0fdd5ac311e9d89d4fe5e3a1c4a9969509e6d410758b41f9741dcff77",
+      "bytes": 9862
+    }
+  ],
+  "production_replaced": false,
+  "real_hardware_goals_sent": 0
+}

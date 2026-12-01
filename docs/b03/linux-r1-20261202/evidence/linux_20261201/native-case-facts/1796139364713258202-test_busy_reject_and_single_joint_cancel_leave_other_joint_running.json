@@ -1,0 +1,218 @@
+{
+  "test": "test_busy_reject_and_single_joint_cancel_leave_other_joint_running",
+  "accepted": [
+    "9c88b9ccc62654a49c54c9ddb83830da",
+    "1f2e89ecac4d5991a203969eb84bde62"
+  ],
+  "wire_queries": [
+    "9c88b9ccc62654a49c54c9ddb83830da",
+    "9c88b9ccc62654a49c54c9ddb83830da",
+    "1f2e89ecac4d5991a203969eb84bde62",
+    "1f2e89ecac4d5991a203969eb84bde62"
+  ],
+  "wire_cancels": [
+    {
+      "uuid": "1f2e89ecac4d5991a203969eb84bde62",
+      "stamp_sec": 0,
+      "stamp_nanosec": 0
+    }
+  ],
+  "requests": [
+    "arm_shoulder",
+    "arm_base",
+    "arm_base"
+  ],
+  "audit": [
+    {
+      "kind": "send",
+      "uuid": "9c88b9ccc62654a49c54c9ddb83830da",
+      "persisted": "9c88b9ccc62654a49c54c9ddb83830da",
+      "payload": {
+        "__type__": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "fields": {
+          "duration_ms": 2500,
+          "target_raw": 600
+        }
+      }
+    },
+    {
+      "kind": "send",
+      "uuid": "1f2e89ecac4d5991a203969eb84bde62",
+      "persisted": "1f2e89ecac4d5991a203969eb84bde62",
+      "payload": {
+        "__type__": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "fields": {
+          "duration_ms": 1500,
+          "target_raw": 600
+        }
+      }
+    },
+    {
+      "kind": "cancel",
+      "uuid": "1f2e89ecac4d5991a203969eb84bde62",
+      "attempt": "cancel",
+      "sequence": 1
+    }
+  ],
+  "segments": [
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-1",
+        "goal_id": "1f2e89ecac4d5991a203969eb84bde62",
+        "port_id": "arm",
+        "endpoint_topic": "/jetmax_hw/arm_base/move",
+        "interface_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 295415924627756,
+        "deadline_session_id": "2a0649f546b4422a86ff2ae196c7e378",
+        "recorded_monotonic_ns": 295355924864481,
+        "payload_hash": "92a93e2e862737998f30f14edbee9f0463ba9ed7aaa1f0fcee583528e080fe62",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "owner_generation": 2,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal\",\"fields\":{\"duration_ms\":1500,\"target_raw\":600}}"
+      },
+      "review_state": "resolved",
+      "outcome": "canceled",
+      "outcome_reason": "",
+      "attempt_seq": 1,
+      "last_attempt": "cancel",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 2,
+      "updated_monotonic_ns": 295357061441924,
+      "last_review": null
+    },
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-busy",
+        "goal_id": "4870e80ce4b25c07899b77d64e6744ea",
+        "port_id": "arm",
+        "endpoint_topic": "/jetmax_hw/arm_base/move",
+        "interface_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 295416037560859,
+        "deadline_session_id": "2a0649f546b4422a86ff2ae196c7e378",
+        "recorded_monotonic_ns": 295356037779718,
+        "payload_hash": "b3983596da52452aede27c66361a2c77ce628f8366d3bf3faa87a811151d88b1",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "owner_generation": 2,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal\",\"fields\":{\"duration_ms\":500,\"target_raw\":650}}"
+      },
+      "review_state": "resolved",
+      "outcome": "rejected",
+      "outcome_reason": "goal_rejected_by_server",
+      "attempt_seq": 0,
+      "last_attempt": "",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 1,
+      "updated_monotonic_ns": 295356876240366,
+      "last_review": null
+    },
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-other",
+        "goal_id": "9c88b9ccc62654a49c54c9ddb83830da",
+        "port_id": "arm_b",
+        "endpoint_topic": "/jetmax_hw/arm_shoulder/move",
+        "interface_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 295415947658033,
+        "deadline_session_id": "2a0649f546b4422a86ff2ae196c7e378",
+        "recorded_monotonic_ns": 295355947859236,
+        "payload_hash": "48b9dc59cbb0c4a7cda7a5988eb7169cb2eb00f6d35e61e55f93bfb4bd8fd9ab",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "owner_generation": 2,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal\",\"fields\":{\"duration_ms\":2500,\"target_raw\":600}}"
+      },
+      "review_state": "resolved",
+      "outcome": "succeeded",
+      "outcome_reason": "",
+      "attempt_seq": 0,
+      "last_attempt": "",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 1,
+      "updated_monotonic_ns": 295358538338133,
+      "last_review": null
+    }
+  ],
+  "targets": [
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-1",
+      "goal_id": "1f2e89ecac4d5991a203969eb84bde62",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": true,
+      "outcome": "canceled",
+      "reason": "",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "accepted",
+      "binding_active": true,
+      "persistence_error": ""
+    },
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-other",
+      "goal_id": "9c88b9ccc62654a49c54c9ddb83830da",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": true,
+      "outcome": "succeeded",
+      "reason": "",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "not_requested",
+      "binding_active": true,
+      "persistence_error": ""
+    },
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-busy",
+      "goal_id": "4870e80ce4b25c07899b77d64e6744ea",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": false,
+      "outcome": "rejected",
+      "reason": "goal_rejected_by_server",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "not_requested",
+      "binding_active": true,
+      "persistence_error": ""
+    }
+  ],
+  "recovery_requests": []
+}

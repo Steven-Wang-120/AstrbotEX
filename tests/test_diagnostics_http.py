@@ -144,7 +144,7 @@ class DiagnosticHTTPTests(ManagementHTTPFixture, unittest.TestCase):
             def attach(self, port, generation):
                 super().attach(port, generation)
                 if port.native is not None:
-                    port.binding_generation += 1
+                    port.renew_binding_generation()
                     port.mark_bound()
                     port.graph_peers = port.matched = 1
         manager._adapter_factory = lambda mode, config: Adapter()

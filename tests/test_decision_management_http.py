@@ -171,6 +171,56 @@ class DecisionManagementHTTPTests(ManagementHTTPFixture, unittest.TestCase):
         self.assertEqual(self.write("/config", {"config": original["saved"]}, version=original)[0], 409)
         self.assertEqual(self.get_config(), current)
 
+    def test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault(self):
+        from astrbot_ex.core.decision import config as config_module
+        original = self.get_config()
+        store = self.server.decision_management.store
+        publishing, release, checking, second_done = (threading.Event() for _ in range(4))
+        results, errors = [], []
+        rollback, check = config_module._rollback_copy, store.check
+
+        def held_rollback(path, source=None):
+            backup = rollback(path, source)
+            if Path(path) == store.path:
+                publishing.set()
+                if not release.wait(3):
+                    raise TimeoutError('publication latch')
+            return backup
+
+        def observed_check(*args):
+            if publishing.is_set():
+                checking.set()
+            return check(*args)
+
+        def save(done=None):
+            try:
+                results.append(self.write('/config', {'config': copy.deepcopy(original['saved'])}, version=original))
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                if done is not None:
+                    done.set()
+
+        threads = [threading.Thread(target=save), threading.Thread(target=save, args=(second_done,))]
+        with patch.object(config_module, '_rollback_copy', side_effect=held_rollback), \
+             patch.object(store, 'check', side_effect=observed_check):
+            try:
+                threads[0].start()
+                self.assertTrue(publishing.wait(2))
+                threads[1].start()
+                self.assertTrue(checking.wait(2))
+                self.assertFalse(second_done.wait(.05), 'a concurrent check must wait for the active writer')
+            finally:
+                release.set()
+                for thread in threads:
+                    if thread.ident is not None:
+                        thread.join(3)
+        self.assertFalse(errors, errors)
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        self.assertEqual(sorted(item[0] for item in results), [200, 409], results)
+        self.assertFalse(store.storage_uncertain)
+        self.assertEqual(self.get_config()['revision'], original['revision'] + 1)
+
     def test_invalid_session_and_readonly_execution_model_fields_do_not_write(self):
         original = self.get_config()
         wrong = {**original, "ex_session": "another-session"}

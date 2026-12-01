@@ -1,6 +1,7 @@
 """Native ROS lifecycle. Only this module's start/attach paths import rclpy."""
 from __future__ import annotations
 import copy
+import uuid
 import hashlib
 import importlib.util
 import os
@@ -96,6 +97,8 @@ class _Lane:
                     self.executor.spin_once(timeout_sec=0.02)
                     for port in list(self.ports.values()):
                         if port.declaration["direction"] in ("publish", "action", "service"): port.flush_one()
+                    tick = getattr(self, 'recovery_tick', None)
+                    if tick is not None: tick()
                 # Let endpoint lifecycle work acquire the lane between spins.
                 self.stop.wait(0.001)
         except Exception as exc:
@@ -117,6 +120,10 @@ class Ros2EnvironmentAdapter:
         self._last_error = None
         self._lane_error = None
         self._on_change = None
+        self._recovery_tick = None
+        self._recovery_context = None
+        self._recovery_transports = {}
+        self._recovery_binding = 0
         self._graph_signature = None
         self._last_statistics_at = 0.0
         self._checks = {}
@@ -137,6 +144,40 @@ class Ros2EnvironmentAdapter:
     def _failed(self, reason):
         self._lane_error = reason
         self._notify('environment_changed')
+
+    def set_recovery_context(self, session_id, generation):
+        if self._recovery_transports: raise ValueError('replace adapter to change recovery context')
+        self._recovery_context = (session_id, generation)
+
+    def prepare_recovery_transport(self, record):
+        # Only called on the existing root-node sensor lane, never on a grant/SQL
+        # worker. No plugin node, ActionClient, SendGoal service or private spin.
+        if self._node is None or self._context is None or self._stop.is_set() or self._recovery_context is None:
+            return None
+        # A matching topic/type in a new ROS domain/session does not establish
+        # that this is the original physical controller. Cross-context recovery
+        # needs a framework-attested historical binding (group4); until supplied,
+        # retain the original target and refuse native requests.
+        if self._recovery_context != (record.deadline_session_id, record.environment_generation):
+            return None
+        from ..recovery import RecoveryTransportView
+        from .recovery_transport import NativeRecoveryTransport
+        key = (record.endpoint_topic, record.interface_type)
+        transport = self._recovery_transports.get(key)
+        if transport is None:
+            if len(self._recovery_transports) >= 128: raise RuntimeError('recovery endpoint capacity reached')
+            action_type = load_interface(record.interface_type)
+            session, generation = self._recovery_context
+            self._recovery_binding += 1
+            view = RecoveryTransportView(uuid.uuid4().hex, session, generation, self._recovery_binding,
+                                         record.endpoint_topic, record.interface_type, False)
+            transport = NativeRecoveryTransport(self._node, action_type, view)
+            self._recovery_transports[key] = transport
+        transport.refresh_ready()
+        return transport
+
+    def set_recovery_tick(self, callback):
+        self._recovery_tick = callback
 
     def set_change_callback(self, callback):
         self._on_change = callback
@@ -170,7 +211,9 @@ class Ros2EnvironmentAdapter:
             raise
 
     def _lane(self, name):
-        if name not in self._lanes: self._lanes[name] = _Lane(self._context, name, self._failed)
+        if name not in self._lanes:
+            self._lanes[name] = _Lane(self._context, name, self._failed)
+            self._lanes[name].recovery_tick = lambda: self._recovery_tick(name) if self._recovery_tick else None
         return self._lanes[name]
 
     def attach(self, port, generation):
@@ -199,8 +242,10 @@ class Ros2EnvironmentAdapter:
                         self._nodes[key] = node
                     with port.lock:
                         port.generation = generation
-                        port.binding_generation += 1
-                        epoch = port.binding_generation
+                        # Never ``+= 1``: the port hands out binding incarnations from one
+                        # facade-wide sequence, so a local increment would collide with a
+                        # value another rebind already used.
+                        epoch = port.renew_binding_generation()
                         if direction == "subscribe":
                             from rclpy.subscription import Subscription
                             callback_type = getattr(Subscription, 'CallbackType', None)
@@ -268,6 +313,10 @@ class Ros2EnvironmentAdapter:
             lane.thread.join(timeout=2.0)
             if lane.thread.is_alive(): raise Ros2UnavailableError("ROS execution lane did not stop before deadline")
         errors = []
+        for transport in self._recovery_transports.values():
+            try: transport.close()
+            except Exception as exc: errors.append(str(exc))
+        self._recovery_transports.clear()
         for port, _, _ in list(self._ports.values()):
             try: self.detach(port)
             except Exception as exc: errors.append(str(exc))

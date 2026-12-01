@@ -127,7 +127,8 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(terminal.held_resources, ())
         copy = terminal.details
         copy["result"].append(2)
-        self.assertEqual(self.ledger.get("one").result().details, {"result": [1]})
+        self.assertEqual(self.ledger.get("one").result().details, {
+            "result":[1],"terminal_snapshot_id":self.ledger.terminal_snapshot('one').result().snapshot_id})
         events = self.ledger.events(limit=2).result()
         self.assertEqual(len(events), 2)
         all_events = events + self.ledger.events(after_seq=events[-1].event_seq).result()
@@ -333,6 +334,23 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(LedgerFault):
             self.ledger.close()
         self.ledger = None
+
+    def test_python310_contention_without_native_code_is_counted_and_faulted(self) -> None:
+        # Python 3.10 raises SQLite errors without sqlite_errorcode/name.
+        failure = sqlite3.OperationalError('database is locked')
+        self.assertFalse(hasattr(failure, 'sqlite_errorcode'))
+        def fail(conn):
+            raise failure
+        try:
+            with self.assertRaises(LedgerFault):
+                self.ledger._submit(fail).result(3)
+            self.assertEqual(self.ledger.health.sqlite_busy_errors, 1)
+            self.assertTrue(self.ledger.health.admission_blocked)
+            self.assertTrue(self.ledger.health.faulted)
+        finally:
+            with self.assertRaises(LedgerFault):
+                self.ledger.close()
+            self.ledger = None
 
     def test_real_sqlite_write_failure_blocks_admission(self) -> None:
         # SQLite's query_only switch gives a deterministic storage write error.

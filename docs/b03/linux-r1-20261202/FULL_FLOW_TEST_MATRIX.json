@@ -1,0 +1,130 @@
+[
+  {
+    "环节": "版本与迁移",
+    "验收内容": "固定Linux R1累计71份文件哈希",
+    "本地状态": "71_FILES_1654_PASS",
+    "剩余状态": "NOT_MERGED_NOT_DEPLOYED",
+    "已有证据入口": "PRODUCT_FILES.json",
+    "下一步": "按新版EX实际差异适配，保留PR7冻结基线和原项目"
+  },
+  {
+    "环节": "上层/AEB",
+    "验收内容": "submit/query/cancel/事件补查",
+    "本地状态": "EX_LOCAL_ONLY",
+    "剩余状态": "JOINT_NOT_RUN",
+    "已有证据入口": "repo/tests/test_upper_control_e2e.py",
+    "下一步": "独立AEB源码需实际联合验证"
+  },
+  {
+    "环节": "父命令与资源",
+    "验收内容": "可信task/owner和ledger授权",
+    "本地状态": "LOCAL_PASS",
+    "剩余状态": "FORMAL_STARTUP_PENDING",
+    "已有证据入口": "context/groups/01_persistence",
+    "下一步": "正式生命周期恢复后判断启用"
+  },
+  {
+    "环节": "正式启动",
+    "验收内容": "store/coordinator/plugin合同注入",
+    "本地状态": "DEFAULT_DISABLED",
+    "剩余状态": "TO_IMPLEMENT",
+    "已有证据入口": "repo/astrbot_ex/core/local_plugins.py",
+    "下一步": "保留发送门；补启动接线"
+  },
+  {
+    "环节": "实际控制插件",
+    "验收内容": "旧send_goal迁移和必需段计划",
+    "本地状态": "OWNER_REFERENCE_0.2_NO_0.3_OWNER",
+    "剩余状态": "TO_ADAPT",
+    "已有证据入口": "delivery/upstream/jetmax_control.git",
+    "下一步": "取得目标EX owner源码，迁移父授权及完整必需段计划"
+  },
+  {
+    "环节": "发送前持久化",
+    "验收内容": "固定参数/原UUID/期限，COMMIT后发送",
+    "本地状态": "LINUX_SQLITE_AND_NATIVE_COMMIT_PASS",
+    "剩余状态": "POWER_AND_PHYSICAL_DISK_NOT_RUN",
+    "已有证据入口": "context/groups/01_persistence",
+    "下一步": "正式接线及真实断电/磁盘故障仍须分项验证"
+  },
+  {
+    "环节": "真实ROS通信",
+    "验收内容": "共享node/executor及生成接口",
+    "本地状态": "HUMBLE_0.3_FAKE_12_PASS",
+    "剩余状态": "FORMAL_APP_AND_FIELD_NOT_RUN",
+    "已有证据入口": "evidence/linux_20261201/native-ros-05.log",
+    "下一步": "正式应用和实际owner接线后补ROS进程崩溃窗口"
+  },
+  {
+    "环节": "取消与超时",
+    "验收内容": "取消写前审计，原UUID而非重发",
+    "本地状态": "LOCAL_AND_NATIVE_SELECTED_PASS",
+    "剩余状态": "REAL_DRIVER_RETENTION_NOT_RUN",
+    "已有证据入口": "context/groups/03_simulation",
+    "下一步": "补实际60秒保留和ROS进程崩溃、控制端重启，不换原UUID"
+  },
+  {
+    "环节": "崩溃与恢复",
+    "验收内容": "os._exit窗口和两次冷恢复",
+    "本地状态": "LINUX_PROCESS_FAULT_PASS",
+    "剩余状态": "POWER_AND_DRIVER_NOT_RUN",
+    "已有证据入口": "evidence/groups/03_simulation",
+    "下一步": "补真实ROS进程窗口和控制端重启，不以os._exit代替断电"
+  },
+  {
+    "环节": "控制端版本",
+    "验收内容": "接口参数/单位/身份/保留期",
+    "本地状态": "SOURCE_0.3_PINNED_AND_BUILT",
+    "剩余状态": "LIVE_0.1_ALIGNMENT_PENDING",
+    "已有证据入口": "context/CONTROLLER_03_FACTS.md",
+    "下一步": "核0.1实际加载与0.3生成接口对齐，真实版本启用尚未进行"
+  },
+  {
+    "环节": "B04实际观测",
+    "验收内容": "状态/视觉/epoch/时间/缺失",
+    "本地状态": "CONTEXT_LOCAL_ONLY",
+    "剩余状态": "JOINT_NOT_RUN",
+    "已有证据入口": "repo/astrbot_ex/core/decision/observations.py",
+    "下一步": "只读来源验证再接入"
+  },
+  {
+    "环节": "父终态快照",
+    "验收内容": "schema2与资源/事件同事务",
+    "本地状态": "LOCAL_PASS",
+    "剩余状态": "REAL_DATA_NOT_RUN",
+    "已有证据入口": "context/groups/05_integration",
+    "下一步": "B04/上层完整数据往返"
+  },
+  {
+    "环节": "多目标停车",
+    "验收内容": "所有未决目标证明适用",
+    "本地状态": "PARTIAL_PROOF_REJECT_PASS",
+    "剩余状态": "TO_IMPLEMENT",
+    "已有证据入口": "evidence/groups/05_integration/resource-scope-green.log",
+    "下一步": "扩展联合证明合同和逐段处置"
+  },
+  {
+    "环节": "上层成功条件",
+    "验收内容": "已登记必需段结果可靠落盘",
+    "本地状态": "REGISTERED_SEGMENTS_PASS",
+    "剩余状态": "OWNER_PLAN_TO_INTEGRATE",
+    "已有证据入口": "evidence/groups/05_integration/success-guard-red.log",
+    "下一步": "owner声明完整必需段"
+  },
+  {
+    "环节": "只读真实驱动",
+    "验收内容": "版本/overlay/状态，控制关闭",
+    "本地状态": "PROCESS_PATH_VERSION_ONLY",
+    "剩余状态": "REAL_STATE_DATA_NOT_RUN",
+    "已有证据入口": "evidence/linux_20261201/live-driver-loading-paths.json",
+    "下一步": "实际加载路径已核0.1.0；继续只读数据来源和时间语义验证"
+  },
+  {
+    "环节": "分级真机",
+    "验收内容": "局部运动/负载/停稳/断电",
+    "本地状态": "NOT_RUN",
+    "剩余状态": "LATER_EXPLICIT_SCOPE",
+    "已有证据入口": "context/FINAL_DELIVERY_VERIFICATION.md",
+    "下一步": "条件明确后另做现场验证"
+  }
+]

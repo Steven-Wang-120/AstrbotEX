@@ -1,0 +1,838 @@
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... FAIL
+FAILURE_DIAGNOSTICS {"goals": {"schema_version": 1, "ex_session": "bae7491cc60e403d8595b193bc131885", "revision": 2, "active_goal_id": null, "pending_goal_id": null, "phase": "idle", "reason_code": "new_authorization_required", "gate_epoch": 6, "request_tombstones": 3, "history": [{"revision": 1, "goal_id": "goal-1", "phase": "pending_cancel"}, {"revision": 2, "goal_id": "goal-2", "phase": "pending_cancel"}]}, "mode": "execute", "control_mode": "decision", "gate": false, "dispatcher_epoch": 16, "dispatcher_blocked": false, "faults": [], "stop_proof_epoch": 16, "last_error": "owner_rejected_or_uncertain", "stop_error": "", "stop_attempts": 1, "decisions": [{"snapshot_id": "1dca41df6f83415db7d9099c56de0cc1", "outcome": "admitted", "reason_code": "", "commands": ["f0d4477289a44a84b0cc9905a0a02631"]}, {"snapshot_id": "872e99d3620d4214aab28139c1dcc065", "outcome": "partial_execution", "reason_code": "partial_dispatch_failure", "commands": ["b6395f5d01a742d3b7b6cd5c60cfb167"]}, {"snapshot_id": "872e99d3620d4214aab28139c1dcc065", "outcome": "discarded", "reason_code": "owner_rejected_or_uncertain"}], "framework_versions": ["running", 0, 1, "decision"], "catalog_revision": 1, "dispatcher_versions": [1, 0, 1], "rows": [{"command_id": "b6395f5d01a742d3b7b6cd5c60cfb167", "status": "rejected", "held_resources": [], "event_seq": 5, "positive_proof": false}, {"command_id": "f0d4477289a44a84b0cc9905a0a02631", "status": "canceled", "held_resources": [], "event_seq": 3, "positive_proof": false}], "actors": [{"start_count": 0, "start_bytes": 0, "cancel_count": 0, "cancel_bytes": 0, "oldest_start_ms": null, "oldest_cancel_ms": null, "last_action_duration_ms": 0.2995890099555254, "last_action_fault": null, "action_budget_exceeded": 0, "draining": false, "closing": true}]}
+Thread 0x0000007f6a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/diagnostics/service.py", line 373 in _run_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/step_input.py", line 577 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/public_delivery.py", line 31 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/controller.py", line 471 in _feedback_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f80f2e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/history.py", line 37 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f8173e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 453 in result
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 496 in read
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 502 in _poll_rows
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1362 in _step
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1448 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f81f4e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 860 in _backend_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f8275e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 972 in _watch
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f82f6e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1019 in _work
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f68f9f120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 175 in _notify_stop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f697af120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/queue.py", line 171 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 186 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Current thread 0x0000007f85694420 (most recent call first):
+  File "<string>", line 8 in addFailure
+  File "/usr/lib/python3.10/unittest/case.py", line 516 in _feedErrorsToResult
+  File "/usr/lib/python3.10/unittest/case.py", line 599 in run
+  File "/usr/lib/python3.10/unittest/case.py", line 650 in __call__
+  File "/usr/lib/python3.10/unittest/suite.py", line 122 in run
+  File "/usr/lib/python3.10/unittest/suite.py", line 84 in __call__
+  File "/usr/lib/python3.10/unittest/runner.py", line 184 in run
+  File "<string>", line 15 in <module>
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ERROR
+ERROR_DIAGNOSTICS {"goals": {"schema_version": 1, "ex_session": "4687e7d6030c4d219607f46af8b625ba", "revision": 2, "active_goal_id": "goal-2", "pending_goal_id": null, "phase": "stopping", "reason_code": "fixture cleanup", "gate_epoch": 5, "request_tombstones": 3, "history": [{"revision": 1, "goal_id": "goal-1", "phase": "pending_cancel"}, {"revision": 2, "goal_id": "goal-2", "phase": "pending_cancel"}]}, "mode": "execute", "control_mode": "decision", "gate": false, "dispatcher_epoch": 14, "dispatcher_blocked": false, "faults": [], "stop_proof_epoch": 12, "last_error": "", "stop_error": "", "stop_attempts": 0, "decisions": [{"snapshot_id": "78309a8fdb4a45eb9789d3006860fad7", "outcome": "admitted", "reason_code": "", "commands": ["b183a38e4f4d41aba26f975f993a6a2e"]}], "framework_versions": ["running", 0, 1, "decision"], "catalog_revision": 1, "dispatcher_versions": [1, 0, 1], "rows": [{"command_id": "b183a38e4f4d41aba26f975f993a6a2e", "status": "canceled", "held_resources": [], "event_seq": 3, "positive_proof": false}], "actors": [{"start_count": 0, "start_bytes": 0, "cancel_count": 0, "cancel_bytes": 0, "oldest_start_ms": null, "oldest_cancel_ms": null, "last_action_duration_ms": 0.28005801141262054, "last_action_fault": null, "action_budget_exceeded": 0, "draining": false, "closing": true}]}
+Thread 0x0000007f497af120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/diagnostics/service.py", line 373 in _run_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f49fbf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/step_input.py", line 577 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/public_delivery.py", line 31 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/controller.py", line 471 in _feedback_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/history.py", line 37 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 453 in result
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 780 in _apply
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1393 in _step
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1448 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f69fbf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 860 in _backend_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 972 in _watch
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 453 in result
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 691 in _persist
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 533 in _start
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 476 in <lambda>
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1032 in _work
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 175 in _notify_stop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2a7cf120 (most recent call first):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 575 in work
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 193 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/diagnostics/service.py", line 373 in _run_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/step_input.py", line 577 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/public_delivery.py", line 31 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/controller.py", line 471 in _feedback_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f80f2e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/history.py", line 37 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f8173e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1463 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f81f4e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 860 in _backend_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f8275e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 972 in _watch
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f82f6e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1019 in _work
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f68f9f120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 175 in _notify_stop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f697af120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/queue.py", line 171 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 186 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Current thread 0x0000007f85694420 (most recent call first):
+  File "<string>", line 12 in addError
+  File "/usr/lib/python3.10/unittest/case.py", line 518 in _feedErrorsToResult
+  File "/usr/lib/python3.10/unittest/case.py", line 599 in run
+  File "/usr/lib/python3.10/unittest/case.py", line 650 in __call__
+  File "/usr/lib/python3.10/unittest/suite.py", line 122 in run
+  File "/usr/lib/python3.10/unittest/suite.py", line 84 in __call__
+  File "/usr/lib/python3.10/unittest/runner.py", line 184 in run
+  File "<string>", line 15 in <module>
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... FAIL
+FAILURE_DIAGNOSTICS {"goals": {"schema_version": 1, "ex_session": "ebfb2ab820ef4215be338c0a07aa5ca4", "revision": 1, "active_goal_id": null, "pending_goal_id": null, "phase": "stopping", "reason_code": "decision_service_close", "gate_epoch": 10, "request_tombstones": 2, "history": [{"revision": 1, "goal_id": "goal-1", "phase": "pending_cancel"}]}, "mode": "disabled", "control_mode": "decision", "gate": false, "dispatcher_epoch": 29, "dispatcher_blocked": true, "faults": ["action_deadline"], "stop_proof_epoch": 28, "last_error": "", "stop_error": "", "stop_attempts": 0, "decisions": [{"snapshot_id": "e1a0c04f33084b1aac9b2205536aa516", "outcome": "admitted", "reason_code": "", "commands": ["1f936eecf4f44edf8fac63382bee2158"]}], "framework_versions": ["idle", 0, 1, "decision"], "catalog_revision": 1, "dispatcher_versions": [1, 0, 1], "rows": [{"command_id": "1f936eecf4f44edf8fac63382bee2158", "status": "canceled", "held_resources": [], "event_seq": 3, "positive_proof": false}], "actors": [{"start_count": 0, "start_bytes": 0, "cancel_count": 0, "cancel_bytes": 0, "oldest_start_ms": null, "oldest_cancel_ms": null, "last_action_duration_ms": 0.22901600459590554, "last_action_fault": null, "action_budget_exceeded": 0, "draining": false, "closing": true}]}
+Thread 0x0000007f497af120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/diagnostics/service.py", line 373 in _run_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f49fbf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/step_input.py", line 577 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/public_delivery.py", line 31 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/controller.py", line 471 in _feedback_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/history.py", line 37 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1463 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f69fbf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 860 in _backend_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 972 in _watch
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1019 in _work
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 175 in _notify_stop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/queue.py", line 171 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 186 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/diagnostics/service.py", line 373 in _run_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/step_input.py", line 577 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/public_delivery.py", line 31 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/controller.py", line 471 in _feedback_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f80f2e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/history.py", line 37 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f8173e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1463 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f81f4e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 860 in _backend_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f8275e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 972 in _watch
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f82f6e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1019 in _work
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f68f9f120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 175 in _notify_stop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f697af120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/queue.py", line 171 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 186 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Current thread 0x0000007f85694420 (most recent call first):
+  File "<string>", line 8 in addFailure
+  File "/usr/lib/python3.10/unittest/case.py", line 516 in _feedErrorsToResult
+  File "/usr/lib/python3.10/unittest/case.py", line 599 in run
+  File "/usr/lib/python3.10/unittest/case.py", line 650 in __call__
+  File "/usr/lib/python3.10/unittest/suite.py", line 122 in run
+  File "/usr/lib/python3.10/unittest/suite.py", line 84 in __call__
+  File "/usr/lib/python3.10/unittest/runner.py", line 184 in run
+  File "<string>", line 15 in <module>
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... FAIL
+FAILURE_DIAGNOSTICS {"goals": {"schema_version": 1, "ex_session": "71b8c49945534fba8afc25f1d6369b52", "revision": 2, "active_goal_id": null, "pending_goal_id": null, "phase": "idle", "reason_code": "new_authorization_required", "gate_epoch": 6, "request_tombstones": 3, "history": [{"revision": 1, "goal_id": "goal-1", "phase": "pending_cancel"}, {"revision": 2, "goal_id": "goal-2", "phase": "pending_cancel"}]}, "mode": "execute", "control_mode": "decision", "gate": false, "dispatcher_epoch": 16, "dispatcher_blocked": false, "faults": [], "stop_proof_epoch": 16, "last_error": "owner_rejected_or_uncertain", "stop_error": "", "stop_attempts": 1, "decisions": [{"snapshot_id": "c76902af707c4e949693dd317fcdee1a", "outcome": "admitted", "reason_code": "", "commands": ["a46252ac4772463cb5db7820760eeab2"]}, {"snapshot_id": "9512d88e4ed64ede97daa7d2e51a0ea7", "outcome": "partial_execution", "reason_code": "partial_dispatch_failure", "commands": ["224518d7cd384ac2817d138f3e0a1dd8"]}, {"snapshot_id": "9512d88e4ed64ede97daa7d2e51a0ea7", "outcome": "discarded", "reason_code": "owner_rejected_or_uncertain"}], "framework_versions": ["running", 0, 1, "decision"], "catalog_revision": 1, "dispatcher_versions": [1, 0, 1], "rows": [{"command_id": "224518d7cd384ac2817d138f3e0a1dd8", "status": "rejected", "held_resources": [], "event_seq": 5, "positive_proof": false}, {"command_id": "a46252ac4772463cb5db7820760eeab2", "status": "canceled", "held_resources": [], "event_seq": 3, "positive_proof": false}], "actors": [{"start_count": 0, "start_bytes": 0, "cancel_count": 0, "cancel_bytes": 0, "oldest_start_ms": null, "oldest_cancel_ms": null, "last_action_duration_ms": 0.26276602875441313, "last_action_fault": null, "action_budget_exceeded": 0, "draining": false, "closing": true}]}
+Thread 0x0000007f0afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/diagnostics/service.py", line 373 in _run_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f0b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/step_input.py", line 577 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f0bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/public_delivery.py", line 31 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f28f9f120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/controller.py", line 471 in _feedback_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f297af120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/history.py", line 37 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f29fbf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1463 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f48f9f120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 860 in _backend_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f09fbf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 972 in _watch
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007ef3fff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1019 in _work
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f08f9f120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 175 in _notify_stop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f0a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/queue.py", line 171 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 186 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f497af120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/diagnostics/service.py", line 373 in _run_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f49fbf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/step_input.py", line 577 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/public_delivery.py", line 31 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/controller.py", line 471 in _feedback_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/history.py", line 37 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f4bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1463 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f69fbf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 860 in _backend_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 972 in _watch
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1019 in _work
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 175 in _notify_stop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f2a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/queue.py", line 171 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 186 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6a7cf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/diagnostics/service.py", line 373 in _run_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6afdf120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/step_input.py", line 577 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6b7ef120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/public_delivery.py", line 31 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f6bfff120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/controller.py", line 471 in _feedback_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f80f2e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/history.py", line 37 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f8173e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 1463 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f81f4e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/service.py", line 860 in _backend_loop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f8275e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 607 in wait
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 972 in _watch
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f82f6e120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/threading.py", line 355 in wait_for
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1019 in _work
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f68f9f120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 324 in wait
+  File "/usr/lib/python3.10/queue.py", line 180 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 175 in _notify_stop
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Thread 0x0000007f697af120 (most recent call first):
+  File "/usr/lib/python3.10/threading.py", line 320 in wait
+  File "/usr/lib/python3.10/queue.py", line 171 in get
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/ledger.py", line 186 in _run
+  File "/usr/lib/python3.10/threading.py", line 953 in run
+  File "/usr/lib/python3.10/threading.py", line 1016 in _bootstrap_inner
+  File "/usr/lib/python3.10/threading.py", line 973 in _bootstrap
+
+Current thread 0x0000007f85694420 (most recent call first):
+  File "<string>", line 8 in addFailure
+  File "/usr/lib/python3.10/unittest/case.py", line 516 in _feedErrorsToResult
+  File "/usr/lib/python3.10/unittest/case.py", line 599 in run
+  File "/usr/lib/python3.10/unittest/case.py", line 650 in __call__
+  File "/usr/lib/python3.10/unittest/suite.py", line 122 in run
+  File "/usr/lib/python3.10/unittest/suite.py", line 84 in __call__
+  File "/usr/lib/python3.10/unittest/runner.py", line 184 in run
+  File "<string>", line 15 in <module>
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+
+======================================================================
+ERROR: test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_decision_cancel_lease.py", line 24, in tearDown
+    super().tearDown()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/wiring_fixture.py", line 49, in tearDown
+    self._close_fixture()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/wiring_fixture.py", line 71, in _close_fixture
+    dispatcher.cancel(row.command_id, OwnerBinding(row.owner, row.generation),
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 851, in cancel
+    raise RuntimeError("unadmitted start revoked; no durable command to cancel")
+RuntimeError: unadmitted start revoked; no durable command to cancel
+
+======================================================================
+FAIL: test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_decision_cancel_lease.py", line 24, in tearDown
+    super().tearDown()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/wiring_fixture.py", line 49, in tearDown
+    self._close_fixture()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/wiring_fixture.py", line 73, in _close_fixture
+    self.assertTrue(wait_for(lambda: ledger.stop_proof(
+AssertionError: False is not true : {"goals": {"schema_version": 1, "ex_session": "bae7491cc60e403d8595b193bc131885", "revision": 2, "active_goal_id": null, "pending_goal_id": null, "phase": "idle", "reason_code": "new_authorization_required", "gate_epoch": 6, "request_tombstones": 3, "history": [{"revision": 1, "goal_id": "goal-1", "phase": "pending_cancel"}, {"revision": 2, "goal_id": "goal-2", "phase": "pending_cancel"}]}, "mode": "execute", "control_mode": "decision", "gate": false, "dispatcher_epoch": 16, "dispatcher_blocked": false, "faults": [], "stop_proof_epoch": 16, "last_error": "owner_rejected_or_uncertain", "stop_error": "", "stop_attempts": 1, "decisions": [{"snapshot_id": "1dca41df6f83415db7d9099c56de0cc1", "outcome": "admitted", "reason_code": "", "commands": ["f0d4477289a44a84b0cc9905a0a02631"]}, {"snapshot_id": "872e99d3620d4214aab28139c1dcc065", "outcome": "partial_execution", "reason_code": "partial_dispatch_failure", "commands": ["b6395f5d01a742d3b7b6cd5c60cfb167"]}, {"snapshot_id": "872e99d3620d4214aab28139c1dcc065", "outcome": "discarded", "reason_code": "owner_rejected_or_uncertain"}], "framework_versions": ["running", 0, 1, "decision"], "catalog_revision": 1, "dispatcher_versions": [1, 0, 1], "rows": [{"command_id": "b6395f5d01a742d3b7b6cd5c60cfb167", "status": "rejected", "held_resources": [], "event_seq": 5, "positive_proof": false}, {"command_id": "f0d4477289a44a84b0cc9905a0a02631", "status": "canceled", "held_resources": [], "event_seq": 3, "positive_proof": false}], "actors": [{"start_count": 0, "start_bytes": 0, "cancel_count": 0, "cancel_bytes": 0, "oldest_start_ms": null, "oldest_cancel_ms": null, "last_action_duration_ms": 0.2995890099555254, "last_action_fault": null, "action_budget_exceeded": 0, "draining": false, "closing": false}]}
+
+======================================================================
+FAIL: test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_decision_cancel_lease.py", line 57, in test_active_cancel_one_terminal_with_original_structured_proof_and_replay
+    fact = Feedback.parse(self.terminal()).to_dict()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_decision_cancel_lease.py", line 44, in terminal
+    self.assertTrue(wait_for(lambda: any(fact["goal_id"] == goal_id
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_decision_cancel_lease.py", line 24, in tearDown
+    super().tearDown()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/wiring_fixture.py", line 49, in tearDown
+    self._close_fixture()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/wiring_fixture.py", line 73, in _close_fixture
+    self.assertTrue(wait_for(lambda: ledger.stop_proof(
+AssertionError: False is not true : {"goals": {"schema_version": 1, "ex_session": "71b8c49945534fba8afc25f1d6369b52", "revision": 2, "active_goal_id": null, "pending_goal_id": null, "phase": "idle", "reason_code": "new_authorization_required", "gate_epoch": 6, "request_tombstones": 3, "history": [{"revision": 1, "goal_id": "goal-1", "phase": "pending_cancel"}, {"revision": 2, "goal_id": "goal-2", "phase": "pending_cancel"}]}, "mode": "execute", "control_mode": "decision", "gate": false, "dispatcher_epoch": 16, "dispatcher_blocked": false, "faults": [], "stop_proof_epoch": 16, "last_error": "owner_rejected_or_uncertain", "stop_error": "", "stop_attempts": 1, "decisions": [{"snapshot_id": "c76902af707c4e949693dd317fcdee1a", "outcome": "admitted", "reason_code": "", "commands": ["a46252ac4772463cb5db7820760eeab2"]}, {"snapshot_id": "9512d88e4ed64ede97daa7d2e51a0ea7", "outcome": "partial_execution", "reason_code": "partial_dispatch_failure", "commands": ["224518d7cd384ac2817d138f3e0a1dd8"]}, {"snapshot_id": "9512d88e4ed64ede97daa7d2e51a0ea7", "outcome": "discarded", "reason_code": "owner_rejected_or_uncertain"}], "framework_versions": ["running", 0, 1, "decision"], "catalog_revision": 1, "dispatcher_versions": [1, 0, 1], "rows": [{"command_id": "224518d7cd384ac2817d138f3e0a1dd8", "status": "rejected", "held_resources": [], "event_seq": 5, "positive_proof": false}, {"command_id": "a46252ac4772463cb5db7820760eeab2", "status": "canceled", "held_resources": [], "event_seq": 3, "positive_proof": false}], "actors": [{"start_count": 0, "start_bytes": 0, "cancel_count": 0, "cancel_bytes": 0, "oldest_start_ms": null, "oldest_cancel_ms": null, "last_action_duration_ms": 0.26276602875441313, "last_action_fault": null, "action_budget_exceeded": 0, "draining": false, "closing": false}]}
+
+----------------------------------------------------------------------
+Ran 40 tests in 41.102s
+
+FAILED (failures=3, errors=1)

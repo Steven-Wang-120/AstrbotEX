@@ -1,0 +1,288 @@
+{
+  "test": "test_four_real_controller_nodes_types_units_results_and_single_fake_bus",
+  "accepted": [
+    "965a5262a48e58f58fe911935cc38b6b",
+    "4762b4eab72255a986d29d9c1a37f564",
+    "ce6cf2813f0b59b2b84419c21f07147d",
+    "60862a0adaba53c0904d6eaed165a6bf"
+  ],
+  "wire_queries": [
+    "965a5262a48e58f58fe911935cc38b6b",
+    "965a5262a48e58f58fe911935cc38b6b",
+    "4762b4eab72255a986d29d9c1a37f564",
+    "4762b4eab72255a986d29d9c1a37f564",
+    "ce6cf2813f0b59b2b84419c21f07147d",
+    "ce6cf2813f0b59b2b84419c21f07147d",
+    "60862a0adaba53c0904d6eaed165a6bf",
+    "60862a0adaba53c0904d6eaed165a6bf"
+  ],
+  "wire_cancels": [],
+  "requests": [
+    "arm_base",
+    "arm_shoulder",
+    "arm_elbow",
+    "gripper"
+  ],
+  "audit": [
+    {
+      "kind": "send",
+      "uuid": "965a5262a48e58f58fe911935cc38b6b",
+      "persisted": "965a5262a48e58f58fe911935cc38b6b",
+      "payload": {
+        "__type__": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "fields": {
+          "duration_ms": 150,
+          "target_raw": 550
+        }
+      }
+    },
+    {
+      "kind": "send",
+      "uuid": "4762b4eab72255a986d29d9c1a37f564",
+      "persisted": "4762b4eab72255a986d29d9c1a37f564",
+      "payload": {
+        "__type__": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "fields": {
+          "duration_ms": 150,
+          "target_raw": 550
+        }
+      }
+    },
+    {
+      "kind": "send",
+      "uuid": "ce6cf2813f0b59b2b84419c21f07147d",
+      "persisted": "ce6cf2813f0b59b2b84419c21f07147d",
+      "payload": {
+        "__type__": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "fields": {
+          "duration_ms": 150,
+          "target_raw": 650
+        }
+      }
+    },
+    {
+      "kind": "send",
+      "uuid": "60862a0adaba53c0904d6eaed165a6bf",
+      "persisted": "60862a0adaba53c0904d6eaed165a6bf",
+      "payload": {
+        "__type__": "jetmax_joint_interfaces.action._set_gripper_angle.SetGripperAngle_Goal",
+        "fields": {
+          "target_deg": 75.0
+        }
+      }
+    }
+  ],
+  "segments": [
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-arm",
+        "goal_id": "965a5262a48e58f58fe911935cc38b6b",
+        "port_id": "arm",
+        "endpoint_topic": "/jetmax_hw/arm_base/move",
+        "interface_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 297008551849241,
+        "deadline_session_id": "f50a9ad7bb934323a01f4e93ad25ab01",
+        "recorded_monotonic_ns": 296948552072631,
+        "payload_hash": "1b830033cf190c4c3c76b337416d76a8cc0f175ea288dc093bdfa514b2b69a88",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "owner_generation": 2,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal\",\"fields\":{\"duration_ms\":150,\"target_raw\":550}}"
+      },
+      "review_state": "resolved",
+      "outcome": "succeeded",
+      "outcome_reason": "",
+      "attempt_seq": 0,
+      "last_attempt": "",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 1,
+      "updated_monotonic_ns": 296948899098075,
+      "last_review": null
+    },
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-arm_b",
+        "goal_id": "4762b4eab72255a986d29d9c1a37f564",
+        "port_id": "arm_b",
+        "endpoint_topic": "/jetmax_hw/arm_shoulder/move",
+        "interface_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 297008569553646,
+        "deadline_session_id": "f50a9ad7bb934323a01f4e93ad25ab01",
+        "recorded_monotonic_ns": 296948569697972,
+        "payload_hash": "1b830033cf190c4c3c76b337416d76a8cc0f175ea288dc093bdfa514b2b69a88",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "owner_generation": 2,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal\",\"fields\":{\"duration_ms\":150,\"target_raw\":550}}"
+      },
+      "review_state": "resolved",
+      "outcome": "succeeded",
+      "outcome_reason": "",
+      "attempt_seq": 0,
+      "last_attempt": "",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 1,
+      "updated_monotonic_ns": 296949011411724,
+      "last_review": null
+    },
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-elbow",
+        "goal_id": "ce6cf2813f0b59b2b84419c21f07147d",
+        "port_id": "elbow",
+        "endpoint_topic": "/jetmax_hw/arm_elbow/move",
+        "interface_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 297008640609553,
+        "deadline_session_id": "f50a9ad7bb934323a01f4e93ad25ab01",
+        "recorded_monotonic_ns": 296948640825807,
+        "payload_hash": "36f8f6e07ce199e31330be18b59a5fd25317ad48c1460df655c393d6e8c65462",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "owner_generation": 2,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal\",\"fields\":{\"duration_ms\":150,\"target_raw\":650}}"
+      },
+      "review_state": "resolved",
+      "outcome": "succeeded",
+      "outcome_reason": "",
+      "attempt_seq": 0,
+      "last_attempt": "",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 1,
+      "updated_monotonic_ns": 296949187404658,
+      "last_review": null
+    },
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-gripper",
+        "goal_id": "60862a0adaba53c0904d6eaed165a6bf",
+        "port_id": "gripper",
+        "endpoint_topic": "/jetmax_hw/gripper/set_angle",
+        "interface_type": "jetmax_joint_interfaces/action/SetGripperAngle",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 297008783236326,
+        "deadline_session_id": "f50a9ad7bb934323a01f4e93ad25ab01",
+        "recorded_monotonic_ns": 296948783452476,
+        "payload_hash": "15e0523c2f206f0e79ea08d7e5d52f36a7165f2e65ea4e4441e6c78a348550d0",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._set_gripper_angle.SetGripperAngle_Goal",
+        "owner_generation": 2,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._set_gripper_angle.SetGripperAngle_Goal\",\"fields\":{\"target_deg\":75.0}}"
+      },
+      "review_state": "resolved",
+      "outcome": "succeeded",
+      "outcome_reason": "",
+      "attempt_seq": 0,
+      "last_attempt": "",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 1,
+      "updated_monotonic_ns": 296949041536302,
+      "last_review": null
+    }
+  ],
+  "targets": [
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-arm",
+      "goal_id": "965a5262a48e58f58fe911935cc38b6b",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": true,
+      "outcome": "succeeded",
+      "reason": "",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "not_requested",
+      "binding_active": true,
+      "persistence_error": ""
+    },
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-arm_b",
+      "goal_id": "4762b4eab72255a986d29d9c1a37f564",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": true,
+      "outcome": "succeeded",
+      "reason": "",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "not_requested",
+      "binding_active": true,
+      "persistence_error": ""
+    },
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-elbow",
+      "goal_id": "ce6cf2813f0b59b2b84419c21f07147d",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": true,
+      "outcome": "succeeded",
+      "reason": "",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "not_requested",
+      "binding_active": true,
+      "persistence_error": ""
+    },
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-gripper",
+      "goal_id": "60862a0adaba53c0904d6eaed165a6bf",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": true,
+      "outcome": "succeeded",
+      "reason": "",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "not_requested",
+      "binding_active": true,
+      "persistence_error": ""
+    }
+  ],
+  "recovery_requests": []
+}

@@ -1,0 +1,76 @@
+{
+  "workspace": "/home/jetmax/b03-fullflow-20261201",
+  "dependencies": {
+    "zmq": false,
+    "websockets": false,
+    "yaml": true,
+    "pytest": true,
+    "venv": true
+  },
+  "controller_reference": {
+    "current_resolved": "/home/jetmax/astrex/jetmax-control/releases/0.3.0-0d2cb7b",
+    "children": [
+      "build",
+      "install",
+      "log",
+      "source.tar.gz",
+      "src"
+    ],
+    "package_versions": [
+      {
+        "path": "/home/jetmax/astrex/jetmax-control/releases/0.3.0-0d2cb7b/src/jetmax_joint_interfaces/package.xml",
+        "name": "jetmax_joint_interfaces",
+        "version": "0.3.0",
+        "sha256": "b1670f838703c46985ca8a5ebbf9ce16eef2a27397807d865e5139d29e2bd241"
+      },
+      {
+        "path": "/home/jetmax/astrex/jetmax-control/releases/0.3.0-0d2cb7b/src/jetmax_joint_nodes/package.xml",
+        "name": "jetmax_joint_nodes",
+        "version": "0.3.0",
+        "sha256": "d369b85e0f3f6bfb1ddedcd2777da79372887195431e2bc661d0c6bb1d4f7ca7"
+      }
+    ]
+  },
+  "protected_processes": [
+    {
+      "pid": 3560,
+      "name": "python3",
+      "start_ticks": "556"
+    },
+    {
+      "pid": 3562,
+      "name": "python",
+      "start_ticks": "556"
+    },
+    {
+      "pid": 3564,
+      "name": "python3",
+      "start_ticks": "557"
+    },
+    {
+      "pid": 3885,
+      "name": "python3",
+      "start_ticks": "727"
+    },
+    {
+      "pid": 3886,
+      "name": "python3",
+      "start_ticks": "727"
+    },
+    {
+      "pid": 2631063,
+      "name": "python",
+      "start_ticks": "25760494"
+    },
+    {
+      "pid": 2840649,
+      "name": "python",
+      "start_ticks": "26142352"
+    },
+    {
+      "pid": 3434466,
+      "name": "joint_nodes",
+      "start_ticks": "18429894"
+    }
+  ]
+}

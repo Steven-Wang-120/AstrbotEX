@@ -1,5 +1,6 @@
 """Bounded stop proofs survive the real contract, ledger and Goal chain."""
 from __future__ import annotations
+from contextlib import closing
 
 import sqlite3
 import tempfile
@@ -140,7 +141,7 @@ class StopScopeLedgerTests(unittest.TestCase):
         evidence = StopEvidence("one", True, "legacy_plugin", "legacy-ref")
         self.ledger.report("one", ledger_tests.BINDING, "canceled", stop_evidence=evidence).result(5)
         self.ledger.close()
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("CREATE TABLE old_proof (command_id TEXT PRIMARY KEY REFERENCES commands(command_id), "
                        "source TEXT NOT NULL, reference TEXT NOT NULL)")
             db.execute("INSERT INTO old_proof SELECT command_id,source,reference FROM stop_evidence")

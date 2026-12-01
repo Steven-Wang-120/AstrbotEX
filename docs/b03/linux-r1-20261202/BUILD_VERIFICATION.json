@@ -1,0 +1,18 @@
+{
+  "software": {
+    "tests": 1654,
+    "exit": 0
+  },
+  "native": {
+    "tests": 12,
+    "exit": 0
+  },
+  "relocated_tools": {
+    "tests": 41,
+    "exit": 0
+  },
+  "product_files_verified": 71,
+  "source_only_package": true,
+  "real_motion": false,
+  "original_services_replaced": false
+}

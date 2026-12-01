@@ -8,7 +8,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import CancelledError, Future, InvalidStateError
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from .ledger import ActionLedger, ActionSnapshot, OwnerBinding, StopEvidence
@@ -18,6 +18,7 @@ from .models import (
     TERMINAL_STATUSES, measure_json_budget, parse_action_manifest, reject,
     require_id, require_sequence, validate_command_against_manifest, validate_params,
 )
+from .snapshots import TerminalSnapshotFacts, freeze_terminal_facts
 from ..plugin_actor import ActionGuardRejected, ActionMailboxFull, PluginActor
 
 
@@ -83,6 +84,10 @@ class _Live:
     actor_future: Future[Any] | None = None
     callback_finished_ns: int = 0
     stop_requested: bool = False
+    #: B03 step 2: synchronous send revocation. Set inside the first ``_lock`` section
+    #: of ``_persist`` before any ``ledger.report(...).result()``, so a new native goal
+    #: loses its send permit before the ledger releases the parent's resources.
+    send_revoked: bool = False
     deferred_reports: list[_ControlItem] = None
 
 
@@ -354,6 +359,26 @@ class ActionDispatcher:
             if item.age_ms + (now - item.received_ns) / 1_000_000 > spec["max_age_ms"]:
                 raise TimeoutError(f"observation {source} expired")
 
+    def _observations_fresh(self, live: _Live, owner: _Owner, now: int) -> bool:
+        """Required observation sources must be present and inside their max age.
+
+        One helper shared by ``_execution_guard`` and ``parent_send_permit`` so the two
+        permissive paths cannot drift apart: both authorize a *new* native action and
+        both must fail closed when a required observation is missing or stale.
+        """
+        declaration = owner.manifest.by_id(live.command.action_id)
+        if declaration is None:
+            return False
+        observed = {item.source: item for item in live.context.observations}
+        for source in declaration.requires_observations:
+            item = observed.get(source)
+            spec = owner.manifest.observation_sources.get(source)
+            if item is None or spec is None:
+                return False
+            if item.age_ms + (now - item.received_ns) / 1_000_000 > spec["max_age_ms"]:
+                return False
+        return True
+
     def _execution_guard(self, command: ActionCommand, owner: _Owner) -> bool:
         with self._lock:
             live = self._live.get(command.command_id)
@@ -371,16 +396,39 @@ class ActionDispatcher:
             now = time.monotonic_ns()
             if now >= live.deadline_ns or now >= live.context.expires_ns or live.cancel_deadline_ns:
                 return False
-            declaration = owner.manifest.by_id(command.action_id)
-            for item in live.context.observations:
-                if (item.source in declaration.requires_observations and
-                        item.age_ms + (now - item.received_ns) / 1_000_000 >
-                        owner.manifest.observation_sources[item.source]["max_age_ms"]):
-                    return False
-            return True
+            return self._observations_fresh(live, owner, now)
 
-    def _enqueue(self, work: Callable[[], Any], *, priority: bool = False,
-                 start_id: str = "") -> Future[Any]:
+    def parent_send_permit(self, command_id: str, binding: OwnerBinding) -> bool:
+        """B03 step 2: may a *new* native goal still be created for this parent?
+
+        Same live facts and the same required-observation freshness as
+        ``_execution_guard``, with two deliberate differences: a still-undelivered
+        parent may authorize a child segment (the parent's own start already passed the
+        gate), and a parent whose terminal report is being persisted is refused
+        immediately through ``send_revoked`` rather than only after the ledger callback
+        lands. Called under ``_lock`` by the send guard; it never waits on the ledger or
+        on any port lock.
+        """
+        with self._lock:
+            live = self._live.get(command_id)
+            if (live is None or live.binding != binding or
+                    self._owners.get(binding.owner) is not live.owner or
+                    live.status in TERMINAL_STATUSES or live.stop_requested or
+                    live.send_revoked or live.cancel_deadline_ns or
+                    self._closed or self._blocked or not self._gate or
+                    self.ledger.health.admission_blocked or
+                    live.context is not self._context or live.context.gate_epoch != self._epoch or
+                    self._versions != (live.context.catalog_revision, live.context.config_revision,
+                                       live.context.environment_revision) or
+                    self._runtime_state != live.context.runtime_state or
+                    binding.generation != live.owner.binding.generation):
+                return False
+            now = time.monotonic_ns()
+            if now >= live.deadline_ns or now >= live.context.expires_ns:
+                return False
+            return self._observations_fresh(live, live.owner, now)
+
+    def _enqueue(self, work: Callable[[], Any], *, priority: bool = False,                 start_id: str = "") -> Future[Any]:
         future: Future[Any] = Future()
         with self._condition:
             if self._closed:
@@ -482,9 +530,11 @@ class ActionDispatcher:
                     else:
                         busy = uncertain = False
             if refused:
-                return self._persist(command.command_id, ActionStatus.REJECTED, "execution_gate_closed")
+                return self._persist(command.command_id, ActionStatus.REJECTED, "execution_gate_closed",
+                                     start_refusal=True)
             if busy:
-                return self._persist(command.command_id, ActionStatus.REJECTED, "actor_busy")
+                return self._persist(command.command_id, ActionStatus.REJECTED, "actor_busy",
+                                     start_refusal=True)
             if uncertain:
                 self._block("actor_submit_uncertain")
                 return self._persist(command.command_id, ActionStatus.UNKNOWN, "actor_submit_uncertain")
@@ -504,16 +554,107 @@ class ActionDispatcher:
             return "action_deadline"
         return ""
 
+    def _freeze_snapshot(self, live: _Live, status: str, target_refs=()) -> TerminalSnapshotFacts | None:
+        """Freeze the terminal facts for ``live``. Caller holds ``_lock``.
+
+        Must stay pure: no I/O, no ledger wait, no ``ObservationStore`` access. The
+        observation store is reachable only under ``observations._lock`` (see
+        ``decision/service.py`` which already nests ``observations._lock`` ->
+        ``dispatcher._lock``); reaching for it here would hand the ledger writer a
+        lock ordering that can stall the single writer until its queue saturates and
+        admission closes for the whole runtime. Whatever the trusted context already
+        carries is what gets recorded -- never a fresher frame fetched afterwards.
+
+        A failure must never be delayed for data. Any exception while freezing is
+        absorbed and recorded as ``observation_freeze_failed``; only the status and
+        its timestamp remain guaranteed.
+        """
+        command = live.command
+        identity = {
+            "parent_command_id": command.command_id,
+            "business_goal_id": command.goal_id,
+            "ex_session": command.ex_session,
+            "owner": command.owner,
+            "owner_generation": str(command.plugin_generation),
+            "action_id": command.action_id,
+            "operation": command.operation,
+            "task_id": getattr(live.context, "task_id", ""),
+        }
+        try:
+            facts=freeze_terminal_facts(live.context,now_ns=time.monotonic_ns(),identity=identity,target_refs=target_refs)
+            declaration=live.owner.manifest.by_id(command.action_id)
+            required=set(declaration.requires_observations) if declaration else set()
+            missing=tuple(sorted(set(facts.missing_sources)|
+                                 (required-{item.source for item in facts.observations})))[:64]
+            return replace(facts,missing_sources=missing,
+                           missing_reason=facts.missing_reason or ('observations_unavailable' if missing else ''))
+        except Exception:
+            # A rejected snapshot payload must never abort a terminal report: the
+            # failure still has to be durably recorded. Retry with the identity and
+            # nothing else so the row always exists and says what was lost.
+            try:
+                return freeze_terminal_facts(None, now_ns=time.monotonic_ns(), identity=identity,
+                                             missing_reason="observation_freeze_failed")
+            except Exception:
+                return None
+
     def _persist(self, command_id: str, status: str, reason: str = "",
-                 details: dict[str, Any] | None = None, evidence: StopEvidence | None = None) -> ActionSnapshot:
+                 details: dict[str, Any] | None = None, evidence: StopEvidence | None = None,
+                 *, start_refusal: bool = False) -> ActionSnapshot:
+        snapshot_facts = None
         with self._lock:
             live = self._live.get(command_id)
             if live is None:
                 raise KeyError(command_id)
             timeout_reason = self._timeout_reason(live, time.monotonic_ns())
+            # B03 step 2 synchronous revocation point: the moment a terminal or unknown
+            # outcome is requested, a new native goal loses its permit. This happens
+            # before any ``ledger.report(...).result()`` below, so the permit is gone
+            # before the ledger can release the parent's resources.
+            if status in TERMINAL_STATUSES or status == ActionStatus.UNKNOWN:
+                live.send_revoked = True
+            # B03-05: freeze the observation references here, inside the same critical
+            # section that decides the outcome, while ``live.context`` is still the
+            # context this command was admitted under. ``freeze_terminal_facts`` is
+            # pure in-memory work -- it takes no lock, performs no I/O and never waits
+            # on a sensor or a future -- so it cannot extend this critical section.
+            # It runs *before* any ledger wait below (see ``_persist`` waits on
+            # ``ledger.report(...).result()`` only outside ``_lock``), which keeps the
+            # existing "never hold ``_lock`` while waiting for the ledger" rule intact.
+            if status in TERMINAL_STATUSES:
+                provider=getattr(self,'_terminal_target_provider',None)
+                refs=provider(command_id) if provider is not None else ()
+                if status==ActionStatus.REJECTED and refs and any(
+                        ref.outcome not in ('rejected','not_submitted') or ref.requires_reconciliation for ref in refs):
+                    # Rejection after a child may have entered native code is not
+                    # proof that the parent's resources can be released.
+                    status=ActionStatus.UNKNOWN
+                    reason='controlled_rejection_unresolved'
+                    evidence=None
+                if isinstance(evidence,StopEvidence) and any(
+                        ref.goal_id!=evidence.reference and not (
+                            ref.outcome in ('succeeded','rejected','not_submitted') and not ref.requires_reconciliation)
+                        for ref in refs):
+                    if live.status in TERMINAL_STATUSES:
+                        raise ValueError('stop proof does not cover every unresolved segment')
+                    # Commit the fault now, with missing stop evidence; never wait
+                    # for another joint or release all resources on a partial proof.
+                    status=ActionStatus.UNKNOWN
+                    reason='controlled_stop_scope_incomplete'
+                    evidence=None
+                if (status==ActionStatus.SUCCEEDED and live.status not in TERMINAL_STATUSES
+                        and not timeout_reason) and any(
+                        ref.outcome!='succeeded' or ref.requires_reconciliation for ref in refs):
+                    raise ValueError('controlled segment results are not durably successful')
+                snapshot_facts = self._freeze_snapshot(live,status,refs)
         if timeout_reason and status != ActionStatus.TIMED_OUT:
             self._block(timeout_reason)
-            self._persist(command_id, ActionStatus.TIMED_OUT, timeout_reason)
+            expired = self._persist(command_id, ActionStatus.TIMED_OUT, timeout_reason)
+            # Admission can consume the remaining lease before actor delivery.
+            # Return that durable timeout to start(), rather than attempting a
+            # second terminal rejection. Ordinary late plugin reports still fail.
+            if start_refusal:
+                return expired
         elif timeout_reason:
             reason = timeout_reason
         with self._lock:
@@ -521,7 +662,7 @@ class ActionDispatcher:
             if terminal and not (status == ActionStatus.CANCELED and evidence is not None and
                                  live.status in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT,
                                                  ActionStatus.FAILED)):
-                if status != live.status:
+                if status != live.status and not (start_refusal and live.status == ActionStatus.TIMED_OUT):
                     reject(ErrorCode.ILLEGAL_TRANSITION, "status", "terminal status cannot change")
                 unchanged = True
             else:
@@ -532,7 +673,13 @@ class ActionDispatcher:
             return self.ledger.get(command_id).result()
         if terminal:
             return self.ledger.reconcile_stop(command_id, live.binding, evidence).result()
-        if status == ActionStatus.FAILED:
+        blocked_before_commit = status in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT)
+        if blocked_before_commit:
+            # The ledger's COMMIT is independently observable. Revoke global
+            # admission before waiting for it, including rejection converted to
+            # unknown after a native child may already have been submitted.
+            self._block("uncertain_action")
+        elif status == ActionStatus.FAILED:
             with self._lock:
                 self._gate = False
                 self._epoch += 1
@@ -540,7 +687,8 @@ class ActionDispatcher:
                 self._wake.set()
         try:
             snapshot = self.ledger.report(command_id, live.binding, status, reason_code=reason,
-                                          details=details, stop_evidence=evidence).result()
+                                          details=details, stop_evidence=evidence,
+                                          snapshot=snapshot_facts).result()
             stopped_failure = False
             if snapshot.status == ActionStatus.FAILED and not snapshot.held_resources:
                 proof = self.ledger.stop_proof(command_id, live.binding).result()
@@ -562,7 +710,7 @@ class ActionDispatcher:
             self._wake.set()
         for item in deferred:
             _fail_report(item.future, RuntimeError("action became terminal before callback completed"))
-        if uncertain:
+        if uncertain and not blocked_before_commit:
             self._block("uncertain_action")
         return snapshot
 
@@ -620,6 +768,26 @@ class ActionDispatcher:
                 self._persist(command_id, ActionStatus.REJECTED, "plugin_rejected")
             else:
                 self._persist(command_id, ActionStatus.UNKNOWN, "invalid_actor_response")
+
+    def _framework_segment_deadline(self, record):
+        """B03 framework-only fault path; revoke now, persist on EX priority queue.
+
+        No plugin report channel, sensor wait or ROS callback SQL is introduced.
+        Parent terminal state and future snapshots still have one EX commit path.
+        """
+        with self._lock:
+            live = self._live.get(record.parent_command_id)
+            if (live is None or live.binding.owner != record.owner_id
+                    or live.binding.generation != record.owner_generation
+                    or live.context.task_id != record.task_id):
+                raise ValueError('segment does not match the live trusted parent')
+            if live.status in TERMINAL_STATUSES:
+                future = Future()
+                future.set_result(None)
+                return future
+            live.send_revoked = True
+        return self._enqueue(lambda: self._persist(record.parent_command_id, ActionStatus.TIMED_OUT,
+                                                  'segment_deadline_expired'), priority=True)
 
     def report(self, command_id: str, binding: OwnerBinding, status: str, *,
                details: dict[str, Any] | None = None, reason_code: str = "",

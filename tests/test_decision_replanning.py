@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import threading
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -238,8 +239,11 @@ class DecisionReplanningTests(WiringFixture):
         self.assertEqual(self.owners["camera"].cancels, [camera])
 
     def test_unknown_command_never_becomes_replan_feedback_or_success(self):
+        clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', return_value=time.monotonic_ns())
+        clock.start()
+        self.addCleanup(clock.stop)
         cid = self.active(stop_proof=False)
-        self.server.action_dispatcher.report(cid, OwnerBinding("arm", 1), "unknown").result(1)
+        self.server.action_dispatcher.report(cid, OwnerBinding("arm", 1), "unknown").result(3)
         self.s.backend.kind = "request_replan"
         self.s.tick()
         self.assertTrue(wait_for(lambda: self.s.goals.phase == "blocked"))
@@ -250,7 +254,7 @@ class DecisionReplanningTests(WiringFixture):
         # This case deliberately withholds the mock owner's cancellation proof.
         # Supply late, explicit cleanup evidence without replaying its stop call.
         self.server.action_dispatcher.reconcile_stop(cid, OwnerBinding("arm", 1),
-            StopEvidence(cid, True, "arm", "unknown-test-cleanup")).result(1)
+            StopEvidence(cid, True, "arm", "unknown-test-cleanup")).result(3)
         self.assertEqual(self.s.goals.phase, "blocked")
         self.assertEqual(self.c.journal.snapshot()["goal_summaries"], [])
 

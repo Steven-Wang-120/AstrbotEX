@@ -107,7 +107,7 @@ def bind(port, generation=7):
     port.native = FakeNative(port.binding["topic"])
     port.message_type = Message
     port.generation = generation
-    port.binding_generation += 1
+    port.renew_binding_generation()
     port.state = "waiting_peer"
     port.mark_bound()
     return port.binding_generation
@@ -203,7 +203,7 @@ class PortHealthTest(unittest.TestCase):
         self.addCleanup(facade.close)
         # A disabled binding is never attached, so no native endpoint exists.
         port.generation = 3
-        port.binding_generation += 1
+        port.renew_binding_generation()
         port.receive(Message(), 3, port.binding_generation)
         self.assertEqual(port.stats["rx_received"], 0)
         self.assertIsNone(port.diagnostics_sample()["last_receive_monotonic_ns"])

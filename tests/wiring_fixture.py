@@ -68,14 +68,23 @@ class WiringFixture(unittest.TestCase):
                     continue
                 # Register the stop before the mock controller can report CANCELED.
                 # DecisionService.request_stop queues work asynchronously.
-                dispatcher.cancel(row.command_id, OwnerBinding(row.owner, row.generation),
-                                  "fixture cleanup").result(2)
-                self.assertTrue(wait_for(lambda: ledger.stop_proof(
-                    row.command_id, OwnerBinding(row.owner, row.generation)).result(1) is not None),
-                    self.diagnostics())
-                proof = ledger.stop_proof(row.command_id, OwnerBinding(row.owner, row.generation)).result(1)
-                self.assertIsNotNone(proof, self.diagnostics())
-                self.assertTrue(proof.stopped, self.diagnostics())
+                try:
+                    dispatcher.cancel(row.command_id, OwnerBinding(row.owner, row.generation),
+                                      "fixture cleanup").result(2)
+                except RuntimeError as exc:
+                    # COMMIT may be visible before _start installs its live row.
+                    # cancel has revoked that pending start; wait for its refusal.
+                    if str(exc) != "unadmitted start revoked; no durable command to cancel":
+                        raise
+                def committed_stop():
+                    current = ledger.get(row.command_id).result(1)
+                    if current is None or current.held_resources:
+                        return False
+                    if current.status in {"succeeded", "rejected"}:
+                        return True
+                    proof = ledger.stop_proof(row.command_id, OwnerBinding(row.owner, row.generation)).result(1)
+                    return proof is not None and proof.stopped is True
+                self.assertTrue(wait_for(committed_stop), self.diagnostics())
             self.assertTrue(self.server.action_service.await_stop_proof("fixture cleanup"), self.diagnostics())
             if self.server.decision_service.goals.phase == "blocked":
                 self.assertEqual(self.server.decision_service.goals.phase, "blocked")

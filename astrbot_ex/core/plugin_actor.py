@@ -104,6 +104,7 @@ class PluginActor:
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
         self._runtime_active = False
+        self._worker_in_flight = False
         self._enabled = False
         self.last_error: str | None = None
         self._action_condition = threading.Condition()
@@ -223,6 +224,27 @@ class PluginActor:
             self._stop_draining = draining
             self._action_condition.notify()
 
+    def wait_worker_idle(self, timeout: float | None = None) -> None:
+        """After worker admission is revoked, drain a step already selected.
+
+        Call without registry/runtime locks. An actor cannot wait for its own
+        callback; that callback is already the serialized final step.
+        """
+        if threading.current_thread() is self._thread:
+            return
+        budget = self.call_timeout if timeout is None else timeout
+        if (type(budget) not in (int, float) or not math.isfinite(budget) or budget <= 0):
+            raise ValueError('worker quiescence needs a finite positive timeout')
+        deadline = time.monotonic() + budget
+        with self._action_condition:
+            if self._worker_step_enabled():
+                raise RuntimeError('revoke worker admission before waiting for quiescence')
+            while self._worker_in_flight:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f'plugin worker did not quiesce: {self.thread_name}')
+                self._action_condition.wait(remaining)
+
     def submit_action(self, command: Any) -> Future[Any]:
         """Queue a frozen command for on_action_command; never select a method from payload."""
         frozen = copy.deepcopy(command)
@@ -314,7 +336,11 @@ class PluginActor:
                     self._execute_action(invocation)
                 elif isinstance(invocation, _Invocation):
                     self._execute(invocation)
-                elif not self._closing and self._worker_step_enabled():
+                elif not self._closing:
+                    with self._action_condition:
+                        if self._closing or not self._worker_step_enabled():
+                            continue
+                        self._worker_in_flight = True
                     try:
                         self._invoke("on_worker_step", (), {})
                         if self._worker_interval_s:
@@ -323,6 +349,10 @@ class PluginActor:
                         self.last_error = str(exc)
                         self._runtime_active = False
                         self._emit_worker_error_safely(exc)
+                    finally:
+                        with self._action_condition:
+                            self._worker_in_flight = False
+                            self._action_condition.notify_all()
         finally:
             with self._action_condition:
                 self._closing = True

@@ -1,0 +1,94 @@
+test_all_sensitive_old_and_new_reads_require_credential (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_atomic_save_failure_preserves_disk_saved_effective_and_revision (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_backends_show_real_capabilities_and_probe_has_no_action_side_effect (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_backup_excludes_secret_credentials_and_restore_creates_new_version (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_builtin_laya_can_activate_but_injected_transport_cannot_gain_execution_from_http (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_host_origin_are_checked_and_script_without_origin_still_needs_auth (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_invalid_session_and_readonly_execution_model_fields_do_not_write (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_mode_is_async_and_does_not_start_runtime_or_goal (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_old_control_aliases_writes_upload_and_restore_are_not_auth_bypasses (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_pagination_limits_and_unknown_operation_have_explicit_errors (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_save_updates_saved_only_without_probe_process_mode_runtime_or_goal (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_secret_set_keep_clear_no_implicit_empty_clear_and_permissions (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_sensitive_json_has_no_wildcard_cors_and_is_not_cached (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_stop_ignores_stale_revision_but_requires_current_session_and_proof (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_callback_rejection_after_a_native_goal_cannot_release_its_resource (tests.test_snapshot_integration_review.AdmissionRejectionReviewTest) ... ok
+test_unresolved_rejection_closes_gate_before_ledger_wait (tests.test_snapshot_integration_review.AdmissionRejectionReviewTest) ... ok
+test_canceling_reader_future_does_not_fault_ledger_callback (tests.test_snapshot_integration_review.LedgerSnapshotReviewTest) ... ok
+test_direct_terminal_commit_has_a_missing_snapshot_and_same_event_reference (tests.test_snapshot_integration_review.LedgerSnapshotReviewTest) ... ok
+test_identity_metadata_cannot_override_committed_snapshot_columns (tests.test_snapshot_integration_review.LedgerSnapshotReviewTest) ... ok
+test_restart_unknown_gets_snapshot_in_its_recovery_transaction (tests.test_snapshot_integration_review.LedgerSnapshotReviewTest) ... ok
+test_snapshot_does_not_claim_an_uncommitted_stop_argument (tests.test_snapshot_integration_review.LedgerSnapshotReviewTest) ... ok
+test_freeze_failure_still_commits_parent_and_explicit_missing_snapshot (tests.test_snapshot_integration_review.SnapshotOriginalTargetsTest) ... ok
+test_late_sql_commit_is_required_before_parent_success_and_resource_release (tests.test_snapshot_integration_review.SnapshotOriginalTargetsTest) ... ok
+test_parent_cannot_succeed_before_controlled_results_are_committed (tests.test_snapshot_integration_review.SnapshotOriginalTargetsTest) ... ok
+test_parent_snapshot_references_two_original_segment_uuids (tests.test_snapshot_integration_review.SnapshotOriginalTargetsTest) ... ok
+test_partial_target_stop_proof_cannot_release_other_unresolved_segments (tests.test_snapshot_integration_review.SnapshotOriginalTargetsTest) ... ok
+test_real_snapshot_reader_resolves_original_target_stop_with_gate_closed (tests.test_snapshot_integration_review.SnapshotOriginalTargetsTest) ... ok
+test_snapshot_read_uses_cached_targets_without_registry_lock (tests.test_snapshot_integration_review.SnapshotOriginalTargetsTest) ... ok
+test_concurrent_initializer_fails_closed_and_only_complete_target_is_published (tests.test_action_storage.ActionStorageTest) ... ok
+test_empty_or_invalid_target_fails_closed_without_legacy_fallback (tests.test_action_storage.ActionStorageTest) ... ok
+test_existing_execution_database_wins_over_older_profile (tests.test_action_storage.ActionStorageTest) ... ok
+test_failed_publication_leaves_no_empty_target_and_retry_migrates (tests.test_action_storage.ActionStorageTest) ... ok
+test_fresh_initialized_database_is_outside_snapshot_roots (tests.test_action_storage.ActionStorageTest) ... ok
+test_incomplete_sqlite_target_is_not_treated_as_initialized (tests.test_action_storage.ActionStorageTest) ... ok
+test_interrupted_initialization_lock_requires_offline_review (tests.test_action_storage.ActionStorageTest) ... ok
+test_invalid_legacy_does_not_initialize_empty_execution_database (tests.test_action_storage.ActionStorageTest) ... ok
+test_live_legacy_commands_are_copied_then_recovered_without_release (tests.test_action_storage.ActionStorageTest) ... ok
+test_process_exit_during_backup_never_publishes_empty_database (tests.test_action_storage.ActionStorageTest) ... ok
+test_publication_refuses_database_created_by_competing_writer (tests.test_action_storage.ActionStorageTest) ... ok
+test_restored_old_profile_cannot_replace_newer_execution_facts_on_restart (tests.test_action_storage.ActionStorageTest) ... ok
+test_wal_committed_facts_migrate_once_and_original_is_retained (tests.test_action_storage.ActionStorageTest) ... ok
+test_four_actual_process_crashes_preserve_original_identity_without_replay (tests.test_segment_crash_windows.SegmentCrashWindowTest) ... ok
+test_canceled_deferred_report_does_not_strand_terminal_cleanup (tests.test_action_dispatcher.DispatcherTests) ... ERROR
+test_canceled_deferred_report_does_not_strand_slow_actor_cleanup (tests.test_action_dispatcher.DispatcherTests) ... ok
+test_deferred_report_cancel_race_does_not_strand_slow_actor_cleanup (tests.test_action_dispatcher.DispatcherTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+test_concurrent_cas_only_one_save_succeeds_and_old_write_cannot_overwrite (tests.test_decision_management_http.DecisionManagementHTTPTests) ... ok
+
+======================================================================
+ERROR: test_canceled_deferred_report_does_not_strand_terminal_cleanup (tests.test_action_dispatcher.DispatcherTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_action_dispatcher.py", line 697, in test_canceled_deferred_report_does_not_strand_terminal_cleanup
+    reports[1].result(3)
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 458, in result
+    return self.__get_result()
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 403, in __get_result
+    raise self._exception
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1032, in _work
+    result = item.work()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 820, in <lambda>
+    lambda: self._plugin_report(command_id, status, reason_code,
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 834, in _plugin_report
+    return self._persist(command_id, status, reason, details, evidence)
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 666, in _persist
+    reject(ErrorCode.ILLEGAL_TRANSITION, "status", "terminal status cannot change")
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/models.py", line 109, in reject
+    raise ContractError(err(code, path, message))
+astrbot_ex.core.actions.models.ContractError: illegal_transition: status: terminal status cannot change
+
+----------------------------------------------------------------------
+Ran 67 tests in 37.645s
+
+FAILED (errors=1)

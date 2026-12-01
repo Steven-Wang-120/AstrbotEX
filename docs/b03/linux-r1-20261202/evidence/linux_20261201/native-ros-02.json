@@ -1,0 +1,28 @@
+{
+  "status": "FAILED",
+  "pid": 3271588,
+  "started": 1796139116.820646,
+  "test_file_sha256": "ec494d96656252ac39d9195e7749335f6334359a8e6457f43f132d916dc8b056",
+  "stages": [
+    {
+      "name": "native-ros",
+      "command": [
+        "bash",
+        "--noprofile",
+        "--norc",
+        "-c",
+        "source /opt/ros/humble/setup.bash && source /home/jetmax/b03-fullflow-20261201/work/controller_ws/install/local_setup.bash && exec /home/jetmax/b03-fullflow-20261201/venv/bin/python -B -X utf8 /home/jetmax/b03-fullflow-20261201/tools/test_native_ros.py"
+      ],
+      "cwd": "/home/jetmax/b03-fullflow-20261201",
+      "log": "/home/jetmax/b03-fullflow-20261201/evidence/native-ros-02.log",
+      "exit": 1
+    }
+  ],
+  "domain": 89,
+  "localhost_only": true,
+  "backend": "memory_test_server",
+  "real_hardware_goals_sent": 0,
+  "tests_run": 12,
+  "seconds": 30.673,
+  "finished": 1796139150.2279654
+}

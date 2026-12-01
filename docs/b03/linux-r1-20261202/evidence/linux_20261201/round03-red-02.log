@@ -1,0 +1,30 @@
+test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault (tests.test_decision_management_http.DecisionManagementHTTPTests) ... FAIL
+test_unresolved_rejection_closes_gate_before_ledger_wait (tests.test_snapshot_integration_review.AdmissionRejectionReviewTest) ... FAIL
+
+======================================================================
+FAIL: test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault (tests.test_decision_management_http.DecisionManagementHTTPTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_decision_management_http.py", line 212, in test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault
+    self.assertFalse(second_done.wait(.05), 'a concurrent check must wait for the active writer')
+AssertionError: True is not false : a concurrent check must wait for the active writer
+
+======================================================================
+FAIL: test_unresolved_rejection_closes_gate_before_ledger_wait (tests.test_snapshot_integration_review.AdmissionRejectionReviewTest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_snapshot_integration_review.py", line 213, in test_unresolved_rejection_closes_gate_before_ledger_wait
+    self.assertEqual(observed,[(False,True)],'uncertainty must fence admission before waiting for COMMIT')
+AssertionError: Lists differ: [(True, False)] != [(False, True)]
+
+First differing element 0:
+(True, False)
+(False, True)
+
+- [(True, False)]
++ [(False, True)] : uncertainty must fence admission before waiting for COMMIT
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.644s
+
+FAILED (failures=2)

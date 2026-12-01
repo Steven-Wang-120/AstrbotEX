@@ -1,0 +1,53 @@
+test_existing_lane_ticks_registry_even_without_any_port (tests.test_target_registry.LaneDriveTest) ... ok
+test_another_port_becoming_unknown_blocks_already_queued_native_send (tests.test_target_registry.TargetRegistryTest) ... ok
+test_cancel_before_submission_is_not_a_cross_binding_unknown_barrier (tests.test_target_registry.TargetRegistryTest) ... ok
+test_closed_port_history_blocks_recreated_port_on_same_trusted_resources (tests.test_target_registry.TargetRegistryTest) ... ok
+test_first_target_does_not_block_itself (tests.test_target_registry.TargetRegistryTest) ... ok
+test_late_ack_retains_original_result_after_query_budget_exhaustion_on_owning_lane (tests.test_target_registry.TargetRegistryTest) ... ok
+test_registry_capacity_refusal_happens_before_enqueue (tests.test_target_registry.TargetRegistryTest) ... ok
+test_unknown_ack_then_late_result_is_retained_and_persisted (tests.test_target_registry.TargetRegistryTest) ... ok
+test_different_ex_ros_context_is_not_assumed_to_be_the_original_controller (tests.test_recovery_wiring.AdapterRecoveryFactoryTest) ... ok
+test_recovery_clients_share_existing_root_node_and_close_invalidates_grants (tests.test_recovery_wiring.AdapterRecoveryFactoryTest) ... ok
+test_another_port_becoming_unknown_blocks_already_queued_native_send (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_business_deadline_reports_parent_without_waiting_for_future_ack_or_sensors (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_cancel_before_submission_is_not_a_cross_binding_unknown_barrier (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_closed_port_history_blocks_recreated_port_on_same_trusted_resources (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_deadline_before_send_removes_queue_and_has_no_unknown_motion_barrier (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_first_target_does_not_block_itself (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_late_ack_retains_original_result_after_query_budget_exhaustion_on_owning_lane (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_registry_capacity_refusal_happens_before_enqueue (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_sensor_tick_does_not_invalidate_live_handle_grant_owned_by_another_lane (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_unknown_ack_then_late_result_is_retained_and_persisted (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_unknown_live_goal_cancel_works_with_motion_gate_and_accepting_false (tests.test_recovery_wiring.RuntimeRecoveryWiringTest) ... ok
+test_cancel_ack_with_missing_result_keeps_original_and_resources (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_cancel_audit_write_failure_prevents_native_cancellation (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_commit_precedes_native_and_fixed_payload_is_not_mutated (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_disconnect_reconnect_tracks_original_without_replaying (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_duplicate_segment_reuses_original_operation_and_wire_count (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_failed_cancel_retries_same_goal_with_bounded_budget (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_foreign_ack_cannot_become_original_goal (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_late_accept_and_result_are_preserved_after_public_timeout (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_native_exception_after_entry_does_not_justify_replay (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_normal_cancel_commit_failure_keeps_original_and_sends_no_cancel (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_normal_cancel_waits_for_sql_receipt_without_blocking_the_lane (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_real_writer_failure_has_zero_native_writes (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_recovery_cancel_intent_is_committed_before_wire_entry (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_recreated_port_keeps_history_and_old_result_correlation (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_rejection_is_durably_correlated_without_claiming_parent_success (tests.test_b03_controlled_simulation.ControlledSimulationTest) ... ok
+test_all_state_scan_covers_more_than_two_pages_without_replaying (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_cancel_ack_keeps_result_tracking_and_unknown_restriction (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_cancel_timeout_retry_is_bounded_and_old_ack_does_not_replace_new_attempt (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_committed_stop_with_lost_result_finishes_review_with_gate_still_closed (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_later_conflicting_result_is_not_hidden_by_a_manual_review (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_manual_void_and_parent_terminal_do_not_finish_recovery (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_native_cancel_send_exception_also_consumes_retry_budget (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_older_query_contradiction_is_audited_without_overwriting_newer_result (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_shutdown_interrupts_a_running_multi_record_scan (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_terminal_disposition_can_be_revalidated_after_audit_revision_changed (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_unresolved_original_is_scanned_without_send_or_fake_handle (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+test_version_change_after_evidence_scan_refuses_recovery_completion (tests.test_recovery_coordinator.RecoveryCoordinatorTest) ... ok
+
+----------------------------------------------------------------------
+Ran 48 tests in 29.386s
+
+OK

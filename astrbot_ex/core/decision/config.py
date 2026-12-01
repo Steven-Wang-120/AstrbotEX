@@ -396,11 +396,14 @@ class DecisionConfigStore:
             raise ManagementError("storage_write_uncertain", 500)
 
     def check(self, expected_revision, ex_session):
-        self._check_storage()
-        if ex_session != self.ex_session:
-            raise ManagementError("session_conflict")
-        if type(expected_revision) is not int or expected_revision != self.revision:
-            raise ManagementError("revision_conflict")
+        # A live writer temporarily owns a rollback marker. Readers must wait
+        # for that publication rather than latch it as crash recovery debris.
+        with self._lock:
+            self._check_storage()
+            if ex_session != self.ex_session:
+                raise ManagementError("session_conflict")
+            if type(expected_revision) is not int or expected_revision != self.revision:
+                raise ManagementError("revision_conflict")
 
     def _load(self):
         try:

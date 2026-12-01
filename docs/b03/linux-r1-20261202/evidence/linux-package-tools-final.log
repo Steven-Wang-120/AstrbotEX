@@ -1,0 +1,50 @@
+test_action_deadline_danger_cancel_and_operations_changes_are_detected (test_codex_review.AbiReviewTest.test_action_deadline_danger_cancel_and_operations_changes_are_detected) ... ok
+test_comment_change_plus_eol_is_not_only_an_eol_rewrite (test_codex_review.AbiReviewTest.test_comment_change_plus_eol_is_not_only_an_eol_rewrite) ... ok
+test_empty_baseline_is_not_a_successful_comparison (test_codex_review.AbiReviewTest.test_empty_baseline_is_not_a_successful_comparison) ... ok
+test_extra_type_body_changes_and_removal_are_detected (test_codex_review.AbiReviewTest.test_extra_type_body_changes_and_removal_are_detected) ... ok
+test_lane_gate_qos_queue_and_interface_changes_are_detected (test_codex_review.AbiReviewTest.test_lane_gate_qos_queue_and_interface_changes_are_detected) ... ok
+test_already_patched_manifest_matches_without_an_extra_patch (test_codex_review.DeclarationReviewTest.test_already_patched_manifest_matches_without_an_extra_patch) ... ok
+test_bad_action_manifest_has_a_stable_refusal_not_a_traceback (test_codex_review.DeclarationReviewTest.test_bad_action_manifest_has_a_stable_refusal_not_a_traceback) ... ok
+test_candidate_patch_honors_its_pinned_source_manifest (test_codex_review.DeclarationReviewTest.test_candidate_patch_honors_its_pinned_source_manifest) ... ok
+test_package_name_and_actual_xml_version_are_checked (test_codex_review.DeclarationReviewTest.test_package_name_and_actual_xml_version_are_checked) ... ok
+test_unknown_patch_port_and_falsey_wrong_policy_shape_are_rejected (test_codex_review.DeclarationReviewTest.test_unknown_patch_port_and_falsey_wrong_policy_shape_are_rejected) ... ok
+test_gripper_success_only_means_command_written (test_controller_reference.ControllerReferenceTest.test_gripper_success_only_means_command_written) ... ok
+test_missing_sensor_timestamp_does_not_invalidate_fresh_host_receipt (test_controller_reference.ControllerReferenceTest.test_missing_sensor_timestamp_does_not_invalidate_fresh_host_receipt) ... ok
+test_raw_duration_limits_and_nonfinite_values_are_rejected_before_write (test_controller_reference.ControllerReferenceTest.test_raw_duration_limits_and_nonfinite_values_are_rejected_before_write) ... ok
+test_unconfigured_motion_is_rejected_with_no_native_write (test_controller_reference.ControllerReferenceTest.test_unconfigured_motion_is_rejected_with_no_native_write) ... ok
+test_old_v01_eol_diff_is_reported_as_encoding_not_abi (test_offline_checks.TestAbiCheckerAgainstRealSnapshot.test_old_v01_eol_diff_is_reported_as_encoding_not_abi)
+0.1.0 -> 0.2.0 changed three files only by line endings; say exactly that. ... ok
+test_old_v01_snapshot_is_rejected (test_offline_checks.TestAbiCheckerAgainstRealSnapshot.test_old_v01_snapshot_is_rejected)
+The v0.1 fixture is a different ABI; the checker must say so, loudly. ... ok
+test_reports_no_controlled_policy (test_offline_checks.TestAbiCheckerAgainstRealSnapshot.test_reports_no_controlled_policy) ... ok
+test_self_check_is_clean (test_offline_checks.TestAbiCheckerAgainstRealSnapshot.test_self_check_is_clean) ... ok
+test_malformed_manifest_json (test_offline_checks.TestAbiCheckerInputValidation.test_malformed_manifest_json) ... ok
+test_missing_interface_file (test_offline_checks.TestAbiCheckerInputValidation.test_missing_interface_file) ... ok
+test_missing_interface_package (test_offline_checks.TestAbiCheckerInputValidation.test_missing_interface_package) ... ok
+test_nonexistent_source (test_offline_checks.TestAbiCheckerInputValidation.test_nonexistent_source) ... ok
+test_unknown_package_version (test_offline_checks.TestAbiCheckerInputValidation.test_unknown_package_version) ... ok
+test_unsupported_schema_version (test_offline_checks.TestAbiCheckerInputValidation.test_unsupported_schema_version) ... ok
+test_added_port_is_abi_drift (test_offline_checks.TestAbiDriftClassification.test_added_port_is_abi_drift) ... ok
+test_eol_rewrite_is_encoding_only_and_can_be_downgraded (test_offline_checks.TestAbiDriftClassification.test_eol_rewrite_is_encoding_only_and_can_be_downgraded) ... ok
+test_extra_interface_type_file_is_abi_drift (test_offline_checks.TestAbiDriftClassification.test_extra_interface_type_file_is_abi_drift) ... ok
+test_field_change_is_abi_drift_and_never_downgraded (test_offline_checks.TestAbiDriftClassification.test_field_change_is_abi_drift_and_never_downgraded) ... ok
+test_removed_port_is_abi_drift (test_offline_checks.TestAbiDriftClassification.test_removed_port_is_abi_drift) ... ok
+test_negative_after_positive_still_fails (test_offline_checks.TestContractChecker.test_negative_after_positive_still_fails) ... ok
+test_negative_fixture_is_rejected (test_offline_checks.TestContractChecker.test_negative_fixture_is_rejected)
+A mis-wired policy must be caught; otherwise the positive run proves nothing. ... ok
+test_positive_patch_authorises_all_four (test_offline_checks.TestContractChecker.test_positive_patch_authorises_all_four) ... ok
+test_shipped_manifest_is_refused (test_offline_checks.TestContractChecker.test_shipped_manifest_is_refused) ... ok
+test_version_match_passes (test_offline_checks.TestContractChecker.test_version_match_passes) ... ok
+test_version_mismatch_fails (test_offline_checks.TestContractChecker.test_version_mismatch_fails)
+Asking for 0.3.0 against the 0.2.0 package must fail, not silently pass. ... ok
+test_expect_version_requires_interface_package (test_offline_checks.TestContractCheckerInputValidation.test_expect_version_requires_interface_package) ... ok
+test_malformed_patch_is_input_problem (test_offline_checks.TestContractCheckerInputValidation.test_malformed_patch_is_input_problem) ... ok
+test_manifest_with_unsupported_schema_version (test_offline_checks.TestContractCheckerInputValidation.test_manifest_with_unsupported_schema_version) ... ok
+test_manifest_without_ros2_block (test_offline_checks.TestContractCheckerInputValidation.test_manifest_without_ros2_block) ... ok
+test_missing_manifest (test_offline_checks.TestContractCheckerInputValidation.test_missing_manifest) ... ok
+test_not_an_ex_checkout (test_offline_checks.TestContractCheckerInputValidation.test_not_an_ex_checkout) ... ok
+
+----------------------------------------------------------------------
+Ran 41 tests in 0.693s
+
+OK

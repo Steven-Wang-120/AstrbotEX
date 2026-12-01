@@ -1,0 +1,93 @@
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_malformed_and_injected_responses_have_zero_ledger_or_actor_effects (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_wait_and_replan_choices_cannot_transition_goal_or_invoke_action (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_disabled_sdk_real_start_collect_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+test_existing_keep_choice_never_restarts_or_extends_goal_lease (tests.test_b07_shadow_acceptance.B07ShadowAcceptanceTests) ... ok
+test_shadow_sdk_real_start_sql_fault_latches_without_revoking_sdk (tests.test_decision_journal.RealJournalControllerTests) ... ok
+test_unknown_command_never_becomes_replan_feedback_or_success (tests.test_decision_replanning.DecisionReplanningTests) ... ok
+
+----------------------------------------------------------------------
+Ran 66 tests in 35.674s
+
+OK
+SDK journal compatibility disabled {'starts': 1, 'cancels': [], 'epoch_before': 3, 'epoch_after': 3, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}
+SDK journal compatibility shadow {'starts': 1, 'cancels': [], 'epoch_before': 5, 'epoch_after': 5, 'gate': True, 'held_resources': ['shared'], 'stop_calls': 0}

@@ -1,0 +1,10 @@
+test_a01_two_owners_100_each_isolated (tests.test_action_dispatcher.DispatcherTests) ... ok
+test_a01_two_owners_100_each_isolated (tests.test_action_dispatcher.DispatcherTests) ... ok
+test_a01_two_owners_100_each_isolated (tests.test_action_dispatcher.DispatcherTests) ... ok
+test_context_ttl_expires_while_actor_queued (tests.test_action_dispatcher.DispatcherTests) ... ok
+test_a10_expired_while_actor_queued_and_observation_ages (tests.test_action_dispatcher.DispatcherTests) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 21.951s
+
+OK

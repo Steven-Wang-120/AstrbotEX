@@ -37,7 +37,7 @@ class DiagnosticIntegrationTests(unittest.TestCase):
             def attach(self, port, generation):
                 super().attach(port, generation)
                 if port.native is not None:
-                    port.binding_generation += 1
+                    port.renew_binding_generation()
                     port.mark_bound(clock())
                     port.graph_peers = port.matched = 1
         self.manager = EnvironmentManager(data_root=self.temp.name, event_bus=self.bus, topic_bus=TopicBus(),

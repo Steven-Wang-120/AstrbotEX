@@ -116,8 +116,10 @@ class ProviderConnectionTests(unittest.TestCase):
                 peers = []
                 url, calls = self.server(provider=provider, peers=peers)
                 backend = self.backend(provider, url)
-                self.assertTrue(backend.probe()["ok"])
-                self.assertTrue(backend.probe()["ok"])
+                first = backend.probe()
+                self.assertTrue(first["ok"], first)
+                second = backend.probe()
+                self.assertTrue(second["ok"], second)
                 self.assertEqual(sum(method == "POST" for method, *_ in calls), 2)
                 self.assertEqual(len(set(peers)), 1)
 

@@ -1,0 +1,77 @@
+test_native_backend_reuses_http11_between_model_calls (tests.test_provider_connection.ProviderConnectionTests) ... Traceback (most recent call last):
+  File "<string>", line 7, in call
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/backends/jev.py", line 201, in _http_transport
+    response = connection.getresponse()
+  File "/usr/lib/python3.10/http/client.py", line 1394, in getresponse
+    raise ResponseNotReady(self.__state)
+http.client.ResponseNotReady: Request-sent
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 58286)
+Traceback (most recent call last):
+  File "/usr/lib/python3.10/socketserver.py", line 683, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/usr/lib/python3.10/socketserver.py", line 360, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/usr/lib/python3.10/socketserver.py", line 747, in __init__
+    self.handle()
+  File "/usr/lib/python3.10/http/server.py", line 435, in handle
+    self.handle_one_request()
+  File "/usr/lib/python3.10/http/server.py", line 421, in handle_one_request
+    method()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_provider_connection.py", line 91, in do_POST
+    self.send(raw, status)
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_provider_connection.py", line 81, in send
+    self.wfile.write(body)
+  File "/usr/lib/python3.10/socketserver.py", line 826, in write
+    self._sock.sendall(b)
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 44866)
+Traceback (most recent call last):
+  File "/usr/lib/python3.10/socketserver.py", line 683, in process_request_thread
+    self.finish_request(request, client_address)
+Traceback (most recent call last):
+  File "<string>", line 7, in call
+  File "/usr/lib/python3.10/socketserver.py", line 360, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/usr/lib/python3.10/socketserver.py", line 747, in __init__
+    self.handle()
+  File "/usr/lib/python3.10/http/server.py", line 435, in handle
+    self.handle_one_request()
+  File "/usr/lib/python3.10/http/server.py", line 421, in handle_one_request
+    method()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_provider_connection.py", line 91, in do_POST
+    self.send(raw, status)
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_provider_connection.py", line 81, in send
+    self.wfile.write(body)
+  File "/usr/lib/python3.10/socketserver.py", line 826, in write
+    self._sock.sendall(b)
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/decision/backends/laya.py", line 151, in _http_transport
+    response = connection.getresponse()
+  File "/usr/lib/python3.10/http/client.py", line 1394, in getresponse
+    raise ResponseNotReady(self.__state)
+http.client.ResponseNotReady: Request-sent
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+
+======================================================================
+FAIL: test_native_backend_reuses_http11_between_model_calls (tests.test_provider_connection.ProviderConnectionTests) (provider='jev')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_provider_connection.py", line 122, in test_native_backend_reuses_http11_between_model_calls
+    self.assertTrue(second["ok"], second)
+AssertionError: False is not true : {'ok': False, 'health_ok': None, 'inference_ok': False, 'inference_called': True, 'error_code': 'transport_failure', 'model': 'jev-latest', 'checked_at_ns': 1796121928345767618, 'restart_required': False}
+
+======================================================================
+FAIL: test_native_backend_reuses_http11_between_model_calls (tests.test_provider_connection.ProviderConnectionTests) (provider='laya')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_provider_connection.py", line 120, in test_native_backend_reuses_http11_between_model_calls
+    self.assertTrue(first["ok"], first)
+AssertionError: False is not true : {'ok': False, 'health_ok': True, 'inference_ok': False, 'inference_called': True, 'error_code': 'transport_failure', 'model': 'typed-decisions', 'checked_at_ns': 1796121928359648722, 'restart_required': True}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.071s
+
+FAILED (failures=2)

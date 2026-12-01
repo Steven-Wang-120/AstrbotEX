@@ -1,0 +1,11 @@
+{
+  "test": "test_closed_gate_and_wrong_type_never_reach_native_server",
+  "accepted": [],
+  "wire_queries": [],
+  "wire_cancels": [],
+  "requests": [],
+  "audit": [],
+  "segments": [],
+  "targets": [],
+  "recovery_requests": []
+}

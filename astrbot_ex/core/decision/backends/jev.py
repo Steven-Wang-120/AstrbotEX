@@ -220,7 +220,11 @@ def _http_transport(body, headers, deadline, cancel, max_bytes, *, base_url="htt
                 raise JevBackendError("response_too_large")
         if expected_length is not None and size != expected_length:
             raise JevBackendError("incomplete_response")
-        return HTTPReply(response.status, b"".join(chunks), response.getheader("Retry-After"))
+        reply = HTTPReply(response.status, b"".join(chunks), response.getheader("Retry-After"))
+        # Python 3.10 read1() can reach Content-Length without marking the
+        # response closed. Finish it before returning the socket to the pool.
+        response.close()
+        return reply
 
 
 def _json_bytes(value):

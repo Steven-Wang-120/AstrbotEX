@@ -1,0 +1,72 @@
+{
+  "hostname": "astrex",
+  "boot_id": "05022123-c928-437d-ba8f-7b62ac862404",
+  "load_average": [
+    4.82421875,
+    4.1298828125,
+    3.73291015625
+  ],
+  "protected_processes": [
+    {
+      "pid": 3560,
+      "name": "python3",
+      "start_ticks": "556",
+      "still_same_process": true
+    },
+    {
+      "pid": 3562,
+      "name": "python",
+      "start_ticks": "556",
+      "still_same_process": true
+    },
+    {
+      "pid": 3564,
+      "name": "python3",
+      "start_ticks": "557",
+      "still_same_process": true
+    },
+    {
+      "pid": 3885,
+      "name": "python3",
+      "start_ticks": "727",
+      "still_same_process": true
+    },
+    {
+      "pid": 3886,
+      "name": "python3",
+      "start_ticks": "727",
+      "still_same_process": true
+    },
+    {
+      "pid": 2631063,
+      "name": "python",
+      "start_ticks": "25760494",
+      "still_same_process": false
+    },
+    {
+      "pid": 2840649,
+      "name": "python",
+      "start_ticks": "26142352",
+      "still_same_process": true
+    },
+    {
+      "pid": 3434466,
+      "name": "joint_nodes",
+      "start_ticks": "18429894",
+      "still_same_process": true
+    }
+  ],
+  "controller_current": "/home/jetmax/astrex/jetmax-control/releases/0.3.0-0d2cb7b",
+  "installed_interfaces": [
+    {
+      "path": "/home/jetmax/astrex/jetmax-joints-20261127/install/jetmax_joint_interfaces/share/jetmax_joint_interfaces/package.xml",
+      "resolved": "/home/jetmax/astrex/jetmax-joints-20261127/install/jetmax_joint_interfaces/share/jetmax_joint_interfaces/package.xml",
+      "version": "0.1.0"
+    },
+    {
+      "path": "/home/jetmax/astrex/jetmax-control/current/install/jetmax_joint_interfaces/share/jetmax_joint_interfaces/package.xml",
+      "resolved": "/home/jetmax/astrex/jetmax-control/releases/0.3.0-0d2cb7b/install/jetmax_joint_interfaces/share/jetmax_joint_interfaces/package.xml",
+      "version": "0.3.0"
+    }
+  ]
+}

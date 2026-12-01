@@ -1,0 +1,11 @@
+{
+  "test": "test_store_failure_has_no_native_send",
+  "accepted": [],
+  "wire_queries": [],
+  "wire_cancels": [],
+  "requests": [],
+  "audit": [],
+  "store_read_error": "journal closed, faulted or blocked",
+  "targets": [],
+  "recovery_requests": []
+}

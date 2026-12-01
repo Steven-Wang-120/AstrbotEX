@@ -1,0 +1,15 @@
+# B03 EX终态快照与原目标恢复：⑤累计实现
+
+当前实现以05_integration/delivery/CODEX_ACCEPTANCE_FINAL.md及对应日志为准。原DSH候选已与①到④的累计版本合并并由Codex复核；没有部署或启用真实受控发送。
+
+ActionLedger在同一BEGIN IMMEDIATE事务提交父终态、资源变化、事件、不可变快照和terminal_snapshot_id引用。框架query及事件details携带同一引用；重复终态不改写。已有历史终态不回填，实际冷启动新产生unknown时记录restart_recovery缺失快照，不捏造旧/未来传感器数据。
+
+schema_version=2新增有界原目标引用，每个引用包含segment_id、原ROS goal_id、owner、task及已可靠保存的结果。父business_goal_id与ROS目标编号分别保存。快照身份来自实际父账本，附带identity不能覆盖主键、终态或事件号。生成服务/插件API没有新增提交父快照的权限。
+
+Dispatcher只读取原可信任务上下文中的观测和registry发布的不可变缓存，在锁内不等待SQL、不获取registry/ObservationStore锁、不等未来传感数据。缺失、过期或预算超限如实记录；快照complete指观测捕获有无已知遗漏，不证明新鲜度、完成任务或物理停稳。
+
+正常成功先检查框架已登记子段的结果均已提交且无需核查。子段可能已发出后收到父拒绝，改记unknown并保留资源。单个UUID的正向停止证明只覆盖对应未决段；其余仍未决时立即提交unknown/保留限制，不以部分证明释放父全部资源。多目标联合停车证据仍需控制端明确合同，不能以广播停止回执替代。
+
+EnvironmentManager.configure_controlled_recovery连接实际ledger快照reader、registry缓存与coordinator。ex_snapshot_stop需同时核对已提交快照、原段/UUID/owner/task及真实父账本的正向停止证明；快照存在、取消ACK和父终态不单独放行。结果丢失但可信已停止可完成恢复审核，发送门仍关闭。
+
+正式组合默认segment_store=None保持关闭；本地组合测试通过显式框架接缝注入真实段库。源码基于PR7 6fc2ebc，正式插件仍须从旧send_goal适配父授权/子段/期限/受控引用。真实B04/ROS网络、0.3.0接口、控制端身份与物理停止未验证，不能据本地测试宣称可部署。

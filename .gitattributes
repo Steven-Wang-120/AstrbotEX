@@ -37,3 +37,30 @@ docker-entrypoint.sh text eol=lf
 *.so binary
 *.dll binary
 *.pyd binary
+
+# B03 Linux R1: preserve accepted snapshot bytes/SHA256 for historical CRLF files.
+# -text affects Git EOL conversion, not source execution or textual review.
+astrbot_ex/core/actions/authorization.py -text
+astrbot_ex/core/actions/segments.py -text
+astrbot_ex/core/environments/command_contract.py -text
+astrbot_ex/core/environments/manager.py -text
+astrbot_ex/core/environments/plugin_api.py -text
+astrbot_ex/core/environments/recovery.py -text
+astrbot_ex/core/environments/ros2/adapter.py -text
+astrbot_ex/core/environments/target_registry.py -text
+docs/B03_PERSISTENCE_LOCAL.md -text
+docs/B03_TERMINAL_SNAPSHOT_LOCAL.md -text
+tests/segment_test_helpers.py -text
+tests/test_b02_controlled_compose.py -text
+tests/test_command_contract.py -text
+tests/test_command_contract_step2.py -text
+tests/test_controlled_goal_entry.py -text
+tests/test_controlled_goal_send_guard.py -text
+tests/test_recovery_coordinator.py -text
+tests/test_recovery_grants.py -text
+tests/test_segment_contract_review.py -text
+tests/test_segment_contract_v2.py -text
+tests/test_segment_store.py -text
+tests/test_snapshot_integration_review.py -text
+tests/test_stop_evidence_scope.py -text
+tests/test_target_registry.py -text

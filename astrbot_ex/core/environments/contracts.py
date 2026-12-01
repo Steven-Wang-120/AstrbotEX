@@ -7,6 +7,13 @@ import re
 TYPE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*/msg/[A-Za-z][A-Za-z0-9_]*\Z")
 INTERFACE_TYPE = re.compile(r"[A-Za-z][A-Za-z0-9_]*/(?:msg|action|srv)/[A-Za-z][A-Za-z0-9_]*\Z")
 TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+#: Step 2: action ids a controlled-port declaration may name.
+ACTION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
+#: Step 2: the exact key sets of a ``controlled`` declaration, nothing more.
+CONTROLLED_KEYS = frozenset(("enabled", "actions"))
+CONTROLLED_ACTION_KEYS = frozenset(("action_id", "resources"))
+CONTROLLED_MAX_RESOURCES = 256
+CONTROLLED_TEXT_LIMIT = 128
 PRESETS = {
     "sensor_data": {"reliability": "best_effort", "durability": "volatile", "history": "keep_last", "depth": 5},
     "reliable_volatile": {"reliability": "reliable", "durability": "volatile", "history": "keep_last", "depth": 10},
@@ -64,6 +71,92 @@ def qos_config(raw=None, preset="reliable_volatile"):
         if result[key] not in choices: raise ValueError(f"invalid qos.{key}: {result[key]}")
     return result
 
+#: Step 2: distinguishes "the port declared no ``controlled`` field" from an explicit
+#: ``controlled: null``. An absent field keeps the legacy behaviour; an explicit null is
+#: a malformed declaration and must be refused on every direction.
+_CONTROLLED_ABSENT = object()
+
+def controlled_policy(raw, name, direction):
+    """B03 step 2: an explicit per-port allow-list of actions and their resources.
+
+    A port declares which action ids it may carry and which resources each action
+    needs. Nothing is granted implicitly: an *absent* declaration normalises to
+    ``{"enabled": False, "actions": {}}``, and enabling a port with no actions means
+    "controlled, but authorised to do nothing". ``actions`` normalises to a dict
+    ``action_id -> list(resources)`` so an endpoint can look one up directly; it stays a
+    list rather than a tuple because the normalised declaration is validated as bounded
+    JSON when the manifest loads.
+
+    ``_CONTROLLED_ABSENT`` marks a port that never mentioned the field. Any supplied
+    value must be a well-formed object, so ``controlled: null`` is refused rather than
+    being silently downgraded to a legacy, uncontrolled port.
+    """
+    if raw is _CONTROLLED_ABSENT:
+        return {"enabled": False, "actions": {}}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{name}: controlled must be an object")
+    keys = set(raw)
+    if keys != CONTROLLED_KEYS:
+        missing = sorted(CONTROLLED_KEYS - keys)
+        unknown = sorted(keys - CONTROLLED_KEYS)
+        detail = []
+        if unknown: detail.append(f"unknown {unknown}")
+        if missing: detail.append(f"missing {missing}")
+        raise ValueError(f"{name}: controlled must have exactly enabled and actions ({', '.join(detail)})")
+    enabled = raw["enabled"]
+    if not isinstance(enabled, bool):
+        raise ValueError(f"{name}: controlled.enabled must be a boolean")
+    actions = raw["actions"]
+    # The normalised output is a dict (``action_id -> list(resources)``) and
+    # ``parse_ports`` keeps it, so the same declaration is parsed again on the real
+    # load path (manifest parse, then facade construction). Accepting our own output
+    # keeps that path idempotent instead of making every controlled port unloadable.
+    if isinstance(actions, dict):
+        entries = []
+        for action_id, resources in actions.items():
+            # A normalised table always holds sequences; a bare string would silently
+            # explode into characters, so it is a malformed declaration.
+            if isinstance(resources, (str, bytes)) or not isinstance(resources, (list, tuple)):
+                raise ValueError(f"{name}: controlled.actions values must be arrays of resources")
+            entries.append({"action_id": action_id, "resources": list(resources)})
+    elif isinstance(actions, list):
+        entries = actions
+    else:
+        raise ValueError(f"{name}: controlled.actions must be an array")
+    catalog = {}
+    for index, entry in enumerate(entries):
+        label = f"{name}.controlled.actions[{index}]"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{label} must be an object")
+        entry_keys = set(entry)
+        if entry_keys != CONTROLLED_ACTION_KEYS:
+            raise ValueError(f"{label} must have exactly action_id and resources")
+        action_id = entry["action_id"]
+        if not isinstance(action_id, str) or not ACTION_ID.fullmatch(action_id):
+            raise ValueError(f"{label}.action_id must match [A-Za-z0-9][A-Za-z0-9_.:-]{{0,127}}")
+        if action_id in catalog:
+            raise ValueError(f"{label}: duplicate action_id {action_id}")
+        resources = entry["resources"]
+        if not isinstance(resources, list) or not 1 <= len(resources) <= CONTROLLED_MAX_RESOURCES:
+            raise ValueError(f"{label}.resources must list 1..{CONTROLLED_MAX_RESOURCES} resources")
+        for resource in resources:
+            if not isinstance(resource, str) or not resource or len(resource) > CONTROLLED_TEXT_LIMIT:
+                raise ValueError(f"{label}.resources must be nonempty strings of at most {CONTROLLED_TEXT_LIMIT} characters")
+        if len(set(resources)) != len(resources):
+            raise ValueError(f"{label}.resources must be unique")
+        # A list, not a tuple: the normalised declaration travels into the plugin
+        # manifest, which is validated as bounded JSON. Tuples are not JSON and would
+        # turn every controlled-port plugin into ``invalid_type`` at load time.
+        catalog[action_id] = list(resources)
+    if direction != "action" and (enabled or catalog):
+        # Only the empty policy may appear on a non-action port. ``parse_ports`` always
+        # writes the normalised field, so the empty placeholder must survive a re-parse;
+        # anything that would actually grant control on a non-action port is refused.
+        raise ValueError(f"{name}: only action ports can be controlled, not {direction}")
+    if direction != "action":
+        return {"enabled": False, "actions": {}}
+    return {"enabled": enabled, "actions": catalog}
+
 def parse_ports(raw):
     if raw is None: raw = {}
     if not isinstance(raw, dict): raise ValueError("ros2 declaration must be an object")
@@ -93,6 +186,11 @@ def parse_ports(raw):
         port["default_topic"] = topic_name(port.get("default_topic", "/" + name))
         # Declaring nothing keeps legacy manifests working; policy is never a binding field.
         port["diagnostics"] = diagnostics_policy(port.get("diagnostics"), port["direction"])
+        # Step 2: this function keeps unknown port fields, so the controlled-policy
+        # declaration must be validated here explicitly instead of relying on a whitelist.
+        # An absent field is legacy-compatible; an explicit null is malformed.
+        port["controlled"] = controlled_policy(port.get("controlled", _CONTROLLED_ABSENT),
+                                               name, direction)
         port.setdefault("execution_lane", "sensor" if direction == "subscribe" else ("control" if direction in ("action", "service") else "general"))
         if port["execution_lane"] not in ("sensor", "control", "general"): raise ValueError(f"{name}: invalid lane")
         gate = port.setdefault("requires_runtime_running", port["execution_lane"] == "control")

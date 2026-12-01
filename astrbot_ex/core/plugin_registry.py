@@ -237,6 +237,7 @@ class PluginRegistry:
         if slot.action_owner:
             slot.actor.set_action_draining(False)
         slot.actor.set_stop_draining(False)
+        slot.actor.wait_worker_idle()
 
     def _stop_requested_for(self, slot: PluginSlot, epoch: int) -> bool:
         with self._lock:
