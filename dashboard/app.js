@@ -2004,6 +2004,7 @@ async function testStt() {
 async function boot() {
   window.EXLogs?.mount();
   bindActions();
+  if (parseHash().page === "worldstate") switchPage("worldstate", {silent:true});
   renderEvents();
   renderRuntimeToggleButton();
   const fab = $("pluginUploadFab");
