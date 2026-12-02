@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "properties": {
+    "destination_pose": {
+      "type": "object",
+      "properties": {
+        "frame_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "x_m": {
+          "type": "number"
+        },
+        "y_m": {
+          "type": "number"
+        },
+        "z_m": {
+          "type": "number"
+        },
+        "yaw_rad": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "frame_id",
+        "x_m",
+        "y_m",
+        "z_m",
+        "yaw_rad"
+      ],
+      "additionalProperties": false
+    },
+    "destination_region_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "release_deg": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 89
+    }
+  },
+  "required": [
+    "release_deg"
+  ],
+  "additionalProperties": false
+}

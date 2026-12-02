@@ -28,6 +28,10 @@ from .snapshots import (
 )
 
 T = TypeVar("T")
+try:
+    CLOCK_EPOCH = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+except OSError:
+    CLOCK_EPOCH = uuid.uuid4().hex
 
 
 class LedgerClosed(RuntimeError):
@@ -292,6 +296,8 @@ class ActionLedger:
         """Add columns introduced after the first shipped schema. Idempotent."""
         # Legacy rows have no trusted task identity: leave them explicitly incomplete.
         for table, column, ddl in (("commands", "task_id", "TEXT NOT NULL DEFAULT ''"),
+                                   ("events", "recorded_ns", "INTEGER"),
+                                   ("events", "clock_epoch", "TEXT"),
                                    ("events", "event_id", "TEXT NOT NULL DEFAULT ''"),
                                    ("stop_evidence", "scope_json", "TEXT"),
                                    ("terminal_snapshots", "target_refs_json", "TEXT NOT NULL DEFAULT '[]'")):
@@ -385,8 +391,8 @@ class ActionLedger:
         if budget is not None:
             reject(budget, "event", "durable event exceeds JSON validation budget")
         cursor = conn.execute(
-            "INSERT INTO events(command_id,status,reason_code,details_json,event_id) VALUES (?,?,?,?,?)",
-            (command_id, status, reason, details, event_id),
+            "INSERT INTO events(command_id,status,reason_code,details_json,event_id,recorded_ns,clock_epoch) VALUES (?,?,?,?,?,?,?)",
+            (command_id, status, reason, details, event_id, time.monotonic_ns(), CLOCK_EPOCH),
         )
         return int(cursor.lastrowid)
 
@@ -654,6 +660,21 @@ class ActionLedger:
         if not self._valid_id(command_id):
             raise ValueError("invalid command_id")
         return self._submit(lambda conn: self._snapshot(conn, command_id))
+
+    def step_facts(self, task_id: str, goal_id: str):
+        """Read the command, its current event and held resources on the ledger thread."""
+        def work(conn):
+            rows = conn.execute(
+                "SELECT c.command_id,e.event_id,e.status,e.reason_code,e.details_json,e.recorded_ns,e.clock_epoch,s.source,s.reference "
+                "FROM commands c JOIN events e ON e.event_seq=c.event_seq LEFT JOIN stop_evidence s ON s.command_id=c.command_id "
+                "WHERE c.task_id=? AND json_extract(c.canonical,'$.command.goal_id')=? ORDER BY e.event_seq",
+                (task_id, goal_id))
+            return [dict(command_id=cid, event_id=eid, status=status, reason=reason, details=json.loads(details),
+                         recorded_ns=stamp if epoch == CLOCK_EPOCH else None,
+                         held_resources=list(self._snapshot(conn, cid).held_resources),
+                         stop_evidence=dict(source=source,reference=ref,stopped=True) if source else None)
+                    for cid,eid,status,reason,details,stamp,epoch,source,ref in rows]
+        return self._submit(work)
 
     def list_commands(self, *, after_id: str = "", limit: int = 100) -> Future[tuple[ActionSnapshot, ...]]:
         self._page(limit)

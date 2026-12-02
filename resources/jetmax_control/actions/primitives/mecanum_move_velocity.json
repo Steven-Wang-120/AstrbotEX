@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "properties": {
+    "vx_mps": {
+      "type": "number"
+    },
+    "vy_mps": {
+      "type": "number"
+    },
+    "wz_rps": {
+      "type": "number"
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "require_odom_feedback": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    }
+  },
+  "required": [
+    "vx_mps",
+    "vy_mps",
+    "wz_rps",
+    "duration_ms",
+    "require_odom_feedback"
+  ],
+  "additionalProperties": false
+}

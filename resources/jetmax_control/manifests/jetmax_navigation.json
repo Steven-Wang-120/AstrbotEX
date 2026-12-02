@@ -1,0 +1,288 @@
+{
+  "id": "jetmax_navigation",
+  "name": "jetmax_navigation",
+  "version": "0.1.0",
+  "entry": "main.py",
+  "enabled_default": false,
+  "provides": [
+    "action_owner"
+  ],
+  "action_api_version": 2,
+  "actions": [
+    {
+      "action_id": "jetmax_navigation.mecanum_move_velocity.v1",
+      "description": "mecanum_move_velocity",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "vx_mps": {
+            "type": "number"
+          },
+          "vy_mps": {
+            "type": "number"
+          },
+          "wz_rps": {
+            "type": "number"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "require_odom_feedback": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "vx_mps",
+          "vy_mps",
+          "wz_rps",
+          "duration_ms",
+          "require_odom_feedback"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper",
+        "jetmax.chassis"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_navigation.mecanum_move_relative.v1",
+      "description": "mecanum_move_relative",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "dx_m": {
+            "type": "number"
+          },
+          "dy_m": {
+            "type": "number"
+          },
+          "dyaw_rad": {
+            "type": "number"
+          },
+          "frame_id": {
+            "type": "string",
+            "enum": [
+              "base_link"
+            ]
+          },
+          "max_speed_mps": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "dx_m",
+          "dy_m",
+          "dyaw_rad",
+          "frame_id",
+          "max_speed_mps",
+          "timeout_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper",
+        "jetmax.chassis"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_navigation.navigate_to_pose.v1",
+      "description": "navigate_to_pose",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "frame_id": {
+            "type": "string",
+            "enum": [
+              "map",
+              "odom"
+            ]
+          },
+          "x_m": {
+            "type": "number"
+          },
+          "y_m": {
+            "type": "number"
+          },
+          "yaw_rad": {
+            "type": "number"
+          },
+          "xy_tolerance_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "yaw_tolerance_rad": {
+            "type": "number",
+            "minimum": 0
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "frame_id",
+          "x_m",
+          "y_m",
+          "yaw_rad",
+          "xy_tolerance_m",
+          "yaw_tolerance_rad",
+          "timeout_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper",
+        "jetmax.chassis"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    },
+    {
+      "action_id": "jetmax_navigation.dock_station.v1",
+      "description": "dock_station",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "station_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "standoff_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "max_align_error_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "station_ref",
+          "standoff_m",
+          "max_align_error_m",
+          "timeout_ms"
+        ],
+        "additionalProperties": false
+      },
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper",
+        "jetmax.chassis"
+      ],
+      "operations": [
+        "start",
+        "cancel"
+      ],
+      "requires_runtime_state": [],
+      "requires_observations": [],
+      "danger": "high",
+      "max_duration_ms": 15000,
+      "cancel_timeout_ms": 5000
+    }
+  ],
+  "ros2": {
+    "schema_version": 1,
+    "ports": [
+      {
+        "id": "cmd_vel",
+        "direction": "publish",
+        "message_types": [
+          "geometry_msgs/msg/Twist"
+        ],
+        "default_topic": "/cmd_vel",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "nav2_navigate_to_pose",
+        "direction": "action",
+        "message_types": [
+          "nav2_msgs/action/NavigateToPose"
+        ],
+        "default_topic": "/navigate_to_pose",
+        "execution_lane": "control",
+        "requires_runtime_running": true,
+        "qos_preset": "reliable_volatile",
+        "queue": {
+          "capacity": 1,
+          "overflow": "reject_new",
+          "max_age_ms": 200,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        },
+        "controlled": {
+          "enabled": true,
+          "actions": {
+            "jetmax_navigation.navigate_to_pose.v1": [
+              "jetmax.arm_base",
+              "jetmax.arm_shoulder",
+              "jetmax.arm_elbow",
+              "jetmax.gripper",
+              "jetmax.chassis"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "observation_guide": "guide.md"
+}

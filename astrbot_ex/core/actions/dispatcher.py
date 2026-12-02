@@ -137,6 +137,7 @@ class ActionDispatcher:
         self._live: dict[str, _Live] = {}
         self._timeout_pending: dict[str, str] = {}
         self._timeout_enqueued: set[str] = set()
+        self._segment_store = None
         self._gate = False
         self._epoch = 0
         self._blocked = False
@@ -184,12 +185,20 @@ class ActionDispatcher:
                 with self._lock:
                     self._faults.append(f"emergency_stop_failed:{type(exc).__name__}: {exc}")
 
+    @property
+    def _storage_blocked(self):
+        if self._segment_store is not None:
+            health = self._segment_store.health
+            if health.blocked or health.faulted or health.closed:
+                return True
+        return self.ledger.health.admission_blocked
+
     def set_gate(self, enabled: bool) -> None:
         if type(enabled) is not bool:
             raise TypeError("enabled must be bool")
         with self._lock:
             if enabled and (self._closed or self._blocked or not self._recovery_complete or
-                            self._review_required or self.ledger.health.admission_blocked):
+                            self._review_required or self._storage_blocked):
                 raise RuntimeError("action gate blocked; review required")
             self._gate = enabled
             self._epoch += 1
@@ -326,7 +335,7 @@ class ActionDispatcher:
             if item is None or item.age_ms + (now - item.received_ns) / 1_000_000 > spec["max_age_ms"]:
                 raise TimeoutError(f"observation {source} expired")
         if (self._closed or self._blocked or not self._gate or
-                self.ledger.health.admission_blocked or context is not self._context or
+                self._storage_blocked or context is not self._context or
                 context.gate_epoch != self._epoch or self._owners.get(command.owner) is not owner or
                 self._versions != (context.catalog_revision, context.config_revision,
                                    context.environment_revision) or
@@ -385,7 +394,7 @@ class ActionDispatcher:
             if (live is None or live.owner is not owner or not live.delivered or
                     live.status in TERMINAL_STATUSES or live.cancel_deadline_ns or
                     live.stop_requested or self._closed or self._blocked or
-                    not self._gate or self.ledger.health.admission_blocked or
+                    not self._gate or self._storage_blocked or
                     live.context is not self._context or live.context.gate_epoch != self._epoch or
                     self._owners.get(command.owner) is not owner or
                     self._versions != (live.context.catalog_revision, live.context.config_revision,
@@ -416,7 +425,7 @@ class ActionDispatcher:
                     live.status in TERMINAL_STATUSES or live.stop_requested or
                     live.send_revoked or live.cancel_deadline_ns or
                     self._closed or self._blocked or not self._gate or
-                    self.ledger.health.admission_blocked or
+                    self._storage_blocked or
                     live.context is not self._context or live.context.gate_epoch != self._epoch or
                     self._versions != (live.context.catalog_revision, live.context.config_revision,
                                        live.context.environment_revision) or

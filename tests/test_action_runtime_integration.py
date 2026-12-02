@@ -80,8 +80,7 @@ class ActionRuntimeIntegrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             with patch.dict(os.environ, {"ASTRBOTEX_DATA_DIR": root,
                                       "ASTRBOTEX_STT_ENABLED": "", "ASTRBOTEX_TTS_ENABLED": ""}):
-                with patch("astrbot_ex.core.api_server.ActionDispatcher", FakeDispatcher):
-                    server = build_server("127.0.0.1", 0, 20)
+                server = build_server("127.0.0.1", 0, 20)
                 try:
                     self.assertIs(server.local_plugins.action_dispatcher, server.action_dispatcher)
                     self.assertIs(server.local_plugins.capability_catalog, server.capability_catalog)
@@ -90,11 +89,15 @@ class ActionRuntimeIntegrationTest(unittest.TestCase):
                     ledger_path = Path(server.action_ledger._path).resolve()
                     self.assertEqual(ledger_path, (Path(root) / "execution/actions.sqlite3").resolve())
                     self.assertTrue(ledger_path.exists())
+                    self.assertEqual(server.segment_store.path, ledger_path.with_name("segments.sqlite3"))
+                    self.assertIs(server.environment_manager.recovery.store, server.segment_store)
+                    self.assertFalse(server.segment_store.health.blocked)
                     self.assertNotIn(ledger_path.relative_to(Path(root).resolve()).parts[0], SNAPSHOT_ROOTS)
                     self.assertEqual(server.controller.status()["control_mode"], "legacy")
                 finally:
                     server.server_close()
                 self.assertTrue(server.action_ledger.health.closed)
+                self.assertTrue(server.segment_store.health.closed)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

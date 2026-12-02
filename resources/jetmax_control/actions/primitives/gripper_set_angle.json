@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "absolute",
+        "delta"
+      ]
+    },
+    "target_deg": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 89
+    },
+    "delta_deg": {
+      "type": "integer",
+      "minimum": -90,
+      "maximum": 90
+    }
+  },
+  "required": [
+    "mode"
+  ],
+  "additionalProperties": false
+}

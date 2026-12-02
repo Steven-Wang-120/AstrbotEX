@@ -44,6 +44,7 @@ class DecisionService:
         self.actions = action_service
         self.catalog = action_service.catalog
         self.backend = backend or MockBackend()
+        self._jetmax_step = None
         self._backend_name = type(self.backend).__name__
         self._backend_switch = None
         self._backend_cleanup_error = ""
@@ -142,6 +143,28 @@ class DecisionService:
                             self.request_stop(reason)
                             break
             self._condition.notify_all()
+
+    def start_jetmax_step(self, step, raw):
+        """Admit one already-bound step on the regular decision worker."""
+        with self._condition:
+            goal, _, phase = self.goals.current()
+            if (goal is not None or self.goals.pending_replace is not None or phase == "blocked"
+                    or self.mode != "execute" or self.actions.control_mode != "decision"
+                    or self.primitives is not None and self.primitives.active):
+                raise ValueError("decision_busy_or_disabled")
+            self._check_backend_switch()
+            step.validate_binding(step.binding)
+            receipt = self.goals.submit(dict(raw, expected_revision=self.goals.revision))
+            self._jetmax_step = step
+            self._queue_stop()
+            self._dirty = True
+            self._condition.notify_all()
+            return receipt
+
+    def _pipeline_for(self, goal):
+        if self._jetmax_step is not None and self._jetmax_step.owns(goal):
+            return self._jetmax_step
+        return self.primitives
 
     def submit_goal(self, raw) -> dict:
         return self._submit_goal(raw)
@@ -627,7 +650,7 @@ class DecisionService:
         if decision is None:
             # A bound primitive already names its single allowed action and exact parameters.
             # Keep the same admission, observation, revision and dispatcher checks as model selections.
-            pipeline = self.primitives
+            pipeline = self._pipeline_for(goal)
             if (pipeline is None or not pipeline.owns(goal) or pipeline.phase != "running"
                     or pipeline.goal_id != snapshot.goal["goal_id"] or self._current_rows(goal)):
                 raise RuntimeError("primitive_dispatch_changed")
@@ -756,7 +779,7 @@ class DecisionService:
                             "params": snapshot.goal["parameters"][action["action_id"]],
                             "lease_ms": min(int(ttl), action.get("max_duration_ms", 1000))})
                         if decision is None:
-                            self.primitives.steps[-1]["action_submit_ns"] = self._clock()
+                            self._pipeline_for(goal).steps[-1]["action_submit_ns"] = self._clock()
                         future = self.actions.start(command)
                         admitted.append((command.command_id, entry["owner"], entry["generation"], future))
                 except Exception:
@@ -1127,8 +1150,9 @@ class DecisionService:
             self._condition.notify_all()
 
     def _completion_for(self, goal):
-        if self.primitives is not None and self.primitives.owns(goal):
-            return self.primitives.complete
+        pipeline = self._pipeline_for(goal)
+        if pipeline is not None and pipeline.owns(goal):
+            return pipeline.complete
         return self.completion_hook
 
     def _finish_proven_completion(self, goal, epoch) -> None:
@@ -1433,7 +1457,7 @@ class DecisionService:
                     self._backend_applying = False
         with self._condition:
             goal, _, phase = self.goals.current()
-            pipeline = self.primitives
+            pipeline = self._pipeline_for(goal)
             bound_goal = pipeline is not None and pipeline.owns(goal)
             if bound_goal:
                 # No model polling for an already-bound goal, including while its

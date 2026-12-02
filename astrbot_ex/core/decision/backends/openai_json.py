@@ -40,11 +40,13 @@ class OpenAIJsonConfig:
     model: str = "qwen2.5:7b"
     auth_mode: str = "none"
     deadline_ms: int = 15000
+    response_format: str = "json_object"
 
     def __post_init__(self):
         service_url(self.base_url)
         if (not isinstance(self.model, str) or not 1 <= len(self.model) <= 200
                 or any(ord(c) <= 32 or ord(c) >= 127 for c in self.model)
+                or self.response_format not in ("json_object", "json_schema")
                 or self.auth_mode not in ("none", "bearer")
                 or type(self.deadline_ms) is not int or not 100 <= self.deadline_ms <= 20000):
             raise ValueError("invalid_openai_json_config")
@@ -77,6 +79,7 @@ class OpenAIJsonBackend:
         self.config = config or OpenAIJsonConfig()
         self._secret_provider = secret_provider
         self._lock = threading.Lock()
+        self._request_slot = threading.Lock()
         self._generation = 0
         self._closed = False
         self._error = None
@@ -99,11 +102,23 @@ class OpenAIJsonBackend:
             self._closed = True
             self._generation += 1
 
-    def _request(self, instruction, actions):
+    @property
+    def epoch(self):
         with self._lock:
-            generation = self._generation
-        deadline = time.monotonic() + self.config.deadline_ms / 1000
+            return self._generation
 
+    def request_step_json(self, messages, schema, *, epoch, max_request_bytes, check_frame):
+        if self.config.response_format == "json_schema":
+            response_format = {"type": "json_schema", "json_schema": {
+                "name": "jetmax_step", "strict": True, "schema": schema}}
+        else:
+            response_format = {"type": "json_object"}
+            messages = [dict(messages[0], content=messages[0]["content"] +
+                             "\nReturn JSON matching " + json.dumps(schema)), *messages[1:]]
+        return self._exchange(messages, response_format, epoch, max_request_bytes, check_frame)
+
+    def _exchange(self, messages, response_format, generation, limit, check_frame=None):
+        deadline = time.monotonic() + self.config.deadline_ms / 1000
         def remaining():
             with self._lock:
                 if self._closed or generation != self._generation:
@@ -113,17 +128,16 @@ class OpenAIJsonBackend:
                 raise BindingError("deadline_exceeded")
             return seconds
 
+        if not self._request_slot.acquire(timeout=remaining()):
+            raise BindingError("deadline_exceeded")
         try:
-            body = json.dumps({
-                "model": self.config.model, "temperature": 0, "stream": False,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": SYSTEM},
-                    {"role": "user", "content": json.dumps({"instruction": instruction, "actions": actions},
-                                                           ensure_ascii=False, allow_nan=False)},
-                ],
-            }, ensure_ascii=False, allow_nan=False).encode("utf-8")
-            if len(body) > MAX_BYTES:
+            remaining()
+            if check_frame:
+                check_frame()
+            body = json.dumps(dict(model=self.config.model, temperature=0, stream=False,
+                                   response_format=response_format, messages=messages),
+                              ensure_ascii=False, allow_nan=False).encode()
+            if len(body) > limit:
                 raise BindingError("action_catalog_too_large")
             headers = bearer_headers(self.config.auth_mode, self._secret_provider)
             headers.update({"Content-Type": "application/json", "Accept-Encoding": "identity"})
@@ -158,11 +172,8 @@ class OpenAIJsonBackend:
                     or not isinstance(message.get("content"), str)):
                 raise BindingError("invalid_model_reply")
             output = _strict_json(message["content"])
-            if (not isinstance(output, dict) or set(output) != {"actions"}
-                    or not isinstance(output["actions"], list) or len(output["actions"]) > MAX_ACTIONS):
-                raise BindingError("invalid_model_reply")
             self._error = None
-            return output["actions"]
+            return output
         except BindingError as exc:
             self._error = exc.code
         except TimeoutError:
@@ -175,7 +186,19 @@ class OpenAIJsonBackend:
             self._error = "missing_or_invalid_secret" if str(exc) == "missing_or_invalid_secret" else "invalid_action_input"
         except (KeyError, IndexError, TypeError, AttributeError):
             self._error = "invalid_model_reply"
+        finally:
+            self._request_slot.release()
         raise BindingError(self._error) from None
+
+    def _request(self, instruction, actions):
+        messages = [{"role": "system", "content": SYSTEM},
+                    {"role": "user", "content": json.dumps({"instruction": instruction, "actions": actions},
+                                                           ensure_ascii=False, allow_nan=False)}]
+        output = self._exchange(messages, {"type": "json_object"}, self.epoch, MAX_BYTES)
+        if (not isinstance(output, dict) or set(output) != {"actions"}
+                or not isinstance(output["actions"], list) or len(output["actions"]) > MAX_ACTIONS):
+            raise BindingError("invalid_model_reply")
+        return output["actions"]
 
     def bind_actions(self, instruction, actions):
         return self._request(instruction, actions)

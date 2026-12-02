@@ -1,0 +1,545 @@
+{
+  "schema": "ex.action_registry.v1",
+  "prompt_ref": "EX自然语言指令规范.md",
+  "actions": [
+    {
+      "action_id": "jetmax_joint.arm_base.move_raw.v1",
+      "owner_plugin": "jetmax_joint",
+      "layer": "primitives",
+      "resources": [
+        "jetmax.arm_base"
+      ],
+      "ros_adapter": {
+        "kind": "action",
+        "port_id": "arm_base_move",
+        "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "default_endpoint": "/jetmax_hw/arm_base/move"
+      },
+      "preconditions": [
+        "fresh_joint_state",
+        "calibrated_range",
+        "fresh_observation_if_after_chassis_stop"
+      ],
+      "schema_ref": "actions/primitives/arm_base_move_raw.json",
+      "units": {
+        "target_raw": "raw",
+        "duration_ms": "ms"
+      },
+      "skill_ref": "arm_raw",
+      "success_policy_ref": "success_policies/arm_raw.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "tier": "primitive"
+    },
+    {
+      "action_id": "jetmax_joint.arm_shoulder.move_raw.v1",
+      "owner_plugin": "jetmax_joint",
+      "layer": "primitives",
+      "resources": [
+        "jetmax.arm_shoulder"
+      ],
+      "ros_adapter": {
+        "kind": "action",
+        "port_id": "arm_shoulder_move",
+        "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "default_endpoint": "/jetmax_hw/arm_shoulder/move"
+      },
+      "preconditions": [
+        "fresh_joint_state",
+        "calibrated_range",
+        "fresh_observation_if_after_chassis_stop"
+      ],
+      "schema_ref": "actions/primitives/arm_shoulder_move_raw.json",
+      "units": {
+        "target_raw": "raw",
+        "duration_ms": "ms"
+      },
+      "skill_ref": "arm_raw",
+      "success_policy_ref": "success_policies/arm_raw.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "tier": "primitive"
+    },
+    {
+      "action_id": "jetmax_joint.arm_elbow.move_raw.v1",
+      "owner_plugin": "jetmax_joint",
+      "layer": "primitives",
+      "resources": [
+        "jetmax.arm_elbow"
+      ],
+      "ros_adapter": {
+        "kind": "action",
+        "port_id": "arm_elbow_move",
+        "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "default_endpoint": "/jetmax_hw/arm_elbow/move"
+      },
+      "preconditions": [
+        "fresh_joint_state",
+        "calibrated_range",
+        "fresh_observation_if_after_chassis_stop"
+      ],
+      "schema_ref": "actions/primitives/arm_elbow_move_raw.json",
+      "units": {
+        "target_raw": "raw",
+        "duration_ms": "ms"
+      },
+      "skill_ref": "arm_raw",
+      "success_policy_ref": "success_policies/arm_raw.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "tier": "primitive"
+    },
+    {
+      "action_id": "jetmax_joint.gripper.set_angle.v1",
+      "owner_plugin": "jetmax_joint",
+      "layer": "primitives",
+      "resources": [
+        "jetmax.gripper"
+      ],
+      "ros_adapter": {
+        "kind": "action",
+        "port_id": "gripper_move",
+        "action_type": "jetmax_joint_interfaces/action/SetGripperAngle",
+        "default_endpoint": "/jetmax_hw/gripper/set_angle"
+      },
+      "preconditions": [
+        "fresh_joint_state",
+        "calibrated_range",
+        "fresh_observation_if_after_chassis_stop"
+      ],
+      "schema_ref": "actions/primitives/gripper_set_angle.json",
+      "units": {
+        "mode": "1",
+        "target_deg": "pwm_deg",
+        "delta_deg": "pwm_deg"
+      },
+      "skill_ref": "gripper_command",
+      "success_policy_ref": "success_policies/gripper_command.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "param_modes": {
+        "field": "mode",
+        "alternatives": {
+          "absolute": "target_deg",
+          "delta": "delta_deg"
+        }
+      },
+      "tier": "primitive"
+    },
+    {
+      "action_id": "jetmax_navigation.mecanum_move_velocity.v1",
+      "owner_plugin": "jetmax_navigation",
+      "layer": "primitives",
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper",
+        "jetmax.chassis"
+      ],
+      "ros_adapter": {
+        "kind": "topic",
+        "port_id": "cmd_vel",
+        "topic_type": "geometry_msgs/msg/Twist",
+        "default_endpoint": "/cmd_vel"
+      },
+      "preconditions": [
+        "chassis_odom_fresh",
+        "arm_stowed_safe_pose",
+        "arm_base_locked",
+        "payload_travel_verified_if_holding",
+        "trusted_obstacle_stop"
+      ],
+      "schema_ref": "actions/primitives/mecanum_move_velocity.json",
+      "units": {
+        "vx_mps": "m/s",
+        "vy_mps": "m/s",
+        "wz_rps": "rad/s",
+        "duration_ms": "ms",
+        "require_odom_feedback": "1"
+      },
+      "skill_ref": "mecanum_base",
+      "success_policy_ref": "success_policies/mecanum_base.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "require_odom_feedback": true,
+      "tier": "primitive",
+      "postconditions": [
+        "stop_observed",
+        "fresh_observation_before_arm"
+      ]
+    },
+    {
+      "action_id": "jetmax_navigation.mecanum_move_relative.v1",
+      "owner_plugin": "jetmax_navigation",
+      "layer": "primitives",
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper",
+        "jetmax.chassis"
+      ],
+      "ros_adapter": {
+        "kind": "topic",
+        "port_id": "cmd_vel",
+        "topic_type": "geometry_msgs/msg/Twist",
+        "default_endpoint": "/cmd_vel"
+      },
+      "preconditions": [
+        "chassis_odom_fresh",
+        "arm_stowed_safe_pose",
+        "arm_base_locked",
+        "payload_travel_verified_if_holding"
+      ],
+      "schema_ref": "actions/primitives/mecanum_move_relative.json",
+      "units": {
+        "dx_m": "m",
+        "dy_m": "m",
+        "dyaw_rad": "rad",
+        "frame_id": "frame_id",
+        "max_speed_mps": "m/s",
+        "timeout_ms": "ms"
+      },
+      "skill_ref": "mecanum_base",
+      "success_policy_ref": "success_policies/mecanum_base.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "require_odom_feedback": true,
+      "tier": "primitive",
+      "postconditions": [
+        "stop_observed",
+        "fresh_observation_before_arm"
+      ]
+    },
+    {
+      "action_id": "jetmax_basic_actions.search.v1",
+      "owner_plugin": "jetmax_basic_actions",
+      "layer": "basic",
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper"
+      ],
+      "ros_adapter": {
+        "owner_plugin": "jetmax_basic_actions",
+        "child_ports": [
+          {
+            "kind": "action",
+            "port_id": "arm_base_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_base/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "arm_shoulder_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_shoulder/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "arm_elbow_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_elbow/move"
+          }
+        ]
+      },
+      "preconditions": [
+        "configured_viewpoint_sequence",
+        "fresh_vision",
+        "fresh_observation_if_after_chassis_stop"
+      ],
+      "schema_ref": "actions/basic/search.json",
+      "units": {
+        "target_query": "text",
+        "scan_viewpoints_ref": "ref",
+        "max_duration_ms": "ms"
+      },
+      "skill_ref": "search",
+      "success_policy_ref": "success_policies/search.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "tier": "basic"
+    },
+    {
+      "action_id": "jetmax_basic_actions.approach.v1",
+      "owner_plugin": "jetmax_basic_actions",
+      "layer": "basic",
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper"
+      ],
+      "ros_adapter": {
+        "owner_plugin": "jetmax_basic_actions",
+        "child_ports": [
+          {
+            "kind": "action",
+            "port_id": "arm_base_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_base/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "arm_shoulder_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_shoulder/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "arm_elbow_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_elbow/move"
+          }
+        ]
+      },
+      "preconditions": [
+        "same_target_fresh",
+        "calibrated_workspace",
+        "depth_valid",
+        "fresh_observation_if_after_chassis_stop",
+        "clearance_in_profile"
+      ],
+      "schema_ref": "actions/basic/approach.json",
+      "units": {
+        "target_ref": "ref",
+        "approach_mode": "1",
+        "clearance_m": "m",
+        "timeout_ms": "ms"
+      },
+      "skill_ref": "approach",
+      "success_policy_ref": "success_policies/approach.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "tier": "basic"
+    },
+    {
+      "action_id": "jetmax_basic_actions.grasp.v1",
+      "owner_plugin": "jetmax_basic_actions",
+      "layer": "basic",
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper"
+      ],
+      "ros_adapter": {
+        "owner_plugin": "jetmax_basic_actions",
+        "child_ports": [
+          {
+            "kind": "action",
+            "port_id": "arm_base_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_base/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "arm_shoulder_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_shoulder/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "arm_elbow_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_elbow/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "gripper_move",
+            "action_type": "jetmax_joint_interfaces/action/SetGripperAngle",
+            "default_endpoint": "/jetmax_hw/gripper/set_angle"
+          }
+        ]
+      },
+      "preconditions": [
+        "same_target_aligned",
+        "validated_lift_path",
+        "depth_valid",
+        "fresh_observation_if_after_chassis_stop",
+        "configured_lift_profile",
+        "grip_angle_in_profile"
+      ],
+      "schema_ref": "actions/basic/grasp.json",
+      "units": {
+        "target_ref": "ref",
+        "target_grip_deg": "pwm_deg",
+        "lift_profile_ref": "ref",
+        "timeout_ms": "ms"
+      },
+      "skill_ref": "grasp",
+      "success_policy_ref": "success_policies/grasp.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "tier": "basic"
+    },
+    {
+      "action_id": "jetmax_basic_actions.place.v1",
+      "owner_plugin": "jetmax_basic_actions",
+      "layer": "basic",
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper"
+      ],
+      "ros_adapter": {
+        "owner_plugin": "jetmax_basic_actions",
+        "child_ports": [
+          {
+            "kind": "action",
+            "port_id": "arm_base_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_base/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "arm_shoulder_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_shoulder/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "arm_elbow_move",
+            "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+            "default_endpoint": "/jetmax_hw/arm_elbow/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "gripper_move",
+            "action_type": "jetmax_joint_interfaces/action/SetGripperAngle",
+            "default_endpoint": "/jetmax_hw/gripper/set_angle"
+          }
+        ]
+      },
+      "preconditions": [
+        "held_object_evidence",
+        "explicit_destination",
+        "validated_release_path",
+        "fresh_observation_if_after_chassis_stop",
+        "approved_release_angle"
+      ],
+      "schema_ref": "actions/basic/place.json",
+      "units": {
+        "destination_pose": "pose",
+        "destination_region_ref": "ref",
+        "release_deg": "pwm_deg"
+      },
+      "skill_ref": "place",
+      "success_policy_ref": "success_policies/place.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "tier": "basic",
+      "one_of_fields": [
+        "destination_pose",
+        "destination_region_ref"
+      ],
+      "nested_units": {
+        "destination_pose": {
+          "frame_id": "frame_id",
+          "x_m": "m",
+          "y_m": "m",
+          "z_m": "m",
+          "yaw_rad": "rad"
+        }
+      }
+    },
+    {
+      "action_id": "jetmax_navigation.navigate_to_pose.v1",
+      "owner_plugin": "jetmax_navigation",
+      "layer": "navigation",
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper",
+        "jetmax.chassis"
+      ],
+      "ros_adapter": {
+        "kind": "action",
+        "port_id": "nav2_navigate_to_pose",
+        "action_type": "nav2_msgs/action/NavigateToPose",
+        "default_endpoint": "/navigate_to_pose"
+      },
+      "preconditions": [
+        "chassis_odom_fresh",
+        "nav2_active",
+        "arm_stowed_safe_pose",
+        "arm_base_locked",
+        "payload_travel_verified_if_holding"
+      ],
+      "schema_ref": "actions/navigation/navigate_to_pose.json",
+      "units": {
+        "frame_id": "frame_id",
+        "x_m": "m",
+        "y_m": "m",
+        "yaw_rad": "rad",
+        "xy_tolerance_m": "m",
+        "yaw_tolerance_rad": "rad",
+        "timeout_ms": "ms"
+      },
+      "skill_ref": "navigation",
+      "success_policy_ref": "success_policies/navigation.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "postconditions": [
+        "stop_observed",
+        "fresh_observation_before_arm"
+      ],
+      "tier": "navigation"
+    },
+    {
+      "action_id": "jetmax_navigation.dock_station.v1",
+      "owner_plugin": "jetmax_navigation",
+      "layer": "navigation",
+      "resources": [
+        "jetmax.arm_base",
+        "jetmax.arm_shoulder",
+        "jetmax.arm_elbow",
+        "jetmax.gripper",
+        "jetmax.chassis"
+      ],
+      "ros_adapter": {
+        "kind": "action",
+        "port_id": null,
+        "action_type": null,
+        "default_endpoint": null,
+        "resolution": "b07_docking_interface_unresolved"
+      },
+      "preconditions": [
+        "chassis_odom_fresh",
+        "nav2_active",
+        "arm_stowed_safe_pose",
+        "arm_base_locked",
+        "payload_travel_verified_if_holding"
+      ],
+      "schema_ref": "actions/navigation/dock_station.json",
+      "units": {
+        "station_ref": "ref",
+        "standoff_m": "m",
+        "max_align_error_m": "m",
+        "timeout_ms": "ms"
+      },
+      "skill_ref": "navigation",
+      "success_policy_ref": "success_policies/navigation.json",
+      "sim_supported": true,
+      "real_enabled_default": false,
+      "postconditions": [
+        "stop_observed",
+        "fresh_observation_before_arm"
+      ],
+      "tier": "navigation"
+    }
+  ],
+  "registry_version": "20261129-v1",
+  "robot_id": "jetmax",
+  "resources": [
+    "jetmax.arm_base",
+    "jetmax.arm_shoulder",
+    "jetmax.arm_elbow",
+    "jetmax.gripper",
+    "jetmax.chassis"
+  ]
+}

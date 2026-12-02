@@ -5,9 +5,16 @@ description = "AstrBotEX local embodied robotics runtime"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+  "Pillow>=9.2",
   "pyzmq>=26.0.0",
   "websockets>=15.0.1",
 ]
+
+[tool.setuptools.packages.find]
+include = ["astrbot_ex*", "resources.jetmax_control"]
+
+[tool.setuptools.package-data]
+"resources.jetmax_control" = ["*.json", "*.md", "actions/*/*.json", "skills/*/*.md", "success_policies/*.json", "manifests/*.json"]
 
 [build-system]
 requires = ["setuptools>=61.0"]

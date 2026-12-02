@@ -1,0 +1,13 @@
+{
+  "policy_id": "place",
+  "group": "A",
+  "missing_evidence": "unknown",
+  "required_evidence": [
+    "same_target_released",
+    "target_in_destination"
+  ],
+  "profile_refs": [
+    "place.region_tolerance"
+  ],
+  "requires_semantic_verification": true
+}
