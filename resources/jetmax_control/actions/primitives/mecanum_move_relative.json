@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "properties": {
+    "dx_m": {
+      "type": "number"
+    },
+    "dy_m": {
+      "type": "number"
+    },
+    "dyaw_rad": {
+      "type": "number"
+    },
+    "frame_id": {
+      "type": "string",
+      "enum": [
+        "base_link"
+      ]
+    },
+    "max_speed_mps": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "dx_m",
+    "dy_m",
+    "dyaw_rad",
+    "frame_id",
+    "max_speed_mps",
+    "timeout_ms"
+  ],
+  "additionalProperties": false
+}

@@ -41,11 +41,13 @@ class OpenAIJsonConfig:
     model: str = "qwen2.5:7b"
     auth_mode: str = "none"
     deadline_ms: int = 15000
+    response_format: str = "json_object"
 
     def __post_init__(self):
         service_url(self.base_url)
         if (not isinstance(self.model, str) or not 1 <= len(self.model) <= 200
                 or any(ord(c) <= 32 or ord(c) >= 127 for c in self.model)
+                or self.response_format not in ("json_object", "json_schema")
                 or self.auth_mode not in ("none", "bearer")
                 or type(self.deadline_ms) is not int or not 100 <= self.deadline_ms <= 20000):
             raise ValueError("invalid_openai_json_config")
@@ -78,6 +80,7 @@ class OpenAIJsonBackend:
         self.config = config or OpenAIJsonConfig()
         self._secret_provider = secret_provider
         self._lock = threading.Lock()
+        self._request_slot = threading.Lock()
         self._generation = 0
         self._closed = False
         self._error = None
@@ -100,11 +103,28 @@ class OpenAIJsonBackend:
             self._closed = True
             self._generation += 1
 
-    def _request(self, instruction, actions):
+    @property
+    def epoch(self):
         with self._lock:
-            generation = self._generation
-        deadline = time.monotonic() + self.config.deadline_ms / 1000
+            return self._generation
 
+    def request_step_json(self, messages, schema, *, epoch, max_request_bytes, check_frame):
+        if self.config.response_format == "json_schema":
+            response_format = {"type": "json_schema", "json_schema": {
+                "name": "jetmax_step", "strict": True, "schema": schema}}
+        else:
+            response_format = {"type": "json_object"}
+            messages = [dict(messages[0], content=messages[0]["content"] +
+                             "\nReturn JSON matching " + json.dumps(schema)), *messages[1:]]
+        def request(exchange):
+            if check_frame:
+                check_frame()
+            return exchange(messages, response_format, max_request_bytes)
+
+        return self._run_request(epoch, request)
+
+    def _run_request(self, generation, request):
+        deadline = time.monotonic() + self.config.deadline_ms / 1000
         def remaining():
             with self._lock:
                 if self._closed or generation != self._generation:
@@ -114,10 +134,11 @@ class OpenAIJsonBackend:
                 raise BindingError("deadline_exceeded")
             return seconds
 
-        def exchange(messages, limit):
-            body = json.dumps({"model": self.config.model, "temperature": 0, "stream": False,
-                "response_format": {"type": "json_object"}, "messages": messages},
-                ensure_ascii=False, allow_nan=False).encode("utf-8")
+        def exchange(messages, response_format, limit):
+            remaining()
+            body = json.dumps(dict(model=self.config.model, temperature=0, stream=False,
+                                   response_format=response_format, messages=messages),
+                              ensure_ascii=False, allow_nan=False).encode()
             if len(body) > limit:
                 raise BindingError("action_catalog_too_large")
             headers = bearer_headers(self.config.auth_mode, self._secret_provider)
@@ -154,7 +175,32 @@ class OpenAIJsonBackend:
                 raise BindingError("invalid_model_reply")
             return _strict_json(message["content"])
 
+        if not self._request_slot.acquire(timeout=remaining()):
+            raise BindingError("deadline_exceeded")
         try:
+            remaining()
+            output = request(exchange)
+            remaining()
+            self._error = None
+            return output
+        except BindingError as exc:
+            self._error = exc.code
+        except TimeoutError:
+            self._error = "deadline_exceeded"
+        except ssl.SSLError:
+            self._error = "tls_failure"
+        except (OSError, http.client.HTTPException):
+            self._error = "transport_failure"
+        except ValueError as exc:
+            self._error = "missing_or_invalid_secret" if str(exc) == "missing_or_invalid_secret" else "invalid_action_input"
+        except (KeyError, IndexError, TypeError, AttributeError):
+            self._error = "invalid_model_reply"
+        finally:
+            self._request_slot.release()
+        raise BindingError(self._error) from None
+
+    def _request(self, instruction, actions):
+        def request(exchange):
             service = getattr(self, "worldstate", None) if actions else None
             context = service.model_context() if service else []
             user = {"instruction": instruction, "actions": actions}
@@ -166,7 +212,7 @@ class OpenAIJsonBackend:
                            "using up to two exact image references in perception.")
             messages = [{"role": "system", "content": system}, {"role": "user", "content":
                         json.dumps(user, ensure_ascii=False, allow_nan=False)}]
-            output = exchange(messages, MAX_BYTES)
+            output = exchange(messages, {"type":"json_object"}, MAX_BYTES)
             if context and isinstance(output, dict) and set(output) == {"read_images"}:
                 requests = output["read_images"]
                 if not isinstance(requests, list) or not 1 <= len(requests) <= 2:
@@ -187,27 +233,15 @@ class OpenAIJsonBackend:
                     parts.append({"type": "text", "text": json.dumps(item)})
                     parts.append({"type": "image_url", "image_url": {"url":
                                   "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")}})
-                output = exchange([*messages, {"role": "user", "content": parts}], 6 * 1024 * 1024)
+                output = exchange([*messages, {"role": "user", "content": parts}], {"type":"json_object"}, 6 * 1024 * 1024)
             if context and not service.current(context):
                 raise BindingError("perception_source_changed")
             if (not isinstance(output, dict) or set(output) != {"actions"}
                     or not isinstance(output["actions"], list) or len(output["actions"]) > MAX_ACTIONS):
                 raise BindingError("invalid_model_reply")
-            self._error = None
             return output["actions"]
-        except BindingError as exc:
-            self._error = exc.code
-        except TimeoutError:
-            self._error = "deadline_exceeded"
-        except ssl.SSLError:
-            self._error = "tls_failure"
-        except (OSError, http.client.HTTPException):
-            self._error = "transport_failure"
-        except ValueError as exc:
-            self._error = "missing_or_invalid_secret" if str(exc) == "missing_or_invalid_secret" else "invalid_action_input"
-        except (KeyError, IndexError, TypeError, AttributeError):
-            self._error = "invalid_model_reply"
-        raise BindingError(self._error) from None
+
+        return self._run_request(self.epoch, request)
 
     def bind_actions(self, instruction, actions):
         return self._request(instruction, actions)

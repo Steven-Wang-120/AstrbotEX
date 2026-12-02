@@ -1,0 +1,13 @@
+{
+  "policy_id": "grasp",
+  "group": "A",
+  "missing_evidence": "unknown",
+  "required_evidence": [
+    "same_target_held",
+    "object_lift_measured"
+  ],
+  "profile_refs": [
+    "grasp.lift_threshold"
+  ],
+  "requires_semantic_verification": true
+}

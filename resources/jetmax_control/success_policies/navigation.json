@@ -1,0 +1,15 @@
+{
+  "policy_id": "navigation",
+  "group": "A",
+  "missing_evidence": "unknown",
+  "required_evidence": [
+    "nav_goal_reached",
+    "stop_observed",
+    "observation_after_stop"
+  ],
+  "profile_refs": [
+    "navigation.pose_tolerance",
+    "navigation.stop_threshold"
+  ],
+  "requires_semantic_verification": true
+}

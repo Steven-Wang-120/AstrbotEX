@@ -1,0 +1,15 @@
+{
+  "policy_id": "mecanum_base",
+  "group": "A",
+  "missing_evidence": "unknown",
+  "required_evidence": [
+    "chassis_odom_fresh",
+    "measured_motion_matches",
+    "stop_observed"
+  ],
+  "profile_refs": [
+    "mecanum_base.motion_tolerance",
+    "mecanum_base.stop_threshold"
+  ],
+  "requires_semantic_verification": true
+}

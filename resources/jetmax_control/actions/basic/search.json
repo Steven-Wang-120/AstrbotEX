@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "properties": {
+    "target_query": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "scan_viewpoints_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "max_duration_ms": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "target_query",
+    "scan_viewpoints_ref",
+    "max_duration_ms"
+  ],
+  "additionalProperties": false
+}
