@@ -1,4 +1,4 @@
-"""Regenerate the discoverable manifest from the sole action-schema source."""
+"""Regenerate the test fixture manifest from the sole action-schema source."""
 import json
 from pathlib import Path
 from astrbot_ex.core.tasks.contracts import action_manifest

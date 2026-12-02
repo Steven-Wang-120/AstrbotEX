@@ -1,6 +1,6 @@
-# Mobile manipulation in Isaac
+# Mobile manipulation simulation test fixture
 
-This plugin declares move and fetch through the common task contracts. It starts disabled. Loading it does not start a robot scene or submit a command.
+This plugin declares move and fetch through the common task contracts. It lives outside the runtime plugin directory and is used by the communication tests.
 
 `configure_execution(profile_hash, regions, profile=..., compile_fetch=..., physical_evaluator=..., observation_provider=...)` is a trusted in-process interface. Configure it before formal Goal submission. The region table maps `table_dock/home` to [x,y,yaw] or a ROS target_pose. The profile hash must match the R gateway.
 

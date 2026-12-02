@@ -1,4 +1,4 @@
-"""Communication fixtures for the real plugin; these are not robot evidence."""
+"""Exercise the simulated mobile manipulation plugin and its gateway protocol."""
 import importlib.util
 import json
 import threading
@@ -12,8 +12,8 @@ from astrbot_ex.core.tasks.contracts import action_manifest
 from astrbot_ex.core.actions.models import ActionCommand
 from astrbot_ex.core.environments.contracts import parse_ports
 
-ROOT=Path(__file__).resolve().parents[1]
-spec=importlib.util.spec_from_file_location('mobile_plugin_test',ROOT/'plugins/control/mobile_manipulation/main.py')
+FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'mobile_manipulation'
+spec=importlib.util.spec_from_file_location('mobile_plugin_test',FIXTURE/'main.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 
 class Publisher:
@@ -53,7 +53,7 @@ class MobilePluginTests(unittest.TestCase):
             stop_evidence={'command_id':stage['command_id'],'stopped':True,'source':'isaac_raw_joint_feedback','reference':'fixture-stop.json'})
         ports.s['result'].push(value);plugin.on_worker_step();return value
     def test_manifest_matches_single_schema_source(self):
-        manifest=json.loads((ROOT/'plugins/control/mobile_manipulation/plugin.json').read_text())
+        manifest=json.loads((FIXTURE/'plugin.json').read_text())
         self.assertEqual(manifest['actions'],action_manifest().to_dict()['actions'])
         self.assertEqual(len(parse_ports(manifest['ros2'])),7)
         self.assertFalse(manifest['enabled_default'])

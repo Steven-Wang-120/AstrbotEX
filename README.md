@@ -225,7 +225,7 @@ D:\Code\AstrBotEX
 
 ### 插件说明
 
-内置的 `mobile_manipulation` 插件提供移动和抓取任务接口，默认关闭。启用后通过 ROS 发布 `command`、`lease`、`cancel`，接收 `ack`、`feedback`、`result` 和 `status`。动作参数和网关协议见 [移动抓取插件](plugins/control/mobile_manipulation/guide.md)。
+移动抓取模拟插件仅用于自动化测试，不属于运行时自动发现的内置插件。协议说明见 [移动抓取测试夹具](tests/fixtures/mobile_manipulation/guide.md)。
 
 外部机器人插件通过 `create_primitive_provider(observations, registry)` 提供动作目录及参数绑定。在插件管理中安装 ZIP、配置 ROS 端口并启用。JetMax 的四个元动作和 ROS 包由 [JetMax-Control](https://github.com/sssxy-Mr2p5pi/jetmax_control) 维护。
 
