@@ -20,6 +20,9 @@ def management(handler, method):
     try:
         if method == "GET" and action == "catalog":
             names = service.plugins.installed_names()
+            defaults = {"worldstate":"机器人观测插件", "jetmax_joint":"关节控制插件",
+                        "jetmax_navigation":"底盘导航插件", "jetmax_basic_actions":"基础动作插件"}
+            names = {pid: name if readable(name) else defaults.get(pid) for pid, name in names.items()}
             data = dict(sources=describe(service, service.catalog()), consumers=sorted(names),
                         consumer_names={pid: name for pid, name in names.items() if readable(name)})
         elif method == "GET" and action == "views":
