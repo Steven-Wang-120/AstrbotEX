@@ -1,0 +1,13 @@
+{
+  "policy_id": "search",
+  "group": "A",
+  "missing_evidence": "unknown",
+  "required_evidence": [
+    "approved_viewpoints_used",
+    "target_detected"
+  ],
+  "profile_refs": [
+    "search.viewpoint_sequence"
+  ],
+  "requires_semantic_verification": true
+}

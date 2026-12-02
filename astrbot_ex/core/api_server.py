@@ -21,6 +21,7 @@ from astrbot_ex.core.astrbot_bridge import AstrBotBridge
 from astrbot_ex.core.actions.dispatcher import ActionDispatcher
 from astrbot_ex.core.actions.ledger import ActionLedger
 from astrbot_ex.core.actions.service import ActionService
+from astrbot_ex.core.actions.segments import SQLiteSegmentStore
 from astrbot_ex.core.actions.storage import prepare_action_ledger
 from astrbot_ex.core.decision.catalog import CapabilityCatalog
 from astrbot_ex.core.decision.service import DecisionService, ShutdownErrors
@@ -1254,6 +1255,7 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
         try:
             if hasattr(self, "connections"):
                 self.connections.set_step_input_handler(None)
+                self.connections.set_jetmax_handler(None)
                 self.connections.set_control_session_provider(None)
         except Exception as exc:
             errors.append(exc)
@@ -1264,6 +1266,8 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
                 errors.append(exc)
 
     def server_close(self) -> None:
+        if hasattr(self, "jetmax"):
+            self.jetmax.close()
         self._closing = True
         errors = []
         self._close_step_input(errors)
@@ -1293,7 +1297,7 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
             if errors:
                 raise ShutdownErrors("API server shutdown failed", [*errors, exc]) from None
             raise
-        for name in ("task_public_delivery", "decision_controller"):
+        for name in ("segment_store", "task_public_delivery", "decision_controller"):
             try:
                 if hasattr(self, name):
                     getattr(self, name).close()
@@ -1498,32 +1502,42 @@ def build_server(host: str, port: int, tick_hz: float, *,
     server.capability_catalog = catalog
     server.interaction_core = interaction_core
     server.environment_manager = environment_manager
-    server.static_root = (project_root / "dashboard").resolve()
-    server.vision_sources = VisionSourceManager(data_root / "profiles" / "default" / "vision_sources.json")
-    server.local_plugins = LocalPluginManager(
-        plugins_root=data_root / "plugins",
-        state_path=data_root / "profiles" / "default" / "plugins_state.json",
-        registry=runtime.registry,
-        event_bus=runtime.event_bus,
-        topic_bus=runtime.topic_bus,
-        environment_manager=environment_manager,
-        action_dispatcher=dispatcher,
-        capability_catalog=catalog,
-        on_primitive_owner=decision_service.set_primitive_owner,
-    )
-    server.local_plugins.discover()
-    server.local_plugins.load_enabled()
-    action_service.update_versions()
-
-    server.voice_dashboard = VoiceDashboard(server.local_plugins, controller)
-    server.bridge = AstrBotBridge(
-        controller=controller,
-        local_plugins=server.local_plugins,
-        event_bus=runtime.event_bus,
-        topic_bus=runtime.topic_bus,
-    )
-    decision_management.action_prompts.legacy = server.bridge
     server.connections = connections
+    try:
+        server.segment_store = SQLiteSegmentStore(data_root / "execution" / "segments.sqlite3")
+        recovery = environment_manager.configure_controlled_recovery(server.segment_store, ledger, dispatcher)
+        recovery.recover_async().result()
+        server.static_root = (project_root / "dashboard").resolve()
+        server.vision_sources = VisionSourceManager(data_root / "profiles" / "default" / "vision_sources.json")
+        server.local_plugins = LocalPluginManager(
+            plugins_root=data_root / "plugins",
+            state_path=data_root / "profiles" / "default" / "plugins_state.json",
+            registry=runtime.registry,
+            event_bus=runtime.event_bus,
+            topic_bus=runtime.topic_bus,
+            environment_manager=environment_manager,
+            action_dispatcher=dispatcher,
+            capability_catalog=catalog,
+            on_primitive_owner=decision_service.set_primitive_owner,
+        )
+        server.local_plugins.discover()
+        server.local_plugins.load_enabled()
+        action_service.update_versions()
+
+        server.voice_dashboard = VoiceDashboard(server.local_plugins, controller)
+        server.bridge = AstrBotBridge(
+            controller=controller,
+            local_plugins=server.local_plugins,
+            event_bus=runtime.event_bus,
+            topic_bus=runtime.topic_bus,
+        )
+        decision_management.action_prompts.legacy = server.bridge
+        from astrbot_ex.jetmax_control_wiring import install as install_jetmax
+        server.jetmax = install_jetmax(server, data_root)
+
+    except BaseException:
+        server.server_close()
+        raise
 
     def reload_instance_data() -> None:
         """Reload all in-memory state that is persisted by an instance snapshot."""

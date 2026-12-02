@@ -1,0 +1,13 @@
+{
+  "policy_id": "arm_raw",
+  "group": "A",
+  "missing_evidence": "unknown",
+  "required_evidence": [
+    "fresh_joint_measurement",
+    "target_within_tolerance"
+  ],
+  "profile_refs": [
+    "arm_raw.tolerance_raw"
+  ],
+  "requires_semantic_verification": true
+}

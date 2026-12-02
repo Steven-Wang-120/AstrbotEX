@@ -911,6 +911,9 @@ class ControlledGoalRef:
     def take_feedback(self, *args: Any, **kwargs: Any) -> Any:
         return self._operation().take_feedback(*args, **kwargs)
 
+    def take_stamped_feedback(self):
+        return self._operation().take_stamped_feedback()
+
     def cancel(self, *args: Any, **kwargs: Any) -> Any:
         return self._operation().cancel(*args, **kwargs)
 

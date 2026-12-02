@@ -61,6 +61,7 @@ class EnvironmentManager:
             if self.recovery.store is not store or self.recovery.ledger is not ledger:
                 raise EnvironmentBusyError('cannot discard an existing original-target recovery context')
             return self.recovery
+        dispatcher._segment_store = store
         dispatcher._terminal_target_provider=self.target_registry.snapshot_refs_cached
         self.recovery = RecoveryCoordinator(
             self.target_registry, store, ledger, transport_provider=self._recovery_transport,

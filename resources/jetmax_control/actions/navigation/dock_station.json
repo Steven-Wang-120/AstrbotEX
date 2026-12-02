@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "properties": {
+    "station_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "standoff_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "max_align_error_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "station_ref",
+    "standoff_m",
+    "max_align_error_m",
+    "timeout_ms"
+  ],
+  "additionalProperties": false
+}

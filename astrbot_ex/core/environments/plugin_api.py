@@ -494,7 +494,15 @@ class RosCommandOperation:
 
     def snapshot(self):
         with self._port.lock:
-            return dict(operation_id=self.operation_id, goal_id=self.goal_id,
+            durable_outcome = None
+            key = getattr(self, "_target_key", None)
+            if key is not None:
+                registry = self._port.facade.environment_manager.target_registry
+                for ref in registry.snapshot_refs_cached(key[0]):
+                    if (ref.segment_id, ref.goal_id) == key[1:] and not ref.requires_reconciliation:
+                        durable_outcome = ref.outcome
+                        break
+            return dict(operation_id=self.operation_id, goal_id=self.goal_id, durable_outcome=durable_outcome,
                 state=self.state, accepted=self.accepted, result_status=self.result_status,
                 reason=self.reason, done=self.state in _COMMAND_TERMINAL,
                 submitted=self._submitted_at is not None,
@@ -511,6 +519,12 @@ class RosCommandOperation:
         with self._port.lock:
             result, self._feedback = self._feedback, None
             return result
+
+    def take_stamped_feedback(self):
+        with self._port.lock:
+            value, self._feedback = self._feedback, None
+            if value is not None:
+                return {"feedback": value, "received_monotonic_ns": self.last_feedback_monotonic_ns}
 
     def cancel(self):
         return self._port.cancel_operation(self)
