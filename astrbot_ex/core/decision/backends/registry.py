@@ -4,6 +4,8 @@ from __future__ import annotations
 from types import MappingProxyType
 
 from .jev import JevBackend
+from .structured import StructuredBackend
+from .openai_json import OpenAIJsonBackend
 from .mock import MockBackend
 from .laya import LayaBackend
 from .openai_json import OpenAIJsonBackend

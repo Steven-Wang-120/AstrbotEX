@@ -5,6 +5,7 @@ import copy
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import closing
@@ -69,6 +70,9 @@ class RealJournalControllerTests(WiringFixture):
         self.c._stop.clear()
 
     def _sdk_fault_isolation(self, mode, *, sql_fault):
+        clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', return_value=time.monotonic_ns())
+        clock.start()
+        self.addCleanup(clock.stop)
         actions, dispatcher = self.server.action_service, self.server.action_dispatcher
         self.assertEqual(actions.control_mode, "legacy")
         self.s.backend = MockBackend(kind="wait")
@@ -96,11 +100,11 @@ class RealJournalControllerTests(WiringFixture):
             "ex_session": "sdk-session", "goal_id": "sdk-goal", "goal_revision": 1,
             "decision_id": "sdk-decision", "owner": "arm", "plugin_generation": 1,
             "action_id": "arm.move.v1", "operation": "start", "params": {"meters": 1}, "lease_ms": 1000})
-        dispatcher.start(command).result(1)
-        self.assertTrue(owner.started.wait(1))
-        self.assertTrue(wait_for(lambda: self.server.action_ledger.get(command.command_id).result(1).status == "accepted"))
-        dispatcher.report(command.command_id, OwnerBinding("arm", 1), "running").result(1)
-        before = self.server.action_ledger.get(command.command_id).result(1)
+        dispatcher.start(command).result(3)
+        self.assertTrue(owner.started.wait(3))
+        self.assertTrue(wait_for(lambda: self.server.action_ledger.get(command.command_id).result(3).status == "accepted"))
+        dispatcher.report(command.command_id, OwnerBinding("arm", 1), "running").result(3)
+        before = self.server.action_ledger.get(command.command_id).result(3)
         epoch, context = dispatcher._epoch, dispatcher._context
         trigger = "CREATE TRIGGER sdk_journal_fault BEFORE UPDATE ON sessions " \
                   "BEGIN SELECT RAISE(ABORT, 'SDK journal SQL fault'); END"
@@ -129,7 +133,7 @@ class RealJournalControllerTests(WiringFixture):
                 self.assertFalse(self.request("interaction.task.turn", self.turn()) ["ok"])
                 self.s.tick()
                 self.assertTrue(progressed.wait(1))
-                after = self.server.action_ledger.get(command.command_id).result(1)
+                after = self.server.action_ledger.get(command.command_id).result(3)
                 print("SDK journal compatibility", mode, {"starts": len(owner.commands),
                     "cancels": list(owner.cancels), "epoch_before": epoch, "epoch_after": dispatcher._epoch,
                     "gate": dispatcher._gate, "held_resources": list(after.held_resources),

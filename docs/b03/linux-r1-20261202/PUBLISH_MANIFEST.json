@@ -1,0 +1,24 @@
+{
+  "base_head": "6fc2ebce7471e46016843ee10ee4f6ebd1993d6d",
+  "branch": "codex/b03-linux-r1-20261202",
+  "source_archive_sha256": "004769d89d61f5ac5cbea2ec1b186905e71d45394b6aec381a15ffee8d40e15e",
+  "source_snapshot_files": 941,
+  "product_manifest_files": 71,
+  "preserved_original_markdown": [
+    "README_AstrBotEX插件系统规范.md",
+    "docs/AstrEX_workingTree/00_施工总索引与派工规则.md",
+    "docs/AstrEX_workingTree/B04_高风险_EX活动Goal与决策核心.md",
+    "docs/AstrEX_workingTree/B07_高风险_Jev后端接入与决策评测.md",
+    "docs/AstrEX_workingTree/B08_高风险_决策管理API与密钥保护.md",
+    "docs/AstrEX_workingTree/B09_低风险_决策前端页面与展示.md",
+    "docs/AstrEX_workingTree/B11_高风险_ROS2执行插件与安全停止.md",
+    "port_artifacts/upper/acceptance/20261103-acceptance02/验收补齐报告.md"
+  ],
+  "publication_only_source_exception": ".gitattributes: preserve accepted CRLF snapshot bytes",
+  "software_tests": 1654,
+  "native_ros_fake_backend_tests": 12,
+  "offline_tools_tests": 41,
+  "main_merged": false,
+  "production_deployed": false,
+  "real_hardware_goals_sent": 0
+}

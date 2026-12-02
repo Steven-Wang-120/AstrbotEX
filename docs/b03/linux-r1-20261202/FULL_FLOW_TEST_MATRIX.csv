@@ -1,0 +1,17 @@
+﻿环节,验收内容,本地状态,剩余状态,已有证据入口,下一步
+版本与迁移,固定Linux R1累计71份文件哈希,71_FILES_1654_PASS,NOT_MERGED_NOT_DEPLOYED,PRODUCT_FILES.json,按新版EX实际差异适配，保留PR7冻结基线和原项目
+上层/AEB,submit/query/cancel/事件补查,EX_LOCAL_ONLY,JOINT_NOT_RUN,repo/tests/test_upper_control_e2e.py,独立AEB源码需实际联合验证
+父命令与资源,可信task/owner和ledger授权,LOCAL_PASS,FORMAL_STARTUP_PENDING,context/groups/01_persistence,正式生命周期恢复后判断启用
+正式启动,store/coordinator/plugin合同注入,DEFAULT_DISABLED,TO_IMPLEMENT,repo/astrbot_ex/core/local_plugins.py,保留发送门；补启动接线
+实际控制插件,旧send_goal迁移和必需段计划,OWNER_REFERENCE_0.2_NO_0.3_OWNER,TO_ADAPT,delivery/upstream/jetmax_control.git,取得目标EX owner源码，迁移父授权及完整必需段计划
+发送前持久化,固定参数/原UUID/期限，COMMIT后发送,LINUX_SQLITE_AND_NATIVE_COMMIT_PASS,POWER_AND_PHYSICAL_DISK_NOT_RUN,context/groups/01_persistence,正式接线及真实断电/磁盘故障仍须分项验证
+真实ROS通信,共享node/executor及生成接口,HUMBLE_0.3_FAKE_12_PASS,FORMAL_APP_AND_FIELD_NOT_RUN,evidence/linux_20261201/native-ros-05.log,正式应用和实际owner接线后补ROS进程崩溃窗口
+取消与超时,取消写前审计，原UUID而非重发,LOCAL_AND_NATIVE_SELECTED_PASS,REAL_DRIVER_RETENTION_NOT_RUN,context/groups/03_simulation,补实际60秒保留和ROS进程崩溃、控制端重启，不换原UUID
+崩溃与恢复,os._exit窗口和两次冷恢复,LINUX_PROCESS_FAULT_PASS,POWER_AND_DRIVER_NOT_RUN,evidence/groups/03_simulation,补真实ROS进程窗口和控制端重启，不以os._exit代替断电
+控制端版本,接口参数/单位/身份/保留期,SOURCE_0.3_PINNED_AND_BUILT,LIVE_0.1_ALIGNMENT_PENDING,context/CONTROLLER_03_FACTS.md,核0.1实际加载与0.3生成接口对齐，真实版本启用尚未进行
+B04实际观测,状态/视觉/epoch/时间/缺失,CONTEXT_LOCAL_ONLY,JOINT_NOT_RUN,repo/astrbot_ex/core/decision/observations.py,只读来源验证再接入
+父终态快照,schema2与资源/事件同事务,LOCAL_PASS,REAL_DATA_NOT_RUN,context/groups/05_integration,B04/上层完整数据往返
+多目标停车,所有未决目标证明适用,PARTIAL_PROOF_REJECT_PASS,TO_IMPLEMENT,evidence/groups/05_integration/resource-scope-green.log,扩展联合证明合同和逐段处置
+上层成功条件,已登记必需段结果可靠落盘,REGISTERED_SEGMENTS_PASS,OWNER_PLAN_TO_INTEGRATE,evidence/groups/05_integration/success-guard-red.log,owner声明完整必需段
+只读真实驱动,版本/overlay/状态，控制关闭,PROCESS_PATH_VERSION_ONLY,REAL_STATE_DATA_NOT_RUN,evidence/linux_20261201/live-driver-loading-paths.json,实际加载路径已核0.1.0；继续只读数据来源和时间语义验证
+分级真机,局部运动/负载/停稳/断电,NOT_RUN,LATER_EXPLICIT_SCOPE,context/FINAL_DELIVERY_VERIFICATION.md,条件明确后另做现场验证

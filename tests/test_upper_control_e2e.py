@@ -252,8 +252,7 @@ class UpperControlCrossEndTests(unittest.TestCase):
             reply = self.replies.pop(0) if self.replies else instruction_ack(self.choice)
             return jev.HTTPReply(200, reply)
 
-        # The production backend pins one model; a different value is refused at
-        # construction, which is exactly the guarantee we want to keep.
+        # Exercise the default alias with a concrete model ID in the reply.
         config = jev.JevConfig(mode="shadow", min_interval_ms=0)
         backend = jev.JevBackend(
             config,
@@ -352,6 +351,17 @@ class UpperControlCrossEndTests(unittest.TestCase):
 
     # -- the batch really crosses ------------------------------------------
 
+    def test_jev_never_receives_structured_wire_batch(self):
+        peer = self.start_control()
+        payload = upper_batch(["Move arm"])
+        payload["segments"][0]["structured_action"] = {
+            "joint": "arm", "action_id": "arm.move.v1", "params": {"meters": 3},
+        }
+        receipt, _ = self.call(peer, METHOD_INJECT, payload)
+        self.assertEqual(receipt["phase"], "rejected", receipt)
+        self.assertEqual(self.captured, [])
+        self.assert_no_execution()
+
     def test_three_segments_reach_the_real_backend_request_in_order(self) -> None:
         peer = self.start_control()
         segments = [f"第{index}段 {exec_sentinel(index)}。" for index in range(3)]
@@ -372,7 +382,7 @@ class UpperControlCrossEndTests(unittest.TestCase):
         # Exactly one request, built by the real backend serializer.
         self.assertEqual(len(self.captured), 1)
         request = self.captured_request()
-        self.assertEqual(request["model"], jev.PINNED_MODEL)
+        self.assertEqual(request["model"], jev.DEFAULT_MODEL)
         self.assertEqual(set(request), {"model", "state", "questions"})
 
         delivered = request["state"]["instruction_input"]
@@ -410,6 +420,20 @@ class UpperControlCrossEndTests(unittest.TestCase):
         self.assertTrue(body["ok"], body.get("error"))
         delivered = self.captured_request()["state"]["instruction_input"]
         self.assertEqual(delivered["segments"], payload["segments"])
+
+    def test_single_suffix_segment_keeps_its_plan_ordinal(self) -> None:
+        peer = self.start_control()
+        payload = upper_batch(["继续原计划中的第三步。"])
+        payload["segments"][0].update(segment_id="s2", ordinal=2)
+
+        body, _ = self.call(peer, METHOD_INJECT, payload)
+
+        self.assertTrue(body["ok"], body.get("error"))
+        self.assertEqual(body["phase"], "injected")
+        self.assertEqual(len(self.captured), 1)
+        self.assertEqual(self.captured_request()["state"]["instruction_input"],
+                         parse_injection_batch(payload).to_wire())
+        self.assert_no_execution()
 
     # -- idempotence and conflict ------------------------------------------
 
@@ -671,7 +695,7 @@ class BackendTransportCaptureTests(unittest.TestCase):
         self.assertTrue(outcome["accepted"], outcome)
         self.assertEqual(len(self.bodies), 1, "the capture saw no request")
         request = json.loads(self.bodies[0])
-        self.assertEqual(request["model"], jev.PINNED_MODEL)
+        self.assertEqual(request["model"], jev.DEFAULT_MODEL)
         self.assertEqual(request["state"]["instruction_input"], batch.to_wire())
         self.assertEqual(
             [segment["text"] for segment in request["state"]["instruction_input"]["segments"]],

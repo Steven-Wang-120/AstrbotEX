@@ -1,0 +1,370 @@
+{
+  "base_head": "6fc2ebce7471e46016843ee10ee4f6ebd1993d6d",
+  "acceptance": "LINUX_SOFTWARE_AND_ISOLATED_NATIVE_ROS_ONLY",
+  "source": "/home/jetmax/b03-fullflow-20261201/work/repo",
+  "previous_manifest": "history/pre_linux_G05/PRODUCT_FILES.json",
+  "full_tests": 1654,
+  "full_exit": 0,
+  "skipped": 0,
+  "native_ros_tests": 12,
+  "native_ros_exit": 0,
+  "changed_since_G05": 22,
+  "files": [
+    {
+      "path": "astrbot_ex/core/actions/authorization.py",
+      "sha256": "5896db3781ac02bcf6ac870b4d6b46b3615289fbb2a62468d85306ff72edc177",
+      "bytes": 32732
+    },
+    {
+      "path": "astrbot_ex/core/actions/dispatcher.py",
+      "sha256": "c80a26fb87ba7065c51c10336a7502f56fb27894ec922036b95b3f7523aa3fe6",
+      "bytes": 55465
+    },
+    {
+      "path": "astrbot_ex/core/actions/ledger.py",
+      "sha256": "4eeb6ecaa573fe00aa67c36f7fe8b5f8621a55bef8c15cd800834eb70237d14b",
+      "bytes": 38451
+    },
+    {
+      "path": "astrbot_ex/core/actions/plugin_api.py",
+      "sha256": "a4e3163ba89a9e6dc836e06e07cd2289246132fb07114c5b36da719e990fbebd",
+      "bytes": 7995
+    },
+    {
+      "path": "astrbot_ex/core/actions/segments.py",
+      "sha256": "376ea4e4dbf6627581ca53e09422c14022dbc602717fc5f418e98a7391b193ab",
+      "bytes": 34975
+    },
+    {
+      "path": "astrbot_ex/core/actions/snapshots.py",
+      "sha256": "98c92f342e023c4112d808f22abb43caf2361656cf59b7ed32623241fffab1da",
+      "bytes": 18329
+    },
+    {
+      "path": "astrbot_ex/core/actions/storage.py",
+      "sha256": "3d552d96a17f27e2a65f1e56d9c36a463227c3459b6ee6d3f9ea4e818e1fa374",
+      "bytes": 8145
+    },
+    {
+      "path": "astrbot_ex/core/decision/backends/jev.py",
+      "sha256": "7a1fdc95d5671fb264fa41c3154a945c44bd2e3d403eb8538f3510f5b2c904cc",
+      "bytes": 41966
+    },
+    {
+      "path": "astrbot_ex/core/decision/backends/laya.py",
+      "sha256": "01b33dce70a3b92198602043fed12f94c54b392aea63e01af5d15e6ba03123b5",
+      "bytes": 37211
+    },
+    {
+      "path": "astrbot_ex/core/decision/config.py",
+      "sha256": "9111e773f8dee7b7b3c140e67e73e0463f29cf5da1a01eb22150f6d12b2e5a82",
+      "bytes": 25568
+    },
+    {
+      "path": "astrbot_ex/core/environments/command_contract.py",
+      "sha256": "9c5d029207e308f6a099ff92fe451912dcb7717acd39b95a4acdf50c4fe8dda5",
+      "bytes": 63066
+    },
+    {
+      "path": "astrbot_ex/core/environments/contracts.py",
+      "sha256": "1ab96a301dfbefb3148ed6964e9673b5598fba5769613678d6b30962c9e502ca",
+      "bytes": 16189
+    },
+    {
+      "path": "astrbot_ex/core/environments/manager.py",
+      "sha256": "81ddd152ee5f353d59126ae9f730b6a16d2caa9c3cb44ed9fc9d65daba8315a8",
+      "bytes": 32446
+    },
+    {
+      "path": "astrbot_ex/core/environments/plugin_api.py",
+      "sha256": "e10161fc3e5d7a7033031b4d45f068c3799c769bffe906c5a9828f6ae3766d00",
+      "bytes": 60094
+    },
+    {
+      "path": "astrbot_ex/core/environments/recovery.py",
+      "sha256": "858e437bcbb0aede14f97e176064906f542389bc06b7e129378f0e5fea7d621c",
+      "bytes": 19140
+    },
+    {
+      "path": "astrbot_ex/core/environments/ros2/adapter.py",
+      "sha256": "005fd1734e3b9604abe03e055fd57f53e188517d6182fe48954206e9be1426c8",
+      "bytes": 25614
+    },
+    {
+      "path": "astrbot_ex/core/environments/ros2/recovery_transport.py",
+      "sha256": "97de7511fbedc9794e6b3dc58c97327c69d1baa6346cfd0698c413826685a363",
+      "bytes": 4732
+    },
+    {
+      "path": "astrbot_ex/core/environments/target_registry.py",
+      "sha256": "d43792774d68a15ca29d6b30d01be4e17b71ad656225b656a4ceba2b75327b24",
+      "bytes": 26635
+    },
+    {
+      "path": "astrbot_ex/core/local_plugins.py",
+      "sha256": "06648390f1d8cbeab086ec3db9fb5943f5f1eadd317910b70b90ae5bef38ba6a",
+      "bytes": 57583
+    },
+    {
+      "path": "astrbot_ex/core/plugin_actor.py",
+      "sha256": "1f3636c99942cd9a3d964ffe5273e098a53e67b3d499d7e5e388d7e1521a2886",
+      "bytes": 23423
+    },
+    {
+      "path": "astrbot_ex/core/plugin_registry.py",
+      "sha256": "e491dd32922eee4cd529c34ad1df179e853b217d9bc1eb45e74c6153cd608a53",
+      "bytes": 22769
+    },
+    {
+      "path": "docs/B03_CLIENT_STEP1.md",
+      "sha256": "f4d0b75a6e96ba95bbba0358f4bb88d8172a17d65870b2fde5b70a82817ebb50",
+      "bytes": 3731
+    },
+    {
+      "path": "docs/B03_CLIENT_STEP2.md",
+      "sha256": "b1ed60f6876dd7d8f7f794ed22618610f512577c9b5911fb73a4954f311d8d19",
+      "bytes": 7959
+    },
+    {
+      "path": "docs/B03_PERSISTENCE_LOCAL.md",
+      "sha256": "92c3ac3cf0dc542ac1aea216e860f8da3be709ff860f7fdf7c78102a792505e2",
+      "bytes": 3317
+    },
+    {
+      "path": "docs/B03_TERMINAL_SNAPSHOT_LOCAL.md",
+      "sha256": "03d302313ca163e4fbdd0d2aa6cf734c28c627893a7772c5c2414f6e57406430",
+      "bytes": 2385
+    },
+    {
+      "path": "tests/b03_simulation/__init__.py",
+      "sha256": "28a895e3a57ee3dc415dc828eed2489dc8c83d1ff970cc0516fd0f7e8bdfeafc",
+      "bytes": 455
+    },
+    {
+      "path": "tests/b03_simulation/fake_action_server.py",
+      "sha256": "4cccbfd0f2244ff2ea97da04e104b5b16a691654e93c8b2e775ed564b733ed83",
+      "bytes": 62981
+    },
+    {
+      "path": "tests/b03_simulation/process_fault_helper.py",
+      "sha256": "e26ab717a8f0affd16051dd9fb96dbbba053cc00ea5beacfccbdcaf3285d6f98",
+      "bytes": 6876
+    },
+    {
+      "path": "tests/segment_crash_helper.py",
+      "sha256": "ea051ac889760ac7da59adb90cceee5e0178a31eab15ade1aac5aae429c6b5ea",
+      "bytes": 2698
+    },
+    {
+      "path": "tests/segment_recovery_helper.py",
+      "sha256": "f8be482064bb5897f55db7b8f08668d6ec43b66ddd3193cddf68bcf91085a916",
+      "bytes": 1942
+    },
+    {
+      "path": "tests/segment_test_helpers.py",
+      "sha256": "743f83710e568a576aed24ff60277c7ab7db771afa91c59a08523a3f2ac22133",
+      "bytes": 136
+    },
+    {
+      "path": "tests/test_action_dispatcher.py",
+      "sha256": "8b79453a4be3a98e82bb8cee52a59c338d1fb272e4c82339080ac2f10627f601",
+      "bytes": 69133
+    },
+    {
+      "path": "tests/test_action_ledger.py",
+      "sha256": "f1142c51c3e53a2c0e43bb2648b0d30b60f95dd7ed6e3de153f9668493c2a95c",
+      "bytes": 31967
+    },
+    {
+      "path": "tests/test_action_runtime_integration.py",
+      "sha256": "0f97e2cfe509fe851cb4aec77fb9e4b077c1c697f469399c09ec1dfdce944667",
+      "bytes": 17044
+    },
+    {
+      "path": "tests/test_b02_controlled_compose.py",
+      "sha256": "7c001c8606f74615c3f5a4808890ff61d5f0c858d2559f59696e744ffccaf532",
+      "bytes": 59093
+    },
+    {
+      "path": "tests/test_b03_05_link_paths.py",
+      "sha256": "2166702385756d1fbd1ddb444b7993425b73e96698c1ded9660be8d576e26b39",
+      "bytes": 11568
+    },
+    {
+      "path": "tests/test_b03_controlled_simulation.py",
+      "sha256": "dc29f24726fb360ef0f2437a122903b9943b6f84b68fbc7742c215651551440f",
+      "bytes": 10220
+    },
+    {
+      "path": "tests/test_b03_process_faults.py",
+      "sha256": "dc2f99cac9b8fa8d4d0585e624b772257b1f013290e6e4e1a3a13139546c0f41",
+      "bytes": 2943
+    },
+    {
+      "path": "tests/test_b03_simulation_faults.py",
+      "sha256": "86e385be8fbc00e17ca0085effbf007726e71391ef66021745c4191abcba62c7",
+      "bytes": 16689
+    },
+    {
+      "path": "tests/test_b07_shadow_acceptance.py",
+      "sha256": "79baa7ca0810257f828138ca2dc825449a597de9aceb7c92883bd8f76d3fc8fb",
+      "bytes": 6144
+    },
+    {
+      "path": "tests/test_command_contract.py",
+      "sha256": "1af69cad3c8252d19cdaa5ba9240c7dc1206edc0a3a99bb093982ec5fc6a855f",
+      "bytes": 49777
+    },
+    {
+      "path": "tests/test_command_contract_review.py",
+      "sha256": "a24bae4073073e1e4bbccfdf4175fcb725d320eaa227792f95c06111e444cdb9",
+      "bytes": 8314
+    },
+    {
+      "path": "tests/test_command_contract_step2.py",
+      "sha256": "794a6524ffcfaf1130973ac6ef82e74ac186c42d8be9e06944c9726bcd0cf3a1",
+      "bytes": 38458
+    },
+    {
+      "path": "tests/test_controlled_goal_entry.py",
+      "sha256": "e1bdf34644c5ab9c0ba5061f5207adb7e1302def0207c326f613de907b308feb",
+      "bytes": 34552
+    },
+    {
+      "path": "tests/test_controlled_goal_send_guard.py",
+      "sha256": "627760b084de7cd681503cb0bf6a085892cea6ad14de9e35e38ebcdf2df4847b",
+      "bytes": 22561
+    },
+    {
+      "path": "tests/test_decision_cancel_lease.py",
+      "sha256": "4299c16166a8350fc747ea7d71748b57d68ecf5e8a7b0cda382a2f2ca391457e",
+      "bytes": 16531
+    },
+    {
+      "path": "tests/test_decision_journal.py",
+      "sha256": "1330830b382743c33f0f43c2c11690bbab369085bc2774b0c6407af0fda61d4b",
+      "bytes": 21748
+    },
+    {
+      "path": "tests/test_decision_management_http.py",
+      "sha256": "3f7a376c49d295bb0fa6aea899a09e0523d1fe783670a61905b000c611a7c63e",
+      "bytes": 21426
+    },
+    {
+      "path": "tests/test_decision_replanning.py",
+      "sha256": "07224f1448a2c62d8e9dd6b1536f45c3edd5d5eed3a284cd3baf3172dc86ac82",
+      "bytes": 21343
+    },
+    {
+      "path": "tests/test_diagnostics_http.py",
+      "sha256": "248269afccee98dc7fcd95c834b687b559af901f05d5fba15e8d15fff59c669e",
+      "bytes": 10468
+    },
+    {
+      "path": "tests/test_diagnostics_integration.py",
+      "sha256": "e84dbee0f0dad390c56b52fc8ee6851c3be010e5c7ac72ad6065b1e43bf3138a",
+      "bytes": 8992
+    },
+    {
+      "path": "tests/test_provider_connection.py",
+      "sha256": "28920c455c422c3f2aeb7d86f739a58ace07b96f533cd452dbf3916679049d22",
+      "bytes": 18664
+    },
+    {
+      "path": "tests/test_recovery_coordinator.py",
+      "sha256": "9a0ea77223ab9f11a5346a1d7a54615a12005191ff1380faa3bfa1526e5eacf4",
+      "bytes": 11516
+    },
+    {
+      "path": "tests/test_recovery_grants.py",
+      "sha256": "517e6d0e1d319f6c1aaf8afce90a9dd710facc2dbe46a9f4c6ea6a1a76b53081",
+      "bytes": 5368
+    },
+    {
+      "path": "tests/test_recovery_process_restart.py",
+      "sha256": "20ecd0601b99f354141d5f279f08a06a514abff24d730c4a22c4e6fdb87d18b6",
+      "bytes": 2177
+    },
+    {
+      "path": "tests/test_recovery_wiring.py",
+      "sha256": "3a3fcb96b9eb20b746204c9370102a9947b41159ecc0a71816122c7eee35a0d0",
+      "bytes": 6053
+    },
+    {
+      "path": "tests/test_ros2_command_clients.py",
+      "sha256": "4484001b71aeef8eaeb49b5c6860a9525c962747fe587146e992244018007648",
+      "bytes": 22568
+    },
+    {
+      "path": "tests/test_ros2_port_health.py",
+      "sha256": "0c52eb1f284b5ab215adc59694e995c7f199c962272a0949f974368025823f02",
+      "bytes": 25083
+    },
+    {
+      "path": "tests/test_ros2_recovery_transport.py",
+      "sha256": "aabcbb8020662ae78691bdfe3d860e78ae86f47ee06486b6e0bb152bfe64e90d",
+      "bytes": 3585
+    },
+    {
+      "path": "tests/test_segment_contract_review.py",
+      "sha256": "7d057cd7c443603d915777b03f24e73fcd940a50dc63591f5c061d2f72826cb4",
+      "bytes": 2070
+    },
+    {
+      "path": "tests/test_segment_contract_v2.py",
+      "sha256": "2d6c1cfb05c428a27f08a0fb70fe0134789a6c1184c00902fca203983b45aaae",
+      "bytes": 14226
+    },
+    {
+      "path": "tests/test_segment_crash_windows.py",
+      "sha256": "355228b2fd9e758fb5ff05502489d0274312da624cbd380f912181a38e624855",
+      "bytes": 2851
+    },
+    {
+      "path": "tests/test_segment_disposition.py",
+      "sha256": "cab7766130e034be939cbfe9900f96d831cd608514098c11efff2dade4579e07",
+      "bytes": 5722
+    },
+    {
+      "path": "tests/test_segment_send_gate.py",
+      "sha256": "b2bb60c78eb33d7846cd5e8743b98450fc479493f8a0c85fdaf444b316d7c3ce",
+      "bytes": 6916
+    },
+    {
+      "path": "tests/test_segment_store.py",
+      "sha256": "8a92e4b5344e861881f098fc37c82e4e730805e392c4a45e699ce60751732c72",
+      "bytes": 12297
+    },
+    {
+      "path": "tests/test_snapshot_integration_review.py",
+      "sha256": "06b255586571ce557b8c117425ed86e760e369f0480957fc448a158066e38309",
+      "bytes": 14217
+    },
+    {
+      "path": "tests/test_stop_evidence_scope.py",
+      "sha256": "f1690a0e28e24601cc96e350ac27977ec483e4c2b0f969c359604a1a0689ed4b",
+      "bytes": 11256
+    },
+    {
+      "path": "tests/test_target_journal_faults.py",
+      "sha256": "d5b566a332428c1aac62c75911f4d61cd7d31d9268ab21377f2659e357f57401",
+      "bytes": 1726
+    },
+    {
+      "path": "tests/test_target_registry.py",
+      "sha256": "a0da00d93b4e1eb610f95a550cd2554d332513cedb99a9b10a87a344fb0dca4b",
+      "bytes": 7872
+    },
+    {
+      "path": "tests/test_terminal_snapshot.py",
+      "sha256": "bae425c9490f81e718f144d4e0d3118f9d04aa3f9b55dc01557cdd3bc318db1d",
+      "bytes": 28165
+    },
+    {
+      "path": "tests/wiring_fixture.py",
+      "sha256": "913620d0fdd5ac311e9d89d4fe5e3a1c4a9969509e6d410758b41f9741dcff77",
+      "bytes": 9862
+    }
+  ],
+  "production_deployed": false
+}

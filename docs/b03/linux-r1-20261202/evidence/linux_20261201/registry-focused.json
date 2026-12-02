@@ -1,0 +1,15 @@
+{
+  "command": [
+    "/home/jetmax/b03-fullflow-20261201/venv/bin/python",
+    "-E",
+    "-B",
+    "-m",
+    "unittest",
+    "tests.test_target_registry",
+    "tests.test_recovery_wiring",
+    "tests.test_b03_controlled_simulation",
+    "tests.test_recovery_coordinator",
+    "-v"
+  ],
+  "exit": 0
+}

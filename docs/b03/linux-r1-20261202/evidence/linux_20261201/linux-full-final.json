@@ -1,0 +1,33 @@
+{
+  "status": "FAILED",
+  "pid": 3275725,
+  "started": 1796139533.2303813,
+  "stages": [
+    {
+      "name": "final-full-suite",
+      "command": [
+        "/home/jetmax/b03-fullflow-20261201/venv/bin/python",
+        "-E",
+        "-B",
+        "-X",
+        "utf8",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "cwd": "/home/jetmax/b03-fullflow-20261201/work/repo",
+      "log": "/home/jetmax/b03-fullflow-20261201/evidence/linux-full-final.log",
+      "exit": 1
+    }
+  ],
+  "expected_tests": 1650,
+  "timeout_seconds": 1200,
+  "real_hardware_goals_sent": 0,
+  "tests_run": 1650,
+  "seconds": 653.355,
+  "source_hashes_unchanged": true,
+  "finished": 1796140192.1451647
+}

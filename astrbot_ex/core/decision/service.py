@@ -1208,7 +1208,7 @@ class DecisionService:
                     row.command_id, OwnerBinding(row.owner, row.generation)).result(remaining)
                 if proof is None or proof.stopped is not True:
                     return
-                item["stop_evidence"] = {"stopped": True, "source": proof.source, "reference": proof.reference}
+                item["stop_evidence"] = proof.to_dict()
             commands.append(item)
         failure_evidence = ([item for item in commands if item["command_id"] in failed_commands]
                             if status == "failed" else [])

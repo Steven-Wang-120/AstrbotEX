@@ -17,6 +17,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from astrbot_ex.core.actions.authorization import ParentAuthorizationService
 from astrbot_ex.core.actions.models import (
     ACTION_OWNER_CAPABILITY, ACTION_OWNER_CATEGORY, ACTION_OWNER_RUNTIME_KIND,
     ActionManifestV2, parse_action_manifest,
@@ -24,6 +25,7 @@ from astrbot_ex.core.actions.models import (
 from astrbot_ex.core.actions.plugin_api import PluginActionAPI
 from astrbot_ex.core.actions.ledger import OwnerBinding
 from astrbot_ex.core.decision.catalog import CapabilityCatalog, CapabilityInput
+from astrbot_ex.core.environments.command_contract import CommandContractSeams
 from astrbot_ex.core.environments.plugin_api import PluginRosFacade
 from astrbot_ex.core.environments.contracts import parse_ports, normalize_bindings
 from astrbot_ex.core.environments.models import EnvironmentRevisionConflict
@@ -237,9 +239,74 @@ class LocalPluginManager:
         self.capability_catalog = capability_catalog
         self._config_lock = threading.RLock()
         self.records: dict[str, LocalPluginRecord] = {}
+        # B03 step 2: the contract session is kept in this plain attribute and read
+        # without any lock. ``EnvironmentManager.snapshot()`` takes ``environment._lock``
+        # and ``EnvironmentManager.select`` calls ``action_service.revoke()`` (which takes
+        # ``dispatcher._lock``) *while holding* that lock, so a guard that called
+        # ``snapshot()`` would close the cycle ``dispatcher._lock -> environment._lock``
+        # against the live ``environment._lock -> dispatcher._lock`` edge. The cache is
+        # refreshed from environment events, which are emitted outside the manager's
+        # lock, so both readers and the refresh stay lock-free w.r.t. the environment.
+        self._session_cache: str | None = None
+        self._session_unsubscribe = None
+        # B03 step 2: one shared issuer/verifier/send-guard for every real action owner.
+        self._authorization = (
+            None if action_dispatcher is None else
+            ParentAuthorizationService(action_dispatcher,
+                                       session_provider=self._contract_session))
+        if environment_manager is not None:
+            self._refresh_contract_session()
+            subscribe = getattr(event_bus, "subscribe", None)
+            if callable(subscribe):
+                self._session_unsubscribe = subscribe(self._on_environment_event)
         self.plugins_root.mkdir(parents=True, exist_ok=True)
         for category in PLUGIN_CATEGORIES:
             (self.plugins_root / category).mkdir(parents=True, exist_ok=True)
+
+    def _on_environment_event(self, event: Any) -> None:
+        """Track session changes from the environment's own emitted events."""
+        event_type = getattr(event, "type", "")
+        if event_type not in ("environment", "environment_changed", "fault"):
+            return
+        self._refresh_contract_session()
+
+    def _refresh_contract_session(self) -> None:
+        """One read of the environment session; called outside any dispatcher lock.
+
+        The environment emits ``environment_changed`` after every transition, so this
+        runs on the manager's event callback rather than on the native send lane.
+        """
+        manager = self.environment_manager
+        if manager is None:
+            self._session_cache = None
+            return
+        try:
+            snapshot = manager.snapshot()
+        except Exception:
+            return
+        if not isinstance(snapshot, dict):
+            return
+        session = snapshot.get("session_id")
+        self._session_cache = session if isinstance(session, str) and session else None
+
+    def _contract_session(self) -> str | None:
+        """Current B03 contract session, read from memory only (never locks the env)."""
+        return self._session_cache
+
+    def _contract_seams(self) -> CommandContractSeams:
+        """Real seams for one plugin facade: verifier + send guard, never a segment store.
+
+        The product composition layer deliberately keeps ``segment_store=None``: real
+        authorization is wired, but the formal entry still refuses to send anything
+        until the persistent segment library exists. A missing session yields the
+        all-empty seams, which refuse even earlier.
+        """
+        service = self._authorization
+        session = service.session_id() if service is not None else None
+        if service is None or session is None:
+            return CommandContractSeams()
+        return CommandContractSeams(session_id=session, verifier=service,
+                                    segment_store=None, send_guard=service)
 
     @_config_locked
     def discover(self) -> None:
@@ -661,12 +728,26 @@ class LocalPluginManager:
             if slot.id != record.manifest.id or slot.plugin is not record.plugin:
                 raise RuntimeError("action owner slot mismatch")
             binding = OwnerBinding(slot.id, slot.generation)
+            service = self._authorization
             if self.action_dispatcher is not None:
                 try:
                     self.action_dispatcher.register_owner(binding, slot.actor, record.manifest.action_manifest_v2)
                     record.plugin._astrbotex_context.actions._bind(binding, self.action_dispatcher.report)
+                    if service is not None:
+                        # The trusted facade is registered with the issuer before the
+                        # authorizer is installed, so a plugin can never issue against
+                        # a facade the composition layer did not choose.
+                        service.register_owner(binding, record.ros)
+                        record.plugin._astrbotex_context.actions._bind_authorizer(
+                            binding,
+                            lambda parent_command_id, port_id, _binding=binding:
+                            service.issue(_binding, facade=record.ros,
+                                          parent_command_id=parent_command_id,
+                                          port_id=port_id))
                 except Exception as exc:
                     record.plugin._astrbotex_context.actions._revoke()
+                    if service is not None:
+                        service.unregister_owner(binding)
                     try:
                         self.action_dispatcher.remove_owner(binding)
                     except Exception as cleanup_error:
@@ -682,6 +763,8 @@ class LocalPluginManager:
             return
         if self.action_dispatcher is not None:
             record.plugin._astrbotex_context.actions._revoke()
+            if self._authorization is not None:
+                self._authorization.unregister_owner(binding)
             self.action_dispatcher.remove_owner(binding)
         record.action_binding = None
 
@@ -718,6 +801,7 @@ class LocalPluginManager:
                 environment_manager=self.environment_manager,
                 ports=record.manifest.ros2_ports,
                 bindings=config.get("ros2", {}).get("bindings", {}),
+                command_contract=self._contract_seams(),
             ),
         )
         record.ros = context.ros

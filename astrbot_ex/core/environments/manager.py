@@ -23,6 +23,10 @@ class EnvironmentManager:
         self._adapter_factory = adapter_factory or self._default_adapter
         self._lock = threading.RLock()
         self.resources_lock = threading.RLock()
+        from .target_registry import TargetRegistry
+        self.target_registry = TargetRegistry(self)
+        self.recovery = None
+        self._handle_recovery_transports = {}
         self._owners = {}
         self._operations = {}
         self._worker = None
@@ -48,6 +52,46 @@ class EnvironmentManager:
         self._adapter = NormalEnvironmentAdapter()
         self._adapter.start()
         self._snapshot = EnvironmentSnapshot(1, uuid.uuid4().hex, 1, "normal", "normal", "idle", "ok", 1, None, None)
+
+    def configure_controlled_recovery(self, store, ledger, dispatcher):
+        """Trusted framework candidate wiring; never exposed in plugin/wire APIs."""
+        from .recovery import RecoveryCoordinator
+        from ..actions.snapshots import terminal_snapshot_reader
+        if self.recovery is not None:
+            if self.recovery.store is not store or self.recovery.ledger is not ledger:
+                raise EnvironmentBusyError('cannot discard an existing original-target recovery context')
+            return self.recovery
+        dispatcher._terminal_target_provider=self.target_registry.snapshot_refs_cached
+        self.recovery = RecoveryCoordinator(
+            self.target_registry, store, ledger, transport_provider=self._recovery_transport,
+            close_motion_gate=lambda:dispatcher.set_gate(False),
+            report_parent_deadline=dispatcher._framework_segment_deadline,
+            snapshot_reader=terminal_snapshot_reader(ledger))
+        return self.recovery
+
+    def _recovery_transport(self, record, *, lane=None):
+        from .recovery import RecoveryTransportView
+        from .ros2.recovery_transport import ExistingGoalRecoveryTransport
+        if lane is not None and lane != self.target_registry.recovery_lane(record): return None
+        live = self.target_registry.live_handle(record, lane=lane)
+        key = self.target_registry.key(record)
+        old = self._handle_recovery_transports.get(key)
+        if live is not None:
+            handle, source = live
+            if old is not None and old.handle is handle and old.view.ready:
+                return old
+            view = RecoveryTransportView('handle-' + str(id(source)), self._snapshot.session_id,
+                                         record.environment_generation, record.binding_generation,
+                                         record.endpoint_topic, record.interface_type, True)
+            transport = ExistingGoalRecoveryTransport(handle, view, record.goal_id)
+            self._handle_recovery_transports[key] = transport
+            return transport
+        if old is not None:
+            old.close()
+            self._handle_recovery_transports.pop(key, None)
+        if lane not in (None, 'sensor'): return None
+        prepare = getattr(self._adapter, 'prepare_recovery_transport', None)
+        return prepare(record) if prepare is not None else None
 
     @staticmethod
     def _default_adapter(mode, config):
@@ -256,10 +300,12 @@ class EnvironmentManager:
                     raise EnvironmentBusyError('plugin refused environment deactivation')
             if self.action_service is not None and not self.action_service.await_stop_proof(reason):
                 raise EnvironmentBusyError(self.action_service.status()['error'] or 'action stop not proven')
-            while any(port.status()['queue_depth'] or port.status()['in_flight'] for port in ports
-                      if port.declaration['direction'] == 'publish'):
+            while any((row['queue_depth'] or row['in_flight'] or
+                       row.get('pending_commands', 0) or row.get('unresolved_commands', 0))
+                      for port in ports if port.declaration['direction'] in ('publish', 'action', 'service')
+                      for row in [port.status()]):
                 if time.monotonic() >= self._stop_deadline:
-                    raise EnvironmentBusyError('quiesce deadline: stop publication did not finish')
+                    raise EnvironmentBusyError('quiesce deadline: stop publication or command outcome unresolved')
                 time.sleep(0.005)
             if self._stop_errors:
                 raise EnvironmentBusyError('; '.join(self._stop_errors))
@@ -338,6 +384,10 @@ class EnvironmentManager:
                     candidate = self._adapter_factory("ros2", self._effective_config(config['ros2'])[0])
                     if hasattr(candidate, 'set_change_callback'):
                         candidate.set_change_callback(self._adapter_changed)
+                    if hasattr(candidate, 'set_recovery_context'):
+                        candidate.set_recovery_context(self._snapshot.session_id, generation)
+                    if hasattr(candidate, 'set_recovery_tick'):
+                        candidate.set_recovery_tick(lambda lane:self.target_registry.tick(lane=lane))
                     candidate.start()
                     for facade in list(self._owners.values()):
                         for port in facade.ports(): candidate.attach(port, generation)
@@ -420,6 +470,7 @@ class EnvironmentManager:
         snapshot = self.snapshot()
         return {"received": [r for r in rows if r["direction"] == "subscribe"],
                 "sent": [r for r in rows if r["direction"] == "publish"],
+                "commands": [r for r in rows if r["direction"] in ('action', 'service')],
                 "refreshed_at": time.time(), "environment": snapshot, "generation": snapshot["generation"]}
 
     def configure_ros2(self, raw, *, expected_revision=None, expected_session=None):
@@ -455,8 +506,8 @@ class EnvironmentManager:
         return {"packages": [], "checks": [], "state": "waiting_environment", "restart_required_for_new_packages": True}
 
     def check_interface(self, message_type):
-        from .contracts import TYPE_NAME
-        if not isinstance(message_type, str) or not TYPE_NAME.fullmatch(message_type): raise ValueError("invalid message_type")
+        from .contracts import INTERFACE_TYPE
+        if not isinstance(message_type, str) or not INTERFACE_TYPE.fullmatch(message_type): raise ValueError("invalid message_type")
         if self._snapshot.active_mode != "ros2":
             return {"message_type": message_type, "available": False, "code": "waiting_environment", "message": "请先启用 ROS 2 环境"}
         return self._adapter.check_interface(message_type)
@@ -535,6 +586,10 @@ class EnvironmentManager:
         if errors:
             raise EnvironmentBusyError('; '.join(errors))
 
+        if self.recovery is not None: self.recovery.close()
+        for transport in self._handle_recovery_transports.values(): transport.close()
+        self._handle_recovery_transports.clear()
+        self.target_registry.close()
         if diagnostics_error is not None:
             raise diagnostics_error
 

@@ -93,7 +93,7 @@ class BackendContractTests(unittest.TestCase):
         with self.assertRaises(AttributeError):
             backend.config = JevConfig()
         with self.assertRaises(JevBackendError):
-            backend.reconfigure(replace(backend.config, model="jev-1.14.0"))
+            backend.reconfigure(replace(backend.config, model="jev-1.14"))
         self.assertEqual(backend._epoch, 0)
         backend.reconfigure(replace(backend.config, base_url="https://gateway.example.invalid/prefix"))
         self.assertEqual(backend.config.base_url, "https://gateway.example.invalid/prefix")

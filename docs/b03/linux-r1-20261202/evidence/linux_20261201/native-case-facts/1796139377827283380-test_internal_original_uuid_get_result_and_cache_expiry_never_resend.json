@@ -1,0 +1,91 @@
+{
+  "test": "test_internal_original_uuid_get_result_and_cache_expiry_never_resend",
+  "accepted": [
+    "1f2e89ecac4d5991a203969eb84bde62"
+  ],
+  "wire_queries": [
+    "1f2e89ecac4d5991a203969eb84bde62",
+    "1f2e89ecac4d5991a203969eb84bde62",
+    "1f2e89ecac4d5991a203969eb84bde62",
+    "1f2e89ecac4d5991a203969eb84bde62"
+  ],
+  "wire_cancels": [],
+  "requests": [
+    [
+      550,
+      100,
+      "normal"
+    ]
+  ],
+  "audit": [
+    {
+      "kind": "send",
+      "uuid": "1f2e89ecac4d5991a203969eb84bde62",
+      "persisted": "1f2e89ecac4d5991a203969eb84bde62",
+      "payload": {
+        "__type__": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "fields": {
+          "duration_ms": 100,
+          "target_raw": 550
+        }
+      }
+    }
+  ],
+  "segments": [
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-1",
+        "goal_id": "1f2e89ecac4d5991a203969eb84bde62",
+        "port_id": "arm",
+        "endpoint_topic": "/b03_g05_388c206a4558/move",
+        "interface_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 295428803240595,
+        "deadline_session_id": "c74845acb99140ad98b5a340f9e11362",
+        "recorded_monotonic_ns": 295368803417058,
+        "payload_hash": "6156377297549ae52da841a315b1f2aebd391ef7320ef98dd686fe7e3ed0a853",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "owner_generation": 1,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal\",\"fields\":{\"duration_ms\":100,\"target_raw\":550}}"
+      },
+      "review_state": "resolved",
+      "outcome": "succeeded",
+      "outcome_reason": "",
+      "attempt_seq": 0,
+      "last_attempt": "",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 1,
+      "updated_monotonic_ns": 295369060362991,
+      "last_review": null
+    }
+  ],
+  "targets": [
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-1",
+      "goal_id": "1f2e89ecac4d5991a203969eb84bde62",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": true,
+      "outcome": "succeeded",
+      "reason": "",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "not_requested",
+      "binding_active": true,
+      "persistence_error": ""
+    }
+  ],
+  "recovery_requests": []
+}

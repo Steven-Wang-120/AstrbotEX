@@ -1,0 +1,9 @@
+{
+  "functions_changed": [
+    "_slow_deferred_cleanup",
+    "test_a01_two_owners_100_each_isolated",
+    "test_canceled_deferred_report_does_not_strand_terminal_cleanup"
+  ],
+  "other_dispatcher_tests_ast_unchanged": true,
+  "product_deadlines_relaxed": false
+}

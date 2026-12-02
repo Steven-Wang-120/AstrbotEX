@@ -1,0 +1,17 @@
+{
+  "workspace": "/home/jetmax/b03-fullflow-20261201",
+  "package_hash": "a0a7481b4316d7a9aeb038eb55562dbb3b1efab1017c67efcc1b1b92f570adfb",
+  "verified_files": 1196,
+  "work_repo": "/home/jetmax/b03-fullflow-20261201/work/repo",
+  "venv": "/home/jetmax/b03-fullflow-20261201/venv",
+  "controller_source_sha256": "fad64dc85f93f637c76bfb2ae1b8af2474ae9675987873a9568b56f0ed0f3c71",
+  "controller_source_bytes": 22761,
+  "source_python_modules": {
+    "zmq": false,
+    "websockets": false,
+    "yaml": true,
+    "pytest": true
+  },
+  "original_services_modified": false,
+  "real_goals_sent": 0
+}

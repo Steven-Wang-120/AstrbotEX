@@ -1205,6 +1205,9 @@ class DecisionManagement:
                         credential = self.store.secrets.remember(credential)
                     else:
                         credential = self.store.secrets.read(config[SECRET_KEYS[provider]]) if provider in SECRET_KEYS else ""
+                        if (provider == "openai_json" and config[provider]["service_connection"]["base_url"]
+                                != self.store.saved[provider]["service_connection"]["base_url"]):
+                            credential = ""
                     sequence = self._probe_sequence + 1
                     result = self._submit("test", lambda op: self._test(op, config, credential, sequence),
                                           supersede=False, probe_sequence=sequence)

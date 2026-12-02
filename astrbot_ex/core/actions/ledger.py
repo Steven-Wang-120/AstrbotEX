@@ -7,16 +7,24 @@ import math
 import queue
 import sqlite3
 import threading
+import time
 import uuid
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 from typing import Any, Callable, TypeVar
 
 from .models import (
     ActionCommand, ActionStatus, CommandOperation, ContractError, ErrorCode,
-    LEGAL_TRANSITIONS, MAX_ID_LEN, MAX_SEQUENCE, can_transition, measure_json_budget,
-    reject,
+    LEGAL_TRANSITIONS, MAX_ID_LEN, MAX_SEQUENCE, TERMINAL_STATUSES, can_transition,
+    measure_json_budget, reject, validate_stop_evidence, validate_stop_scope,
+)
+from .snapshots import (
+    SNAPSHOT_COLUMNS, SNAPSHOT_SCHEMA_VERSION, TerminalSnapshot, TerminalSnapshotFacts,
+    decode_row as decode_snapshot_row, encode_row as encode_snapshot_row,
+    new_snapshot_id, validate_facts as validate_snapshot_facts, freeze_terminal_facts,
 )
 
 T = TypeVar("T")
@@ -42,7 +50,7 @@ class OwnerBinding:
     generation: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, init=False)
 class StopEvidence:
     """Positive structured evidence supplied by the bound plugin after safe stop."""
 
@@ -50,6 +58,30 @@ class StopEvidence:
     stopped: bool
     source: str
     reference: str
+    _scope_json: str | None = field(repr=False)
+
+    def __init__(self, command_id: str, stopped: bool, source: str, reference: str,
+                 scope: dict[str, Any] | None = None) -> None:
+        # Keep an immutable snapshot across asynchronous reports. Returning a
+        # fresh dict below also prevents callers from changing stored bounds.
+        if scope is not None:
+            validate_stop_scope(scope)
+        scope_json = (None if scope is None else json.dumps(
+            scope, sort_keys=True, separators=(",", ":"), allow_nan=False))
+        for name, value in (("command_id", command_id), ("stopped", stopped),
+                            ("source", source), ("reference", reference),
+                            ("_scope_json", scope_json)):
+            object.__setattr__(self, name, value)
+
+    @property
+    def scope(self) -> dict[str, Any] | None:
+        return None if self._scope_json is None else json.loads(self._scope_json)
+
+    def to_dict(self) -> dict[str, Any]:
+        result = {"stopped": self.stopped, "source": self.source, "reference": self.reference}
+        if self._scope_json is not None:
+            result["scope"] = self.scope
+        return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +89,7 @@ class LedgerHealth:
     admission_blocked: bool
     closed: bool
     faulted: bool
+    sqlite_busy_errors: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +165,7 @@ class ActionLedger:
         self._closed = False
         self._admission_blocked = False
         self._fault: BaseException | None = None
+        self._sqlite_busy_errors = 0
         ready: Future[None] = Future()
         self._thread = threading.Thread(target=self._run, args=(ready,), name="action-ledger", daemon=True)
         self._thread.start()
@@ -141,8 +175,10 @@ class ActionLedger:
         conn: sqlite3.Connection | None = None
         try:
             conn = sqlite3.connect(self._path, timeout=5, isolation_level=None)
+            # Admission must survive power loss before we permit a hardware command.
+            # WAL avoids rewriting the main database and rollback journal per event.
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=FULL")
-            conn.execute("PRAGMA journal_mode=DELETE")
             conn.execute("PRAGMA foreign_keys=ON")
             self._initialize(conn)
             ready.set_result(None)
@@ -157,6 +193,21 @@ class ActionLedger:
                     result = operation(conn)
                 except sqlite3.Error as exc:
                     with self._guard:
+                        # The standard sqlite3 API reports persistent contention
+                        # after its busy timeout. Short waits resolved internally
+                        # are included in latency, but produce no result code.
+                        code = getattr(exc, "sqlite_errorcode", None)
+                        # sqlite_errorcode and the named constants are absent on
+                        # Python 3.10 (Humble). The primary SQLite codes are 5/6;
+                        # older bindings expose only the standard lock messages.
+                        contended = isinstance(code, int) and (code & 0xFF) in (5, 6)
+                        if code is None and isinstance(exc, sqlite3.OperationalError):
+                            message = str(exc).lower()
+                            contended = message in ('database is locked', 'database table is locked',
+                                                    'database schema is locked') or message.startswith(
+                                                        ('database table is locked:', 'database schema is locked:'))
+                        if contended:
+                            self._sqlite_busy_errors += 1
                         self._fault = exc
                         self._admission_blocked = True
                     if conn.in_transaction:
@@ -188,7 +239,14 @@ class ActionLedger:
                 conn.close()
 
     @staticmethod
-    def _initialize(conn: sqlite3.Connection) -> None:
+    def create_schema(conn: sqlite3.Connection) -> None:
+        """Create every table and index. Purely additive; runs no recovery.
+
+        Split out of :meth:`_initialize` so that legacy-database migration can add
+        the current schema *without* also running the recovery transaction, which
+        rewrites live statuses. ``tests/test_action_storage.py`` pins that rule:
+        migrating a legacy file must not invent or change command status.
+        """
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS commands (
                 command_id TEXT PRIMARY KEY, canonical TEXT NOT NULL,
@@ -210,16 +268,41 @@ class ActionLedger:
             );
             CREATE TABLE IF NOT EXISTS stop_evidence (
                 command_id TEXT PRIMARY KEY REFERENCES commands(command_id),
-                source TEXT NOT NULL, reference TEXT NOT NULL
+                source TEXT NOT NULL, reference TEXT NOT NULL, scope_json TEXT
+            );
+            CREATE TABLE IF NOT EXISTS terminal_snapshots (
+                command_id TEXT PRIMARY KEY REFERENCES commands(command_id),
+                snapshot_id TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL,
+                event_seq INTEGER NOT NULL,
+                observed_ns INTEGER NOT NULL,
+                recorded_ns INTEGER NOT NULL,
+                schema_version INTEGER NOT NULL,
+                observations_json TEXT NOT NULL DEFAULT '[]',
+                missing_sources_json TEXT NOT NULL DEFAULT '[]',
+                missing_reason TEXT NOT NULL DEFAULT '',
+                identity_json TEXT NOT NULL DEFAULT '{}',
+                target_refs_json TEXT NOT NULL DEFAULT '[]'
             );
             CREATE INDEX IF NOT EXISTS events_command ON events(command_id, event_seq);
         """)
+
+    @staticmethod
+    def ensure_columns(conn: sqlite3.Connection) -> None:
+        """Add columns introduced after the first shipped schema. Idempotent."""
         # Legacy rows have no trusted task identity: leave them explicitly incomplete.
         for table, column, ddl in (("commands", "task_id", "TEXT NOT NULL DEFAULT ''"),
-                                   ("events", "event_id", "TEXT NOT NULL DEFAULT ''")):
+                                   ("events", "event_id", "TEXT NOT NULL DEFAULT ''"),
+                                   ("stop_evidence", "scope_json", "TEXT"),
+                                   ("terminal_snapshots", "target_refs_json", "TEXT NOT NULL DEFAULT '[]'")):
             columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
             if column not in columns:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+    @staticmethod
+    def _initialize(conn: sqlite3.Connection) -> None:
+        ActionLedger.create_schema(conn)
+        ActionLedger.ensure_columns(conn)
         # Recovery is one transaction: even an admission that was not delivered
         # becomes unknown and cannot be automatically dispatched after restart.
         conn.execute("BEGIN IMMEDIATE")
@@ -227,13 +310,48 @@ class ActionLedger:
             for (command_id,) in conn.execute(
                 "SELECT command_id FROM commands WHERE status IN ('admitted','accepted','running') ORDER BY command_id"
             ).fetchall():
-                seq = ActionLedger._event(conn, command_id, ActionStatus.UNKNOWN, "resume_review", "{}")
-                conn.execute("UPDATE commands SET status=?, reason_code=?, details_json='{}', event_seq=? WHERE command_id=?",
-                             (ActionStatus.UNKNOWN, "resume_review", seq, command_id))
+                facts=freeze_terminal_facts(None,now_ns=time.monotonic_ns(),missing_reason='restart_recovery')
+                material=ActionLedger._prepare_snapshot(conn,command_id,facts,None,'{}')
+                seq = ActionLedger._event(conn, command_id, ActionStatus.UNKNOWN, "resume_review", material[3])
+                ActionLedger._insert_snapshot(conn,command_id,ActionStatus.UNKNOWN,seq,material)
+                conn.execute("UPDATE commands SET status=?, reason_code=?, details_json=?, event_seq=? WHERE command_id=?",
+                             (ActionStatus.UNKNOWN, "resume_review",material[3],seq,command_id))
             conn.commit()
         except BaseException:
             conn.rollback()
             raise
+
+    @staticmethod
+    def _prepare_snapshot(conn,command_id,facts,proof,encoded):
+        canonical,owner,generation,task=conn.execute(
+            'SELECT canonical,owner,generation,task_id FROM commands WHERE command_id=?',(command_id,)).fetchone()
+        command=json.loads(canonical)['command']
+        if facts is None: facts=freeze_terminal_facts(None,now_ns=time.monotonic_ns())
+        protected={'parent_command_id','snapshot_id','status','event_seq','observed_ns','recorded_ns',
+                   'owner','owner_id','owner_generation','task_id','stop_evidence_ref','business_goal_id'}
+        identity={key:value for key,value in facts.identity if key not in protected}
+        identity.update(parent_command_id=command_id,owner_id=owner,owner_generation=str(generation))
+        if task: identity['task_id']=task
+        if command.get('goal_id'): identity['business_goal_id']=command['goal_id']
+        if proof is not None: identity['stop_evidence_ref']=proof.reference
+        refs=tuple(ref for ref in facts.target_refs if ref.owner_id==owner
+                   and ref.owner_generation==generation and ref.task_id==task)
+        reason=facts.missing_reason if len(refs)==len(facts.target_refs) else 'target_reference_mismatch'
+        facts=replace(facts,identity=tuple(sorted(identity.items())),target_refs=refs,missing_reason=reason)
+        validate_snapshot_facts(facts)
+        snapshot_id=new_snapshot_id()
+        details=json.loads(encoded)
+        details['terminal_snapshot_id']=snapshot_id
+        return facts,snapshot_id,encode_snapshot_row(facts),json.dumps(details,sort_keys=True,separators=(',',':'))
+
+    @staticmethod
+    def _insert_snapshot(conn,command_id,status,seq,material):
+        facts,snapshot_id,row,_=material
+        conn.execute('INSERT INTO terminal_snapshots(command_id,snapshot_id,status,event_seq,'
+                     'observed_ns,recorded_ns,schema_version,observations_json,missing_sources_json,'
+                     'missing_reason,identity_json,target_refs_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                     (command_id,snapshot_id,status,seq,facts.observed_monotonic_ns,time.monotonic_ns(),
+                      SNAPSHOT_SCHEMA_VERSION,*row))
 
     @staticmethod
     def _event(conn: sqlite3.Connection, command_id: str, status: str, reason: str,
@@ -292,7 +410,7 @@ class ActionLedger:
         """Cached gate state; does not access or wait for SQLite."""
         with self._guard:
             return LedgerHealth(self._admission_blocked or self._fault is not None or self._closed,
-                                self._closed, self._fault is not None)
+                                self._closed, self._fault is not None, self._sqlite_busy_errors)
 
     @staticmethod
     def _valid_id(value: Any) -> bool:
@@ -388,7 +506,8 @@ class ActionLedger:
 
     def report(self, command_id: str, binding: OwnerBinding, status: str,
                *, reason_code: str = "", details: dict[str, Any] | None = None,
-               stop_evidence: StopEvidence | None = None) -> Future[ActionSnapshot]:
+               stop_evidence: StopEvidence | None = None,
+               snapshot: "TerminalSnapshotFacts | None" = None) -> Future[ActionSnapshot]:
         self._validate_binding(binding)
         if not self._valid_id(command_id):
             raise ValueError("invalid command_id")
@@ -400,15 +519,27 @@ class ActionLedger:
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
         if "stop_evidence" in payload:
             raise ValueError("stop_evidence is reserved for trusted proof")
+        if 'terminal_snapshot_id' in payload:
+            raise ValueError('terminal_snapshot_id is reserved for framework commit')
         if not isinstance(reason_code, str) or len(reason_code) > MAX_ID_LEN:
             raise ValueError("invalid reason_code")
         proven_failure = status == ActionStatus.FAILED and stop_evidence is not None
         if status == ActionStatus.CANCELED or proven_failure:
             self._validate_stop(command_id, stop_evidence)
             payload = json.loads(encoded)
-            payload["stop_evidence"] = {"stopped": True, "source": stop_evidence.source,
-                                        "reference": stop_evidence.reference}
+            payload["stop_evidence"] = stop_evidence.to_dict()
             encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        # Terminal snapshots are framework facts: validate before any transaction
+        # so a malformed payload can never reach SQLite (which would latch the
+        # ledger fault permanently) and so a non-terminal status can never be
+        # mistaken for a captured terminal moment.
+        # ``facts`` is bound here because the writer closure below reuses the name
+        # ``snapshot`` for the returned ActionSnapshot.
+        facts = snapshot
+        if facts is not None:
+            if status not in TERMINAL_STATUSES:
+                raise ValueError("terminal snapshot requires a terminal status")
+            validate_snapshot_facts(facts)
 
         def work(conn: sqlite3.Connection) -> ActionSnapshot:
             conn.execute("BEGIN IMMEDIATE")
@@ -423,11 +554,20 @@ class ActionLedger:
                     conn.commit()
                     return current
                 if status == ActionStatus.CANCELED or proven_failure:
-                    conn.execute("INSERT INTO stop_evidence(command_id,source,reference) VALUES (?,?,?)",
-                                 (command_id, stop_evidence.source, stop_evidence.reference))
-                seq = self._event(conn, command_id, status, reason_code, encoded)
+                    conn.execute("INSERT INTO stop_evidence(command_id,source,reference,scope_json) VALUES (?,?,?,?)",
+                                 (command_id, stop_evidence.source, stop_evidence.reference, stop_evidence._scope_json))
+                material=(self._prepare_snapshot(conn,command_id,facts,
+                          stop_evidence if status==ActionStatus.CANCELED or proven_failure else None,encoded)
+                          if status in TERMINAL_STATUSES else None)
+                committed_details=material[3] if material is not None else encoded
+                seq = self._event(conn, command_id, status, reason_code, committed_details)
+                # The snapshot shares this transaction with the terminal status and
+                # its event: one authoritative event_seq, no back-fill, and no way
+                # to observe a terminal row without its captured facts.
+                if material is not None:
+                    self._insert_snapshot(conn,command_id,status,seq,material)
                 conn.execute("UPDATE commands SET status=?,reason_code=?,details_json=?,event_seq=? WHERE command_id=?",
-                             (status, reason_code, encoded, seq, command_id))
+                             (status, reason_code, committed_details, seq, command_id))
                 # Unproved failure/timeout/unknown still retain reservations.
                 if status in (ActionStatus.REJECTED, ActionStatus.SUCCEEDED, ActionStatus.CANCELED) or proven_failure:
                     conn.execute("DELETE FROM resources WHERE command_id=?", (command_id,))
@@ -446,6 +586,7 @@ class ActionLedger:
                 or any(not ActionLedger._valid_id(value)
                        for value in (evidence.source, evidence.reference))):
             raise ValueError("positive structured stop evidence required")
+        validate_stop_evidence({"stop_evidence": evidence.to_dict()})
 
     def reconcile_stop(self, command_id: str, binding: OwnerBinding,
                        evidence: StopEvidence) -> Future[ActionSnapshot]:
@@ -462,11 +603,11 @@ class ActionLedger:
                 self._binding(current, binding)
                 if current.status not in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED):
                     raise ValueError("reconciliation requires an uncertain terminal status")
-                proof = conn.execute("SELECT source,reference FROM stop_evidence WHERE command_id=?", (command_id,)).fetchone()
+                proof = conn.execute("SELECT source,reference,scope_json FROM stop_evidence WHERE command_id=?", (command_id,)).fetchone()
                 if proof is None:
-                    conn.execute("INSERT INTO stop_evidence(command_id,source,reference) VALUES (?,?,?)",
-                                 (command_id, evidence.source, evidence.reference))
-                elif proof != (evidence.source, evidence.reference):
+                    conn.execute("INSERT INTO stop_evidence(command_id,source,reference,scope_json) VALUES (?,?,?,?)",
+                                 (command_id, evidence.source, evidence.reference, evidence._scope_json))
+                elif proof != (evidence.source, evidence.reference, evidence._scope_json):
                     raise ValueError("conflicting stop evidence")
                 if current.held_resources:
                     conn.execute("DELETE FROM resources WHERE command_id=?", (command_id,))
@@ -488,9 +629,25 @@ class ActionLedger:
             if current is None:
                 raise KeyError(command_id)
             self._binding(current, binding)
-            row = conn.execute("SELECT source,reference FROM stop_evidence WHERE command_id=?",
+            row = conn.execute("SELECT source,reference,scope_json FROM stop_evidence WHERE command_id=?",
                                (command_id,)).fetchone()
-            return StopEvidence(command_id, True, *row) if row is not None else None
+            if row is None:
+                return None
+            source, reference, scope_json = row
+            proof = StopEvidence(command_id, True, source, reference,
+                                 None if scope_json is None else json.loads(scope_json))
+            self._validate_stop(command_id, proof)
+            return proof
+        return self._submit(work)
+
+    def trusted_task_id(self, command_id: str) -> Future[str | None]:
+        """Framework identity saved at admission, never taken from plugin params."""
+        if not self._valid_id(command_id):
+            raise ValueError("invalid command_id")
+        def work(conn):
+            row = conn.execute("SELECT task_id FROM commands WHERE command_id=?",
+                               (command_id,)).fetchone()
+            return None if row is None else row[0]
         return self._submit(work)
 
     def get(self, command_id: str) -> Future[ActionSnapshot | None]:
@@ -501,9 +658,45 @@ class ActionLedger:
     def list_commands(self, *, after_id: str = "", limit: int = 100) -> Future[tuple[ActionSnapshot, ...]]:
         self._page(limit)
         def work(conn: sqlite3.Connection) -> tuple[ActionSnapshot, ...]:
-            ids = conn.execute("SELECT command_id FROM commands WHERE command_id>? ORDER BY command_id LIMIT ?",
-                               (after_id, limit)).fetchall()
-            return tuple(self._snapshot(conn, row[0]) for row in ids)
+            # Limit the commands first so a command owning several resources still
+            # occupies one pagination slot. One statement takes a consistent snapshot.
+            rows = conn.execute("""
+                SELECT page.*, r.name
+                  FROM (SELECT command_id, canonical, status, owner, generation,
+                               reason_code, details_json, event_seq
+                          FROM commands WHERE command_id > ?
+                         ORDER BY command_id LIMIT ?) AS page
+                  LEFT JOIN resources AS r ON r.command_id = page.command_id
+                 ORDER BY page.command_id, r.name
+            """, (after_id, limit))
+            page = []
+            for _, group in groupby(rows, itemgetter(0)):
+                first = next(group)
+                held = () if first[-1] is None else (first[-1], *(row[-1] for row in group))
+                page.append(ActionSnapshot(*first[:-1], held))
+            return tuple(page)
+        return self._submit(work)
+
+    def terminal_snapshot(self, command_id: str) -> Future[TerminalSnapshot | None]:
+        """Committed snapshot for one command, or ``None`` when none was recorded."""
+        if not self._valid_id(command_id):
+            raise ValueError("invalid command_id")
+        columns = ",".join(SNAPSHOT_COLUMNS)
+        def work(conn: sqlite3.Connection) -> TerminalSnapshot | None:
+            row = conn.execute(f"SELECT {columns} FROM terminal_snapshots WHERE command_id=?",
+                               (command_id,)).fetchone()
+            return None if row is None else decode_snapshot_row(row)
+        return self._submit(work)
+
+    def terminal_snapshot_by_id(self, snapshot_id: str) -> Future[TerminalSnapshot | None]:
+        """Look a snapshot up by its stable id; used by the recovery snapshot reader."""
+        if not self._valid_id(snapshot_id):
+            raise ValueError("invalid snapshot_id")
+        columns = ",".join(SNAPSHOT_COLUMNS)
+        def work(conn: sqlite3.Connection) -> TerminalSnapshot | None:
+            row = conn.execute(f"SELECT {columns} FROM terminal_snapshots WHERE snapshot_id=?",
+                               (snapshot_id,)).fetchone()
+            return None if row is None else decode_snapshot_row(row)
         return self._submit(work)
 
     def events(self, *, after_seq: int = 0, limit: int = 100,

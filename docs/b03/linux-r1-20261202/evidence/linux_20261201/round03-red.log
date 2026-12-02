@@ -1,0 +1,17 @@
+test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault (unittest.loader._FailedTest) ... ERROR
+test_unresolved_rejection_closes_gate_before_ledger_wait (unittest.loader._FailedTest) ... ERROR
+
+======================================================================
+ERROR: test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault (unittest.loader._FailedTest)
+----------------------------------------------------------------------
+AttributeError: type object 'DecisionManagementHTTPTests' has no attribute 'test_concurrent_cas_waits_for_in_progress_publication_without_storage_fault'
+
+======================================================================
+ERROR: test_unresolved_rejection_closes_gate_before_ledger_wait (unittest.loader._FailedTest)
+----------------------------------------------------------------------
+AttributeError: type object 'AdmissionRejectionReviewTest' has no attribute 'test_unresolved_rejection_closes_gate_before_ledger_wait'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.002s
+
+FAILED (errors=2)

@@ -1,0 +1,37 @@
+{
+  "status": "PASS",
+  "pid": 3262686,
+  "started": 1796138147.7087526,
+  "method": "EXACT_TEST_ID_CONTINUATION_UNCHANGED_SOURCE",
+  "single_full_command_exit": 124,
+  "single_full_command_log": "linux-software-final-01.log",
+  "completed_before_budget": 1432,
+  "remaining": 216,
+  "expected_total": 1648,
+  "bounded_run_failed_cases": [
+    "test_action_dispatcher.DispatcherTests.test_pending_report_fails_if_handler_never_returns_before_timeout"
+  ],
+  "narrow_test_fixture_repair": {
+    "path": "tests/test_action_dispatcher.py",
+    "before_sha256": "ca32d735358e8426147533b6001c749775eb114109a86bfb63755d2b0027c453",
+    "after_sha256": "fddd7dcf508490ecddccb61d979f209d7fabc9d372a734ec494827a57eb8ad66",
+    "only_changed_case": "test_action_dispatcher.DispatcherTests.test_pending_report_fails_if_handler_never_returns_before_timeout",
+    "all_other_ast_nodes_identical": true
+  },
+  "all_other_tests_and_product_code_identical_to_bounded_run": true,
+  "stages": [
+    {
+      "name": "uncompleted-cases",
+      "log": "/home/jetmax/b03-fullflow-20261201/evidence/linux-software-completion.log",
+      "exit": 0
+    }
+  ],
+  "real_hardware_goals_sent": 0,
+  "finished": 1796138210.9199116,
+  "remaining_run": 216,
+  "remaining_failures": 0,
+  "remaining_errors": 0,
+  "remaining_skipped": 0,
+  "source_hashes_unchanged": true,
+  "total_successful_cases": 1648
+}

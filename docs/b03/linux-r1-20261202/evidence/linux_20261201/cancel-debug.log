@@ -1,0 +1,45 @@
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_active_cancel_one_terminal_with_original_structured_proof_and_replay (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+test_lease_missing_stop_proof_never_emits_timed_out_goal (tests.test_decision_cancel_lease.CancelLeaseTests) ... ok
+
+----------------------------------------------------------------------
+Ran 40 tests in 33.107s
+
+OK

@@ -1,6 +1,7 @@
 """Native ROS lifecycle. Only this module's start/attach paths import rclpy."""
 from __future__ import annotations
 import copy
+import uuid
 import hashlib
 import importlib.util
 import os
@@ -10,10 +11,30 @@ import time
 import json
 from contextlib import contextmanager
 from typing import Any
-from .interfaces import load_message, check_message, installed_interfaces
+from .interfaces import load_message, load_interface, check_message, installed_interfaces
 from ..contracts import environment_config
 
 class Ros2UnavailableError(RuntimeError): pass
+
+
+def _subscription_callback(port, generation, binding_generation, *, with_message_info=True):
+    if not with_message_info:
+        # Earlier Humble executors call subscriptions with only the message.
+        def receive_message(message):
+            port.receive(message, generation, binding_generation, source_id=None)
+        return receive_message
+
+    # Exactly two callback arguments select rclpy's MessageInfo callback form.
+    def receive(message, info):
+        try:
+            # Jazzy/Humble bindings can expose MessageInfo as a dict; newer
+            # bindings also provide attribute access. Preserve the wire GID.
+            gid = bytes(info.get('publisher_gid') if isinstance(info, dict) else info.publisher_gid)
+            source_id = gid.hex() if gid and any(gid) else None
+        except (AttributeError, TypeError, ValueError):
+            source_id = None
+        port.receive(message, generation, binding_generation, source_id=source_id)
+    return receive
 
 
 @contextmanager
@@ -75,7 +96,9 @@ class _Lane:
                 with self.lock:
                     self.executor.spin_once(timeout_sec=0.02)
                     for port in list(self.ports.values()):
-                        if port.declaration["direction"] == "publish": port.flush_one()
+                        if port.declaration["direction"] in ("publish", "action", "service"): port.flush_one()
+                    tick = getattr(self, 'recovery_tick', None)
+                    if tick is not None: tick()
                 # Let endpoint lifecycle work acquire the lane between spins.
                 self.stop.wait(0.001)
         except Exception as exc:
@@ -97,6 +120,10 @@ class Ros2EnvironmentAdapter:
         self._last_error = None
         self._lane_error = None
         self._on_change = None
+        self._recovery_tick = None
+        self._recovery_context = None
+        self._recovery_transports = {}
+        self._recovery_binding = 0
         self._graph_signature = None
         self._last_statistics_at = 0.0
         self._checks = {}
@@ -117,6 +144,40 @@ class Ros2EnvironmentAdapter:
     def _failed(self, reason):
         self._lane_error = reason
         self._notify('environment_changed')
+
+    def set_recovery_context(self, session_id, generation):
+        if self._recovery_transports: raise ValueError('replace adapter to change recovery context')
+        self._recovery_context = (session_id, generation)
+
+    def prepare_recovery_transport(self, record):
+        # Only called on the existing root-node sensor lane, never on a grant/SQL
+        # worker. No plugin node, ActionClient, SendGoal service or private spin.
+        if self._node is None or self._context is None or self._stop.is_set() or self._recovery_context is None:
+            return None
+        # A matching topic/type in a new ROS domain/session does not establish
+        # that this is the original physical controller. Cross-context recovery
+        # needs a framework-attested historical binding (group4); until supplied,
+        # retain the original target and refuse native requests.
+        if self._recovery_context != (record.deadline_session_id, record.environment_generation):
+            return None
+        from ..recovery import RecoveryTransportView
+        from .recovery_transport import NativeRecoveryTransport
+        key = (record.endpoint_topic, record.interface_type)
+        transport = self._recovery_transports.get(key)
+        if transport is None:
+            if len(self._recovery_transports) >= 128: raise RuntimeError('recovery endpoint capacity reached')
+            action_type = load_interface(record.interface_type)
+            session, generation = self._recovery_context
+            self._recovery_binding += 1
+            view = RecoveryTransportView(uuid.uuid4().hex, session, generation, self._recovery_binding,
+                                         record.endpoint_topic, record.interface_type, False)
+            transport = NativeRecoveryTransport(self._node, action_type, view)
+            self._recovery_transports[key] = transport
+        transport.refresh_ready()
+        return transport
+
+    def set_recovery_tick(self, callback):
+        self._recovery_tick = callback
 
     def set_change_callback(self, callback):
         self._on_change = callback
@@ -150,7 +211,9 @@ class Ros2EnvironmentAdapter:
             raise
 
     def _lane(self, name):
-        if name not in self._lanes: self._lanes[name] = _Lane(self._context, name, self._failed)
+        if name not in self._lanes:
+            self._lanes[name] = _Lane(self._context, name, self._failed)
+            self._lanes[name].recovery_tick = lambda: self._recovery_tick(name) if self._recovery_tick else None
         return self._lanes[name]
 
     def attach(self, port, generation):
@@ -161,7 +224,8 @@ class Ros2EnvironmentAdapter:
                 return
             binding = port.binding
             try:
-                cls = load_message(binding["message_type"])
+                direction = port.declaration['direction']
+                cls = (load_interface if direction in ('action', 'service') else load_message)(binding["message_type"])
                 qos = _qos_profile(binding["qos"])
                 from rclpy.validate_topic_name import validate_topic_name
                 validate_topic_name(binding["topic"])
@@ -178,15 +242,26 @@ class Ros2EnvironmentAdapter:
                         self._nodes[key] = node
                     with port.lock:
                         port.generation = generation
-                        port.binding_generation += 1
-                        epoch = port.binding_generation
-                        if port.declaration["direction"] == "subscribe":
-                            native = node.create_subscription(cls, binding["topic"],
-                                lambda message, p=port, g=generation, e=epoch: p.receive(message, g, e), qos)
+                        # Never ``+= 1``: the port hands out binding incarnations from one
+                        # facade-wide sequence, so a local increment would collide with a
+                        # value another rebind already used.
+                        epoch = port.renew_binding_generation()
+                        if direction == "subscribe":
+                            from rclpy.subscription import Subscription
+                            callback_type = getattr(Subscription, 'CallbackType', None)
+                            callback = _subscription_callback(port, generation, epoch,
+                                with_message_info=hasattr(callback_type, 'WithMessageInfo'))
+                            native = node.create_subscription(cls, binding["topic"], callback, qos)
+                        elif direction == "action":
+                            from rclpy.action import ActionClient
+                            native = ActionClient(node, cls, binding['topic'], feedback_sub_qos_profile=qos)
+                        elif direction == "service":
+                            native = node.create_client(cls, binding['topic'], qos_profile=qos)
                         else:
                             native = node.create_publisher(cls, binding["topic"], qos)
                         port.native, port.message_type = native, cls
-                        port.resolved_topic = native.topic_name
+                        port.resolved_topic = (node.resolve_topic_name(binding['topic'])
+                            if direction in ('action', 'service') else native.topic_name)
                         port.state, port.reason = "waiting_peer", None
                         # A new native endpoint invalidates the previous binding's evidence;
                         # the observation window restarts at this instant.
@@ -212,6 +287,8 @@ class Ros2EnvironmentAdapter:
                     port.unavailable()
                     if native is not None:
                         if port.declaration["direction"] == "subscribe": node.destroy_subscription(native)
+                        elif port.declaration["direction"] == "action": native.destroy()
+                        elif port.declaration["direction"] == "service": node.destroy_client(native)
                         else: node.destroy_publisher(native)
                     self._ports.pop(port.endpoint_id, None)
                     key = (port.facade.owner_id, port.declaration["execution_lane"])
@@ -236,6 +313,10 @@ class Ros2EnvironmentAdapter:
             lane.thread.join(timeout=2.0)
             if lane.thread.is_alive(): raise Ros2UnavailableError("ROS execution lane did not stop before deadline")
         errors = []
+        for transport in self._recovery_transports.values():
+            try: transport.close()
+            except Exception as exc: errors.append(str(exc))
+        self._recovery_transports.clear()
         for port, _, _ in list(self._ports.values()):
             try: self.detach(port)
             except Exception as exc: errors.append(str(exc))
@@ -295,6 +376,17 @@ class Ros2EnvironmentAdapter:
                         try:
                             native = port.native
                             if native is None: continue
+                            direction = port.declaration['direction']
+                            if direction in ('action', 'service'):
+                                with _lane_lock(lane):
+                                    ready = bool(native.server_is_ready() if direction == 'action' else native.service_is_ready())
+                                with port.lock:
+                                    port.server_ready = ready
+                                    port.matched = int(ready)
+                                    port.graph_peers = int(ready)
+                                    if port.state != 'error':
+                                        port.state = 'ready' if ready else 'waiting_peer'
+                                continue
                             subscribe = port.declaration['direction'] == 'subscribe'
                             method = getattr(native, 'get_publisher_count' if subscribe else 'get_subscription_count', None)
                             try:

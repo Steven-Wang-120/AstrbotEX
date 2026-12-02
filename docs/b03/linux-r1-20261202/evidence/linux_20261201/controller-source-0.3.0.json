@@ -1,0 +1,121 @@
+{
+  "archive_sha256": "fad64dc85f93f637c76bfb2ae1b8af2474ae9675987873a9568b56f0ed0f3c71",
+  "source_archive": "/home/jetmax/astrex/jetmax-control/releases/0.3.0-0d2cb7b/source.tar.gz",
+  "isolated_source": "/home/jetmax/b03-fullflow-20261201/work/controller_ws",
+  "interface_version": "0.3.0",
+  "release_directory_claim": "0.3.0-0d2cb7b",
+  "upstream_full_commit_independently_verified": false,
+  "contains_actual_owner_plugin": false,
+  "files": [
+    {
+      "path": "src/jetmax_joint_nodes/package.xml",
+      "sha256": "d369b85e0f3f6bfb1ddedcd2777da79372887195431e2bc661d0c6bb1d4f7ca7",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/scripts/cancel_joint",
+      "sha256": "ddac9c4bcc99c30b27ea53a16e9f457e6a65ff4761f4b9097ee0028c34e8291f",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/scripts/joint_nodes",
+      "sha256": "6e3bd9c29902efa17fd840026018cac7168efe22dab3832966c62a1db1de8d5f",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/jetmax_joint_nodes/session.py",
+      "sha256": "0d8864b7e7c49dc0d60a1ed455680e059c4d41f25b55c278381b8f2174f27569",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/jetmax_joint_nodes/validation.py",
+      "sha256": "621558e4ba766a97df0fbfd29ba16b0f4c60b8c66fa87eccb34833264a183990",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/jetmax_joint_nodes/protocol.py",
+      "sha256": "7b96bee2b94eccedfac008f64276b7edc398c4b470fddc2d76fbf39a636746ad",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/jetmax_joint_nodes/__init__.py",
+      "sha256": "47279fb0321bcf09dd3afa56404637835f4c2a5e18b39c9889125d117c51b461",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/jetmax_joint_nodes/grouped_gpio.py",
+      "sha256": "ec4d244f7eae88510456e91f4c42b878a61c87f75676da5a7762c3fa6664f486",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/jetmax_joint_nodes/backends.py",
+      "sha256": "1d62bba3b6b3eb39b16cce1b4cae69e77dedc3a1bbc940919055f244a316710f",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/jetmax_joint_nodes/nodes.py",
+      "sha256": "b7d7bbac14a3ec4e68cc99ea9007985f0bdb75976bbd20e16028a4985c75defe",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/config/real.yaml",
+      "sha256": "bed436ea41ac42b13bd2e5056e6b9b7930212848fea3f77580ad5f3c33dd73fb",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/config/fake.yaml",
+      "sha256": "85d495ce157bdb19e82872745edc6a4aa3ca0baf1dce8f31b2c4fe82e562ece7",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/launch/joints.launch.py",
+      "sha256": "b0fdfc83978226eaf39a001e47bfc46090355a73ddff13c23e0335bc3d94bb0a",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/CMakeLists.txt",
+      "sha256": "57a18982d9588ab184cda881640f049d8d0d82014b2720aaa0ecbfa69ce9a632",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/native/native_query.c",
+      "sha256": "194433f10a4a7d2f569cf896a42170854cb18c8d62b8b60ad7ffd0421023c894",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_nodes/README.md",
+      "sha256": "0c9f5c4f113311527aa245ea1acf871f56577c625022989fb19b012c14b3eae2",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_interfaces/package.xml",
+      "sha256": "b1670f838703c46985ca8a5ebbf9ce16eef2a27397807d865e5139d29e2bd241",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_interfaces/action/MoveServoRaw.action",
+      "sha256": "eabe1cfd64024574f8094244ebe78160fc9b443fc9ee68b71be92c142cbf1e75",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_interfaces/action/SetGripperAngle.action",
+      "sha256": "99bb2ec8c0e643beb345832d230396437fa17bca0e7776dda655def41a0b1235",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_interfaces/CMakeLists.txt",
+      "sha256": "377b397733ae0470dbe7aed9282fc0e0171dfa1ee308981d4f266e44c6206164",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_interfaces/msg/JointState.msg",
+      "sha256": "5f3b6cd7605aa209fb99360460e0da286c477304b2dba2f42e0617b958673d61",
+      "same_as_current_release_src": true
+    },
+    {
+      "path": "src/jetmax_joint_interfaces/srv/StopJoint.srv",
+      "sha256": "eb903ab5b2834b41144dfd969f48a5685089b14ba906ca7975331075d013c24d",
+      "same_as_current_release_src": true
+    }
+  ]
+}

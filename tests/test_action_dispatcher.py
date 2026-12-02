@@ -10,7 +10,9 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import Future
 from pathlib import Path
+from unittest.mock import patch
 
 from astrbot_ex.core.actions.dispatcher import ActionDispatcher, DispatcherBusy
 from astrbot_ex.core.actions.ledger import ActionLedger, OwnerBinding, StopEvidence
@@ -152,6 +154,24 @@ class DispatcherTests(unittest.TestCase):
             time.sleep(0.005)
         self.fail(f"{cid} never reached {status}: {snapshot}")
 
+    def wait_blocked(self, timeout=2):
+        """Wait for the dispatcher's *own* watchdog to close the gate.
+
+        A mock controller parking its lease is not the same fact as the EX dispatcher
+        having observed it: the two watchdogs are independent threads, and the
+        dispatcher only blocks on its next scan (``_watch``, ``watchdog_interval``).
+        Sampling ``dispatcher.blocked`` at the instant the *mock* thread sets its
+        event therefore races. This waits for the dispatcher-owned fact with a hard
+        deadline, so the assertion below keeps its meaning and stops being a coin
+        flip. A genuine failure (the gate never closing) still fails after ``timeout``.
+        """
+        limit = time.monotonic() + timeout
+        while time.monotonic() < limit:
+            if self.dispatcher.blocked:
+                return True
+            time.sleep(0.001)
+        return self.dispatcher.blocked
+
     def test_priority_saturation_retries_timeout_until_durable(self):
         plugin = self.owner(resource="joint")
         self.enabled("arm")
@@ -194,7 +214,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(events[-1].reason_code, reason)
         return snapshot
 
-    def _budget_timeout_order(self, *, actor_first):
+    def _lease_timeout_order(self, *, actor_first):
         plugin = self.owner(resource="joint")
         self.enabled("arm")
         entered, release = threading.Event(), threading.Event()
@@ -229,7 +249,7 @@ class DispatcherTests(unittest.TestCase):
         plugin.callback = callback
         plugin.after_action = lambda: None
         try:
-            self.dispatcher.start(command("arm", "budget-order", lease=800)).result(3)
+            self.dispatcher.start(command("arm", "lease-order", lease=180)).result(3)
             self.assertTrue(reported.wait(2))
             busy = self.dispatcher._enqueue(hold_control, priority=True)
             self.assertTrue(entered.wait(2))
@@ -238,8 +258,8 @@ class DispatcherTests(unittest.TestCase):
             slot = self.dispatcher._enqueue(hold_slot, priority=True)
             self.dispatcher._enqueue = enqueue_with_retry_latch
             self.assertTrue(retry_entered.wait(2))
-            self.assertEqual(self.dispatcher._timeout_pending["budget-order"],
-                             "actor_callback_budget_exceeded")
+            self.assertEqual(self.dispatcher._timeout_pending["lease-order"],
+                             "action_deadline")
             release.set()
             self.assertTrue(slot_entered.wait(2))
             busy.result(3)
@@ -254,7 +274,7 @@ class DispatcherTests(unittest.TestCase):
             slot_release.set()
             slot.result(3)
             self.dispatcher._enqueue(lambda: None).result(3)
-            self._assert_durable_timeout("budget-order", plugin, "actor_callback_budget_exceeded")
+            self._assert_durable_timeout("lease-order", plugin, "action_deadline")
             with self.assertRaises(RuntimeError):
                 reports[0].result(3)
             self.assertTrue(reports[0].done())
@@ -262,7 +282,7 @@ class DispatcherTests(unittest.TestCase):
             plugin.release.set()
             self.actors["arm"].call("after_action", timeout=3)
             self.dispatcher._enqueue(lambda: None).result(3)
-            self._assert_durable_timeout("budget-order", plugin, "actor_callback_budget_exceeded")
+            self._assert_durable_timeout("lease-order", plugin, "action_deadline")
         finally:
             self.dispatcher._enqueue = original_enqueue
             retry_release.set()
@@ -270,11 +290,11 @@ class DispatcherTests(unittest.TestCase):
             slot_release.set()
             plugin.release.set()
 
-    def test_expired_budget_actor_result_before_timeout_retry(self):
-        self._budget_timeout_order(actor_first=True)
+    def test_expired_lease_actor_result_before_timeout_retry(self):
+        self._lease_timeout_order(actor_first=True)
 
-    def test_expired_budget_timeout_retry_before_actor_result(self):
-        self._budget_timeout_order(actor_first=False)
+    def test_expired_lease_timeout_retry_before_actor_result(self):
+        self._lease_timeout_order(actor_first=False)
 
     def _park_dispatch_watchdog(self):
         # Park the real watcher before its first observation, not the Actor or ledger.
@@ -292,7 +312,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertTrue(parked.wait(2))
         return release
 
-    def test_expired_budget_actor_result_before_watch_observation(self):
+    def test_slow_callback_succeeds_before_watch_observation(self):
         watch_release = self._park_dispatch_watchdog()
         plugin = self.owner(resource="joint")
         self.enabled("arm")
@@ -304,14 +324,12 @@ class DispatcherTests(unittest.TestCase):
         plugin.callback = callback
         plugin.after_action = lambda: None
         try:
-            self.dispatcher.start(command("arm", "unobserved-budget", lease=800)).result(3)
+            self.dispatcher.start(command("arm", "unobserved-slow", lease=800)).result(3)
             self.actors["arm"].call("after_action", timeout=3)
             self.assertGreater(self.actors["arm"].action_mailbox_stats()["last_action_duration_ms"], 20)
             self.dispatcher._enqueue(lambda: None).result(3)
-            self._assert_durable_timeout("unobserved-budget", plugin, "actor_callback_budget_exceeded")
-            with self.assertRaisesRegex(RuntimeError, "callback exceeded budget"):
-                reports[0].result(3)
-            self.assertTrue(reports[0].done())
+            self.assertEqual(reports[0].result(3).status, ActionStatus.SUCCEEDED)
+            self.assertFalse(self.dispatcher.blocked)
         finally:
             watch_release.set()
             plugin.release.set()
@@ -321,6 +339,9 @@ class DispatcherTests(unittest.TestCase):
         plugin = self.owner(resource="joint")
         self.enabled("arm")
         entered, release = threading.Event(), threading.Event()
+        clock = [time.monotonic_ns()]
+        dispatch_clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', side_effect=lambda: clock[0])
+        dispatch_clock.start()
         def hold_control():
             entered.set()
             if not release.wait(3):
@@ -335,6 +356,7 @@ class DispatcherTests(unittest.TestCase):
                 canceled = self.dispatcher.cancel("expired-report", OwnerBinding("arm", 3))
             report = self.dispatcher.report("expired-report", OwnerBinding("arm", 3), status,
                                             stop_evidence=proof if stop_proof else None)
+            clock[0] += 81_000_000
             self.assertTrue(plugin.watchdog_parked.wait(2))
             self.assertFalse(report.done())
             release.set()
@@ -363,6 +385,7 @@ class DispatcherTests(unittest.TestCase):
                                  (ActionStatus.TIMED_OUT, ()))
             self.assertTrue(report.done())
         finally:
+            dispatch_clock.stop()
             watch_release.set()
             release.set()
             plugin.release.set()
@@ -393,7 +416,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertTrue(self.dispatcher.blocked)
         self.assertFalse(self.dispatcher._gate)
 
-    def test_running_report_then_callback_budget_is_durable_uncertainty(self):
+    def test_running_report_from_slow_callback_within_lease(self):
         plugin = self.owner(resource="joint")
         self.enabled("arm")
         reported, release, report_future = threading.Event(), threading.Event(), []
@@ -410,10 +433,9 @@ class DispatcherTests(unittest.TestCase):
             self.assertEqual(self.dispatcher.query("running-slow").result(3).status, ActionStatus.RUNNING)
             time.sleep(0.05)
             release.set()
-            snap = self.wait_status("running-slow", ActionStatus.TIMED_OUT)
-            self.assertEqual(snap.reason_code, "actor_callback_budget_exceeded")
-            self.assertEqual(snap.held_resources, ("joint",))
-            self.assertTrue(self.dispatcher.blocked)
+            self.actors["arm"].call("after_action", timeout=2)
+            self.assertEqual(self.dispatcher.query("running-slow").result(2).status, ActionStatus.RUNNING)
+            self.assertFalse(self.dispatcher.blocked)
         finally:
             release.set()
 
@@ -497,7 +519,32 @@ class DispatcherTests(unittest.TestCase):
                     dispatcher.close()
                     ledger.close()
 
+    def test_admission_that_expires_before_delivery_returns_one_timeout_without_actor_start(self):
+        plugin = self.owner(resource='joint')
+        clock = [time.monotonic_ns()]
+        original = self.ledger.admit
+        def admit_then_expire(*args, **kwargs):
+            snapshot = original(*args, **kwargs).result(3)
+            clock[0] += 201_000_000
+            future = Future()
+            future.set_result(snapshot)
+            return future
+        with patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', side_effect=lambda: clock[0]):
+            self.enabled('arm', ttl=5000)
+            with patch.object(self.ledger, 'admit', side_effect=admit_then_expire):
+                snapshot = self.dispatcher.start(command('arm', 'slow-admit', lease=200)).result(5)
+        self.assertEqual(snapshot.status, ActionStatus.TIMED_OUT)
+        self.assertEqual(snapshot.held_resources, ('joint',))
+        self.assertEqual(plugin.commands, [])
+        events = [e for e in self.ledger.events().result(3) if e.command_id == 'slow-admit']
+        self.assertEqual([e.status for e in events if e.status in ('timed_out', 'rejected')], ['timed_out'])
+        self.assertFalse(self.dispatcher._gate)
+
     def test_1000_real_dispatcher_sequences_two_owners_no_duplicate_start(self):
+        # This is a state/count stress test; deadline behavior has dedicated tests.
+        clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', return_value=time.monotonic_ns())
+        clock.start()
+        self.addCleanup(clock.stop)
         owners = {"arm": self.owner("arm", max_duration=30_000),
                   "wheel": self.owner("wheel", max_duration=30_000)}
         self.enabled("arm", "wheel", ttl=30_000)
@@ -522,6 +569,9 @@ class DispatcherTests(unittest.TestCase):
                             for item in plugin.commands))
 
     def test_1000_real_dispatcher_state_sequences_with_resources_and_rearm(self):
+        clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', return_value=time.monotonic_ns())
+        clock.start()
+        self.addCleanup(clock.stop)
         owners = {"arm": self.owner("arm", resource="shared", max_duration=30_000),
                   "wheel": self.owner("wheel", resource="shared", max_duration=30_000)}
         self.enabled("arm", "wheel", ttl=30_000)
@@ -618,6 +668,10 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(sum(len(plugin.commands) for plugin in owners.values()), 1000)
 
     def test_canceled_deferred_report_does_not_strand_terminal_cleanup(self):
+        now = [time.monotonic_ns()]
+        clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', side_effect=lambda: now[0])
+        clock.start()
+        self.addCleanup(clock.stop)
         plugin = self.owner(resource="joint")
         self.enabled("arm")
         reports, reported = [], threading.Event()
@@ -631,10 +685,13 @@ class DispatcherTests(unittest.TestCase):
         plugin.callback = callback
         plugin.after_action = lambda: None
         try:
-            self.dispatcher.start(command("arm", "canceled-terminal", lease=800)).result(3)
+            self.dispatcher.start(command("arm", "canceled-terminal", lease=200)).result(3)
             self.assertTrue(reported.wait(2))
+            now[0] += 201_000_000
             snap = self.wait_status("canceled-terminal", ActionStatus.TIMED_OUT)
-            self.assertEqual(snap.reason_code, "actor_callback_budget_exceeded")
+            self.assertEqual(snap.reason_code, "action_deadline")
+            # A ledger reader can see COMMIT before _persist drains the reports.
+            self.dispatcher._enqueue(lambda: None, priority=True).result(3)
             plugin.release.set()
             self.actors["arm"].call("after_action", timeout=3)
             self.assertTrue(reports[0].cancelled())
@@ -652,6 +709,10 @@ class DispatcherTests(unittest.TestCase):
             plugin.release.set()
 
     def _slow_deferred_cleanup(self, *, cancel_race=False):
+        now = [time.monotonic_ns()]
+        clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', side_effect=lambda: now[0])
+        clock.start()
+        self.addCleanup(clock.stop)
         plugin = self.owner(resource="joint")
         self.enabled("arm")
         create, reported = threading.Event(), threading.Event()
@@ -669,11 +730,16 @@ class DispatcherTests(unittest.TestCase):
         plugin.callback = callback
         plugin.after_action = lambda: None
         try:
-            self.dispatcher.start(command("arm", "canceled-slow", lease=800)).result(3)
+            self.dispatcher.start(command("arm", "canceled-slow", lease=200)).result(3)
             self.assertTrue(plugin.entered.wait(2))
+            now[0] += 201_000_000
             snap = self.wait_status("canceled-slow", ActionStatus.TIMED_OUT)
             self.assertEqual((snap.reason_code, snap.held_resources),
-                             ("actor_callback_budget_exceeded", ("joint",)))
+                             ("action_deadline", ("joint",)))
+            # Ledger COMMIT can be observed before _persist finishes updating the
+            # dispatcher's live state and draining pre-terminal reports. Wait for
+            # that same control worker before creating the post-timeout reports.
+            self.dispatcher._enqueue(lambda: None, priority=True).result(3)
             # Reports created after the durable timeout exercise _actor_done, not _persist.
             create.set()
             self.assertTrue(reported.wait(2))
@@ -690,7 +756,7 @@ class DispatcherTests(unittest.TestCase):
             self.assertTrue(reports[0].cancelled())
             if cancel_race:
                 self.assertTrue(raced.is_set())
-            with self.assertRaisesRegex(RuntimeError, "callback exceeded budget"):
+            with self.assertRaisesRegex(RuntimeError, "terminal before callback completed"):
                 reports[1].result(3)
             self.assertTrue(reports[1].done())
             self.assertTrue(self.dispatcher.blocked)
@@ -699,7 +765,7 @@ class DispatcherTests(unittest.TestCase):
                 self.assertEqual(self.dispatcher._live["canceled-slow"].deferred_reports, [])
             final = self.dispatcher.query("canceled-slow").result(3)
             self.assertEqual((final.status, final.reason_code, final.held_resources),
-                             (ActionStatus.TIMED_OUT, "actor_callback_budget_exceeded", ("joint",)))
+                             (ActionStatus.TIMED_OUT, "action_deadline", ("joint",)))
             self.assertEqual(len(plugin.commands), 1)
         finally:
             create.set()
@@ -781,20 +847,27 @@ class DispatcherTests(unittest.TestCase):
 
     def test_pending_report_fails_if_handler_never_returns_before_timeout(self):
         plugin = self.owner(resource="joint")
-        self.enabled("arm")
         binding = OwnerBinding("arm", 3)
         reports = []
+        queued = threading.Event()
+        clock = [time.monotonic_ns()]
         def callback(cmd):
             reports.append(self.dispatcher.report(cmd.command_id, binding, ActionStatus.SUCCEEDED))
+            queued.set()
             plugin.release.wait(5)
         plugin.callback = callback
         try:
-            self.dispatcher.start(command("arm", "pending-report", lease=160)).result(3)
-            self.wait_status("pending-report", ActionStatus.TIMED_OUT)
-            self.assertEqual(len(reports), 1)
-            with self.assertRaises(RuntimeError):
-                reports[0].result(3)
-            self.assertEqual(self.dispatcher.query("pending-report").result(3).held_resources, ("joint",))
+            with patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', side_effect=lambda: clock[0]):
+                self.enabled("arm")
+                self.dispatcher.start(command("arm", "pending-report", lease=160)).result(3)
+                self.assertTrue(queued.wait(3), 'the pending report must exist before expiring its lease')
+                clock[0] += 161_000_000
+                self.dispatcher._wake.set()
+                self.wait_status("pending-report", ActionStatus.TIMED_OUT)
+                self.assertEqual(len(reports), 1)
+                with self.assertRaises(RuntimeError):
+                    reports[0].result(3)
+                self.assertEqual(self.dispatcher.query("pending-report").result(3).held_resources, ("joint",))
         finally:
             plugin.release.set()
 
@@ -814,7 +887,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(self.dispatcher.query("reject-first").result(3).held_resources, ())
         self.assertEqual(len(plugin.commands), 1)
 
-    def test_sync_success_report_cannot_release_resource_after_slow_callback(self):
+    def test_sync_success_report_releases_resource_after_slow_callback(self):
         plugin = self.owner(resource="joint")
         self.enabled("arm")
         binding = OwnerBinding("arm", 3)
@@ -823,13 +896,12 @@ class DispatcherTests(unittest.TestCase):
             report_future.append(self.dispatcher.report(cmd.command_id, binding, ActionStatus.SUCCEEDED))
             time.sleep(0.08)
         plugin.callback = callback
-        self.dispatcher.start(command("arm", "late-budget", lease=800)).result(3)
-        self.wait_status("late-budget", ActionStatus.TIMED_OUT)
-        self.assertTrue(self.dispatcher.blocked)
-        self.assertEqual(self.dispatcher.query("late-budget").result(3).held_resources, ("joint",))
+        self.dispatcher.start(command("arm", "slow-success", lease=800)).result(3)
+        snap = self.wait_status("slow-success", ActionStatus.SUCCEEDED)
+        self.assertFalse(self.dispatcher.blocked)
+        self.assertEqual(snap.held_resources, ())
         self.assertEqual(len(report_future), 1)
-        with self.assertRaises(RuntimeError):
-            report_future[0].result(3)
+        self.assertEqual(report_future[0].result(3).status, ActionStatus.SUCCEEDED)
 
     def test_report_priority_over_normal_admission_backlog(self):
         plugin = self.owner(max_duration=30_000)
@@ -888,16 +960,14 @@ class DispatcherTests(unittest.TestCase):
             time.sleep(0.005)
         self.assertTrue(any("emergency_stop_failed" in item for item in self.dispatcher.faults))
 
-    def test_slow_callback_is_uncertain_not_accepted(self):
+    def test_slow_callback_is_accepted_within_lease(self):
         plugin = self.owner(resource="joint")
         plugin.sleep_seconds = 0.09
         self.enabled("arm")
         self.dispatcher.start(command("arm", "slow", lease=800)).result(3)
-        self.wait_status("slow", ActionStatus.TIMED_OUT)
-        self.assertTrue(self.dispatcher.blocked)
-        self.assertEqual(self.dispatcher.query("slow").result(3).held_resources, ("joint",))
-        with self.assertRaises(RuntimeError):
-            self.dispatcher.start(command("arm", "later"))
+        snap = self.wait_status("slow", ActionStatus.ACCEPTED)
+        self.assertFalse(self.dispatcher.blocked)
+        self.assertEqual(snap.held_resources, ("joint",))
 
     def test_lease_measured_from_ingress_not_writer_commit(self):
         plugin = self.owner()
@@ -1031,7 +1101,9 @@ class DispatcherTests(unittest.TestCase):
             self.assertTrue(plugin.watchdog_parked.wait(2))
             self.assertTrue(plugin.block and not plugin.release.is_set())
             self.assertFalse(blocked.done())
-            self.assertTrue(self.dispatcher.blocked)
+            # The mock parked its lease; wait for the dispatcher's own scan to act on
+            # it instead of sampling the gate before that scan can run.
+            self.assertTrue(self.wait_blocked(2))
         finally:
             release_control.set()
             plugin.release.set()
@@ -1039,6 +1111,11 @@ class DispatcherTests(unittest.TestCase):
         self.wait_status("physical", ActionStatus.TIMED_OUT)
 
     def test_a01_two_owners_100_each_isolated(self):
+        # Owner isolation is independent of the host's time to commit 200 rows.
+        # Context expiry has dedicated tests; retain the production TTL here.
+        clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', return_value=time.monotonic_ns())
+        clock.start()
+        self.addCleanup(clock.stop)
         self.owner("arm", max_duration=30_000)
         self.owner("wheel", max_duration=30_000)
         self.enabled("arm", "wheel")

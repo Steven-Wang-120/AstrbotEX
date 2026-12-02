@@ -1,0 +1,7 @@
+Collecting pyzmq>=26.0.0
+  Downloading pyzmq-27.3.0-cp310-cp310-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl (788 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 788.0/788.0 KB 1.0 MB/s eta 0:00:00
+Collecting websockets>=15.0.1
+  Using cached websockets-16.1.1-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl (187 kB)
+Installing collected packages: websockets, pyzmq
+Successfully installed pyzmq-27.3.0 websockets-16.1.1

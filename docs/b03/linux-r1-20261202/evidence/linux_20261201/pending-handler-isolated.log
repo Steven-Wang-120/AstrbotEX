@@ -1,0 +1,6 @@
+test_pending_report_fails_if_handler_never_returns_before_timeout (tests.test_action_dispatcher.DispatcherTests) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.343s
+
+OK

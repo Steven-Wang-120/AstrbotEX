@@ -1,0 +1,37 @@
+test_python310_contention_without_native_code_is_counted_and_faulted (tests.test_action_ledger.LedgerTests) ... FAIL
+test_admission_that_expires_before_delivery_returns_one_timeout_without_actor_start (tests.test_action_dispatcher.DispatcherTests) ... ERROR
+
+======================================================================
+ERROR: test_admission_that_expires_before_delivery_returns_one_timeout_without_actor_start (tests.test_action_dispatcher.DispatcherTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_action_dispatcher.py", line 535, in test_admission_that_expires_before_delivery_returns_one_timeout_without_actor_start
+    snapshot = self.dispatcher.start(command('arm', 'slow-admit', lease=200)).result(5)
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 458, in result
+    return self.__get_result()
+  File "/usr/lib/python3.10/concurrent/futures/_base.py", line 403, in __get_result
+    raise self._exception
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 1018, in _work
+    result = item.work()
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 476, in <lambda>
+    future = self._enqueue(lambda: self._start(command, context, owner, pending),
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 533, in _start
+    return self._persist(command.command_id, ActionStatus.REJECTED, "execution_gate_closed")
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/dispatcher.py", line 658, in _persist
+    reject(ErrorCode.ILLEGAL_TRANSITION, "status", "terminal status cannot change")
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/astrbot_ex/core/actions/models.py", line 109, in reject
+    raise ContractError(err(code, path, message))
+astrbot_ex.core.actions.models.ContractError: illegal_transition: status: terminal status cannot change
+
+======================================================================
+FAIL: test_python310_contention_without_native_code_is_counted_and_faulted (tests.test_action_ledger.LedgerTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jetmax/b03-fullflow-20261201/work/repo/tests/test_action_ledger.py", line 347, in test_python310_contention_without_native_code_is_counted_and_faulted
+    self.assertEqual(self.ledger.health.sqlite_busy_errors, 1)
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.203s
+
+FAILED (failures=1, errors=1)

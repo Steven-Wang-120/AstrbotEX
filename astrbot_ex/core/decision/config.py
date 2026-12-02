@@ -350,7 +350,7 @@ class DecisionConfigStore:
             allowed_auth = ("bearer",) if name == "jev" else ("none", "bearer")
             if connection["auth_mode"] not in allowed_auth:
                 raise ManagementError("invalid_auth_mode", 400)
-            if name != "openai_json" and connection["model"] != defaults[name]["service_connection"]["model"]:
+            if name == "laya" and connection["model"] != defaults[name]["service_connection"]["model"]:
                 raise ManagementError("unsupported_model", 400)
             if name == "laya":
                 if connection["mode"] not in ("external", "owned"):
@@ -391,11 +391,14 @@ class DecisionConfigStore:
             raise ManagementError("storage_write_uncertain", 500)
 
     def check(self, expected_revision, ex_session):
-        self._check_storage()
-        if ex_session != self.ex_session:
-            raise ManagementError("session_conflict")
-        if type(expected_revision) is not int or expected_revision != self.revision:
-            raise ManagementError("revision_conflict")
+        # A live writer temporarily owns a rollback marker. Wait for the
+        # publication instead of treating the marker as crash recovery debris.
+        with self._lock:
+            self._check_storage()
+            if ex_session != self.ex_session:
+                raise ManagementError("session_conflict")
+            if type(expected_revision) is not int or expected_revision != self.revision:
+                raise ManagementError("revision_conflict")
 
     def _load(self):
         try:
@@ -457,7 +460,15 @@ class DecisionConfigStore:
     def save(self, raw, expected_revision, ex_session):
         with self._lock:
             self.check(expected_revision, ex_session)
-            self._publish(self.validate(raw), self.revision + 1)
+            config = self.validate(raw)
+            key = SECRET_KEYS["openai_json"]
+            previous_key = config[key]
+            if (config["openai_json"]["service_connection"]["base_url"]
+                    != self.saved["openai_json"]["service_connection"]["base_url"]):
+                config[key] = None
+            self._publish(config, self.revision + 1)
+            if previous_key and config[key] is None:
+                self.secrets.remove(previous_key)
             return self.get()
 
     def update_secret(self, action, value, expected_revision, ex_session, *, provider="jev"):

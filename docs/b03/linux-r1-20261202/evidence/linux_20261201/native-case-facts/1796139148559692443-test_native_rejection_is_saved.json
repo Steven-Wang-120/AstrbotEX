@@ -1,0 +1,71 @@
+{
+  "test": "test_native_rejection_is_saved",
+  "accepted": [],
+  "wire_queries": [],
+  "wire_cancels": [],
+  "requests": [
+    [
+      550,
+      100,
+      "reject"
+    ]
+  ],
+  "audit": [],
+  "segments": [
+    {
+      "record": {
+        "schema_version": "b03.segment-intent.v2",
+        "parent_command_id": "parent-1",
+        "segment_id": "seg-1",
+        "goal_id": "1f2e89ecac4d5991a203969eb84bde62",
+        "port_id": "arm",
+        "endpoint_topic": "/b03_g05_824c06ab7ef6/move",
+        "interface_type": "jetmax_joint_interfaces/action/MoveServoRaw",
+        "owner_id": "b03_arm",
+        "environment_generation": 2,
+        "binding_generation": 1,
+        "deadline_monotonic_ns": 295202315650708,
+        "deadline_session_id": "bc7d635fe5b14a05b1c90300de58ef5f",
+        "recorded_monotonic_ns": 295142315840348,
+        "payload_hash": "6156377297549ae52da841a315b1f2aebd391ef7320ef98dd686fe7e3ed0a853",
+        "payload_hash_scheme": "canonical-json-v1",
+        "goal_payload_type": "jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal",
+        "owner_generation": 1,
+        "task_id": "task-1",
+        "canonical_payload_json": "{\"__type__\":\"jetmax_joint_interfaces.action._move_servo_raw.MoveServoRaw_Goal\",\"fields\":{\"duration_ms\":100,\"target_raw\":550}}"
+      },
+      "review_state": "resolved",
+      "outcome": "rejected",
+      "outcome_reason": "goal_rejected_by_server",
+      "attempt_seq": 0,
+      "last_attempt": "",
+      "voided": false,
+      "void_reason": "",
+      "recovery_disposition": "",
+      "disposition_evidence_kind": "",
+      "disposition_evidence_ref": "",
+      "revision": 1,
+      "updated_monotonic_ns": 295142393540537,
+      "last_review": null
+    }
+  ],
+  "targets": [
+    {
+      "parent_command_id": "parent-1",
+      "segment_id": "seg-1",
+      "goal_id": "1f2e89ecac4d5991a203969eb84bde62",
+      "phase": "submitted_active",
+      "requires_reconciliation": false,
+      "accepted": false,
+      "outcome": "rejected",
+      "reason": "goal_rejected_by_server",
+      "resources": [
+        "arm_resource"
+      ],
+      "cancel_state": "not_requested",
+      "binding_active": true,
+      "persistence_error": ""
+    }
+  ],
+  "recovery_requests": []
+}

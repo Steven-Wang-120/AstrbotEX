@@ -291,6 +291,63 @@ class ActionRuntimeIntegrationTest(unittest.TestCase):
         self.assertEqual(slot.actor.lifecycle_ready(), True)
         registry.unregister("action")
 
+    def _selected_stop_worker(self, *, expect_timeout=False):
+        registry=PluginRegistry()
+        counters={'start':0,'worker':0,'tick':0,'stop':0}
+        plugin=LifecycleProbePlugin('selected-worker',counters)
+        plugin.worker_interval_s=.001
+        stop_callback=threading.Event();selected=threading.Event();release=threading.Event()
+        returned=threading.Event();errors=[]
+        original_stop=plugin.on_runtime_stop
+        def on_stop(reason):
+            original_stop(reason);stop_callback.set()
+        plugin.on_runtime_stop=on_stop
+        slot=registry.register('motion',plugin)
+        self.addCleanup(lambda: registry.unregister(slot.id) if registry.get(slot.id) is not None else None)
+        actor=slot.actor
+        actor.call_timeout=.5 if expect_timeout else 2
+        original_call=actor.call;original_invoke=actor._invoke
+        def call(method,*args,**kwargs):
+            value=original_call(method,*args,**kwargs)
+            if method=='on_runtime_stop':
+                self.assertTrue(selected.wait(2),'select a stop-progress worker before clearing draining')
+            return value
+        def invoke(method,args,kwargs):
+            if method=='on_worker_step' and stop_callback.is_set() and not selected.is_set():
+                selected.set()
+                if not release.wait(3):raise TimeoutError('test worker latch')
+            return original_invoke(method,args,kwargs)
+        def stop():
+            try:registry.stop_runtime('selected worker stop')
+            except Exception as exc:errors.append(exc)
+            finally:returned.set()
+        with patch.object(actor,'call',side_effect=call),patch.object(actor,'_invoke',side_effect=invoke):
+            registry.start_runtime()
+            thread=threading.Thread(target=stop)
+            thread.start()
+            try:
+                self.assertTrue(selected.wait(2))
+                if expect_timeout:
+                    self.assertTrue(returned.wait(2),'quiescence must have a bounded failure')
+                    self.assertTrue(errors,'a stuck worker cannot be reported as stopped')
+                    self.assertIsInstance(errors[0],TimeoutError)
+                    self.assertEqual(slot.state,'blocked')
+                else:
+                    self.assertFalse(returned.wait(.05),'stop must wait for the already-selected worker')
+                    release.set();thread.join(3)
+                    self.assertFalse(thread.is_alive());self.assertEqual(errors,[])
+                    before=counters['worker'];time.sleep(.03)
+                    self.assertEqual(counters['worker'],before)
+            finally:
+                release.set();thread.join(3)
+        registry.unregister(slot.id)
+
+    def test_stop_waits_for_already_selected_progress_worker(self):
+        self._selected_stop_worker()
+
+    def test_stop_of_stuck_progress_worker_is_bounded_and_blocked(self):
+        self._selected_stop_worker(expect_timeout=True)
+
     @staticmethod
     def _wait_for(predicate):
         deadline = time.monotonic() + 2

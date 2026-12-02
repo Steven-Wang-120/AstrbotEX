@@ -7,6 +7,13 @@ its callback. During stopping, keep the old facade bound so stop confirmation ca
 arrive; the dispatcher enforces generation, command ownership and gate policy.
 Revocation is for completed unload, never a substitute for safe-stop confirmation.
 In-process plugins are trusted Python code, not a security sandbox.
+
+B03 step 2 adds a second, separate one-shot binding for *parent authorization*. A
+plugin may only **request** an authorization for a parent command id and a port id;
+the framework-side callback decides whether that parent is live, which facade and
+port objects are real, which action the parent is running and which resources it
+holds. There is deliberately no callback of the plugin's own, and no way to pass
+port facts, an action id, a generation or a session from the plugin side.
 """
 
 from __future__ import annotations
@@ -20,10 +27,12 @@ from .ledger import OwnerBinding, StopEvidence
 from .models import LEGAL_TRANSITIONS, MAX_ID_LEN, MAX_SEQUENCE, measure_json_budget
 
 ReportCallback = Callable[[str, OwnerBinding, str], Future[Any]]
+AuthorizerCallback = Callable[..., Any]
 
 
 class PluginActionAPI:
-    __slots__ = ("__binding", "__callback", "__lock", "__bound", "__revoked")
+    __slots__ = ("__binding", "__callback", "__lock", "__bound", "__revoked",
+                 "__authorizer", "__authorizer_bound")
 
     def __init__(self) -> None:
         self.__binding: OwnerBinding | None = None
@@ -31,6 +40,8 @@ class PluginActionAPI:
         self.__lock = threading.Lock()
         self.__bound = False
         self.__revoked = False
+        self.__authorizer: AuthorizerCallback | None = None
+        self.__authorizer_bound = False
 
     def _bind(self, binding: OwnerBinding, callback: Callable[..., Future[Any]]) -> None:
         """Internal registration hook; never expose this to plugin declarations."""
@@ -42,15 +53,40 @@ class PluginActionAPI:
         with self.__lock:
             if self.__bound or self.__revoked:
                 raise RuntimeError("action facade cannot be rebound")
+            if self.__binding is not None and self.__binding != binding:
+                raise ValueError("action facade binding differs from the authorizer binding")
             self.__binding = OwnerBinding(binding.owner, binding.generation)
             self.__callback = callback
             self.__bound = True
+
+    def _bind_authorizer(self, binding: OwnerBinding,
+                         callback: Callable[..., Any]) -> None:
+        """Composition-only hook: install the trusted issuance path exactly once.
+
+        Same validation as ``_bind``. It is a separate slot on purpose: a facade can
+        report without being able to authorize, and the authorizer is cleared on
+        revocation so a completed unload can never issue again.
+        """
+        if (not isinstance(binding, OwnerBinding) or type(binding.owner) is not str
+                or not binding.owner or len(binding.owner) > MAX_ID_LEN
+                or type(binding.generation) is not int
+                or not 0 <= binding.generation <= MAX_SEQUENCE or not callable(callback)):
+            raise ValueError("invalid trusted action authorizer")
+        with self.__lock:
+            if self.__authorizer_bound or self.__revoked:
+                raise RuntimeError("action facade cannot be rebound")
+            if self.__binding is not None and self.__binding != binding:
+                raise ValueError("action authorizer binding differs from the facade binding")
+            self.__binding = OwnerBinding(binding.owner, binding.generation)
+            self.__authorizer = callback
+            self.__authorizer_bound = True
 
     def _revoke(self) -> None:
         """Close new submissions only after the old generation is safely stopped."""
         with self.__lock:
             self.__revoked = True
             self.__callback = None
+            self.__authorizer = None
 
     def report(self, command_id: str, status: str, *, reason_code: str = "",
                details: dict[str, Any] | None = None,
@@ -84,3 +120,26 @@ class PluginActionAPI:
         if not isinstance(future, Future):
             raise TypeError("dispatcher report callback must return Future")
         return future
+
+    def request_parent_authorization(self, parent_command_id: str, port_id: str) -> Any:
+        """Ask the framework for a parent authorization; the plugin supplies two ids only.
+
+        Everything else - the facade instance, the port facts, the action the parent is
+        running, the resources it really holds, the generations, the session and the
+        expiry - is read from framework state. A rejection raises
+        ``CommandContractError``; a malformed answer is a ``TypeError``.
+        """
+        if (type(parent_command_id) is not str or not parent_command_id.strip()
+                or len(parent_command_id) > MAX_ID_LEN):
+            raise ValueError("invalid parent_command_id")
+        if type(port_id) is not str or not port_id.strip() or len(port_id) > MAX_ID_LEN:
+            raise ValueError("invalid port_id")
+        with self.__lock:
+            if self.__authorizer is None or self.__revoked:
+                raise RuntimeError("action facade is unbound or revoked")
+            authorizer = self.__authorizer
+        authorization = authorizer(parent_command_id, port_id)
+        from ..environments.command_contract import ParentAuthorization
+        if not isinstance(authorization, ParentAuthorization):
+            raise TypeError("authorizer must return a ParentAuthorization")
+        return authorization
