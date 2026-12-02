@@ -40,6 +40,7 @@
           <button class="nav-item" data-page="environments">
             <span class="nav-num">06</span><span class="nav-label">环境</span>
           </button>
+          <button class="nav-item" data-page="worldstate"><span class="nav-label">感知订阅</span></button>
           <button class="nav-item" data-page="archives">
             <span class="nav-num">07</span><span class="nav-label">存档</span>
           </button>
@@ -786,6 +787,32 @@
               </section>
             </div>
           </section>
+          <section class="page" id="page-worldstate">
+            <header class="page-head"><h1>感知订阅</h1></header>
+            <p id="wsNotice" role="status" aria-live="polite"></p>
+            <div class="action-layout">
+              <section class="panel">
+                <div class="panel-head"><h2>我的订阅</h2><button class="btn btn-ghost btn-sm" id="wsNew">新建</button></div>
+                <div id="wsViews" class="action-list"></div>
+                <button class="btn btn-ghost btn-sm" id="wsRefresh">刷新目录</button>
+              </section>
+              <section class="panel">
+                <label class="connection-field">名称<input id="wsName" class="config-input" maxlength="96"></label>
+                
+                <fieldset><legend>接收方</legend><div id="wsConsumers"></div></fieldset>
+                <label class="connection-field">来源和输出<select class="config-input" id="wsSource"></select></label>
+                <p id="wsDiagnostics" class="decision-muted"></p>
+                <label class="connection-field">数据有效期（秒）<input class="config-input" type="number" id="wsTTL" min="0.001" max="60" step="0.001" value="1.5"></label>
+                <fieldset><legend>订阅内容</legend><div id="wsFields"></div>
+                </fieldset>
+                <p id="wsSummary"></p>
+                <div class="action-buttons"><button class="btn btn-primary btn-sm" id="wsSave">保存订阅</button>
+                  <button class="btn btn-ghost btn-sm" id="wsPreview">读取最新数据</button>
+                  <button class="btn btn-ghost btn-sm" id="wsDelete">删除此订阅</button></div>
+                <div id="wsResult" aria-live="polite"></div>
+              </section>
+            </div>
+          </section>
           <section class="page" id="page-actions">
             <div class="page-head">
               <span class="page-head-num">09</span>
@@ -930,6 +957,7 @@
     <input id="archiveZipInput" type="file" accept=".zip,application/zip" hidden />
     <script src="./environments.js?v=20261101"></script>
     <script src="/dashboard/decision.js?v=20261130-actions"></script>
+    <script src="/dashboard/worldstate.js"></script>
     <script src="/dashboard/actions.js?v=20261130"></script>
     <script src="/dashboard/logs.js?v=20261101"></script>
     <script src="./app.js?v=20261130-actions"></script>

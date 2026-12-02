@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import shutil
+import sysconfig
 import tempfile
 import threading
 import time
@@ -17,6 +18,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from astrbot_ex.worldstate import api as worldstate_api, compat as worldstate_compat
+from astrbot_ex.worldstate.service import Worldstate
 from astrbot_ex.core.astrbot_bridge import AstrBotBridge
 from astrbot_ex.core.actions.dispatcher import ActionDispatcher
 from astrbot_ex.core.actions.ledger import ActionLedger
@@ -180,7 +183,7 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         if self.server.decision_management.handle_http(self):
             return
         path = self._path()
-        if self._voice_api(path, 'GET'):
+        if worldstate_api.management(self, 'GET') or self._voice_api(path, 'GET'):
             return
         backup_filename = self._match_backup_filename(path)
         if backup_filename is not None:
@@ -230,7 +233,7 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"plugins": plugins, "groups": grouped})
             return
         if path in {"/api/pubsub/publishers", "/api/v1/ex/pubsub/publishers"}:
-            self._send_json({"publishers": self.server.local_plugins.list_publishers()})
+            self._send_json({"publishers": self.server.worldstate.publishers()})
             return
         if path in {"/api/connections/types", "/api/v1/ex/connections/types"}:
             self._send_json({"types": self.server.connections.list_types()})
@@ -409,6 +412,8 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         if not self._authorize_http():
             return
         if self.server.decision_management.handle_http(self):
+            return
+        if worldstate_api.management(self, 'POST'):
             return
         self.server.decision_management.invalidate("legacy_write")
         path = self._path()
@@ -1267,6 +1272,8 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
         self._closing = True
         errors = []
         self._close_step_input(errors)
+        if hasattr(self, 'worldstate'):
+            self.worldstate.close()
         if hasattr(self, '_event_streams_lock'):
             with self._event_streams_lock:
                 streams = list(self._event_streams)
@@ -1329,7 +1336,7 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
 
 
 def _build_step_input(decision_service: DecisionService, connections: ConnectionManager,
-                      data_root: Path, *, registered_actions=None) -> StepInputIngress:
+                      data_root: Path, *, registered_actions=None, worldstate=None) -> StepInputIngress:
     """Wire the upper-step ingress.
 
     Built after the decision service (it needs the existing backend slot) and
@@ -1366,6 +1373,7 @@ def _build_step_input(decision_service: DecisionService, connections: Connection
         trusted_context=connections.control_trusted_context,
         catalog_summary=catalog_summary,
         registered_actions=registered_actions,
+        worldstate=worldstate,
         primitive_status=lambda: pipeline.status() if (pipeline := decision_service.primitives) else {},
     )
     # The session is a runtime value; a reloaded record cannot pin it.
@@ -1498,7 +1506,9 @@ def build_server(host: str, port: int, tick_hz: float, *,
     server.capability_catalog = catalog
     server.interaction_core = interaction_core
     server.environment_manager = environment_manager
-    server.static_root = (project_root / "dashboard").resolve()
+    server.static_root = next((p for p in (project_root / "dashboard", project_root / "share/astrbotex/dashboard",
+        Path(sysconfig.get_path("data")) / "share/astrbotex/dashboard") if (p / "index.html").is_file()),
+        project_root / "dashboard").resolve()
     server.vision_sources = VisionSourceManager(data_root / "profiles" / "default" / "vision_sources.json")
     server.local_plugins = LocalPluginManager(
         plugins_root=data_root / "plugins",
@@ -1511,8 +1521,12 @@ def build_server(host: str, port: int, tick_hz: float, *,
         capability_catalog=catalog,
         on_primitive_owner=decision_service.set_primitive_owner,
     )
-    server.local_plugins.discover()
+    worldstate_compat.discover(server.local_plugins)
     server.local_plugins.load_enabled()
+    server.worldstate = Worldstate(data_root / "profiles/default/worldstate_views.json",
+                                  server.local_plugins, environment_manager, topic_bus)
+    runtime.perception_core.on_observation = server.worldstate.provider_update
+    decision_management.worldstate = server.worldstate
     action_service.update_versions()
 
     server.voice_dashboard = VoiceDashboard(server.local_plugins, controller)
@@ -1533,8 +1547,9 @@ def build_server(host: str, port: int, tick_hz: float, *,
         server.vision_sources.load()
         server.connections.reload()
         environment_manager.reload()
-        server.local_plugins.discover()
+        worldstate_compat.discover(server.local_plugins)
         server.local_plugins.load_enabled()
+        server.worldstate.reload()
         action_service.update_versions()
         interaction_core.refresh_mic_subscriptions()
         environment_manager.restore_selected_mode()
@@ -1606,6 +1621,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
         server.step_input_ingress = _build_step_input(
             decision_service, connections, data_root,
             registered_actions=decision_management.action_prompts.registered_actions,
+            worldstate=server.worldstate,
         )
     except BaseException:
         server.server_close()

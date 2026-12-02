@@ -17,11 +17,22 @@ from ..contracts import environment_config
 class Ros2UnavailableError(RuntimeError): pass
 
 
-def _subscription_callback(port, generation, binding_generation, *, with_message_info=True):
+def _subscription_callback(port, generation, binding_generation, *, with_message_info=True, node=None):
+    def deliver(message, source_id):
+        if node is not None and not source_id and (port.mirrors or port.facade.plugin_id == "worldstate_inputs"):
+            try:
+                peers = [peer for peer in node.get_publishers_info_by_topic(port.binding["topic"])
+                         if peer.topic_type == port.binding["message_type"]]
+                gid = bytes(peers[0].endpoint_gid) if len(peers) == 1 else b""
+                source_id = gid.hex() if any(gid) else ("ambiguous_publisher" if len(peers) > 1 else "publisher_unknown")
+            except Exception:
+                source_id = "publisher_unknown"
+        port.receive(message, generation, binding_generation, source_id=source_id)
+
     if not with_message_info:
         # Earlier Humble executors call subscriptions with only the message.
         def receive_message(message):
-            port.receive(message, generation, binding_generation, source_id=None)
+            deliver(message, None)
         return receive_message
 
     # Exactly two callback arguments select rclpy's MessageInfo callback form.
@@ -33,7 +44,7 @@ def _subscription_callback(port, generation, binding_generation, *, with_message
             source_id = gid.hex() if gid and any(gid) else None
         except (AttributeError, TypeError, ValueError):
             source_id = None
-        port.receive(message, generation, binding_generation, source_id=source_id)
+        deliver(message, source_id)
     return receive
 
 
@@ -250,7 +261,7 @@ class Ros2EnvironmentAdapter:
                             from rclpy.subscription import Subscription
                             callback_type = getattr(Subscription, 'CallbackType', None)
                             callback = _subscription_callback(port, generation, epoch,
-                                with_message_info=hasattr(callback_type, 'WithMessageInfo'))
+                                with_message_info=hasattr(callback_type, 'WithMessageInfo'), node=node)
                             native = node.create_subscription(cls, binding["topic"], callback, qos)
                         elif direction == "action":
                             from rclpy.action import ActionClient

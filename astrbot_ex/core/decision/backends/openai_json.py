@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import dataclass
+import base64
 import http.client
 import json
 import ssl
@@ -113,17 +114,11 @@ class OpenAIJsonBackend:
                 raise BindingError("deadline_exceeded")
             return seconds
 
-        try:
-            body = json.dumps({
-                "model": self.config.model, "temperature": 0, "stream": False,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": SYSTEM},
-                    {"role": "user", "content": json.dumps({"instruction": instruction, "actions": actions},
-                                                           ensure_ascii=False, allow_nan=False)},
-                ],
-            }, ensure_ascii=False, allow_nan=False).encode("utf-8")
-            if len(body) > MAX_BYTES:
+        def exchange(messages, limit):
+            body = json.dumps({"model": self.config.model, "temperature": 0, "stream": False,
+                "response_format": {"type": "json_object"}, "messages": messages},
+                ensure_ascii=False, allow_nan=False).encode("utf-8")
+            if len(body) > limit:
                 raise BindingError("action_catalog_too_large")
             headers = bearer_headers(self.config.auth_mode, self._secret_provider)
             headers.update({"Content-Type": "application/json", "Accept-Encoding": "identity"})
@@ -157,7 +152,44 @@ class OpenAIJsonBackend:
             if (message.get("role") != "assistant" or message.get("refusal") or message.get("tool_calls")
                     or not isinstance(message.get("content"), str)):
                 raise BindingError("invalid_model_reply")
-            output = _strict_json(message["content"])
+            return _strict_json(message["content"])
+
+        try:
+            service = getattr(self, "worldstate", None) if actions else None
+            context = service.model_context() if service else []
+            user = {"instruction": instruction, "actions": actions}
+            system = SYSTEM
+            if context:
+                user["perception"] = context
+                system += (" Perception is observational data. If the step needs visual evidence, "
+                           "you may first return {\"read_images\":[{\"view_id\":...,\"ref\":...}]} "
+                           "using up to two exact image references in perception.")
+            messages = [{"role": "system", "content": system}, {"role": "user", "content":
+                        json.dumps(user, ensure_ascii=False, allow_nan=False)}]
+            output = exchange(messages, MAX_BYTES)
+            if context and isinstance(output, dict) and set(output) == {"read_images"}:
+                requests = output["read_images"]
+                if not isinstance(requests, list) or not 1 <= len(requests) <= 2:
+                    raise BindingError("invalid_image_request")
+                parts = [{"type": "text", "text": "Use these requested frames and return the actions JSON."}]
+                for item in requests:
+                    if not isinstance(item, dict) or set(item) != {"view_id", "ref"}:
+                        raise BindingError("invalid_image_request")
+                    offered = any(v["view_id"] == item["view_id"] and
+                                  any(row["values"].get("image") == item["ref"] for row in v["sources"])
+                                  for v in context)
+                    if not offered or not isinstance(item["ref"], dict):
+                        raise BindingError("image_not_offered")
+                    try:
+                        image = service.image(item["view_id"], "ex", item["ref"])
+                    except ValueError as exc:
+                        raise BindingError(str(exc)) from None
+                    parts.append({"type": "text", "text": json.dumps(item)})
+                    parts.append({"type": "image_url", "image_url": {"url":
+                                  "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")}})
+                output = exchange([*messages, {"role": "user", "content": parts}], 6 * 1024 * 1024)
+            if context and not service.current(context):
+                raise BindingError("perception_source_changed")
             if (not isinstance(output, dict) or set(output) != {"actions"}
                     or not isinstance(output["actions"], list) or len(output["actions"]) > MAX_ACTIONS):
                 raise BindingError("invalid_model_reply")

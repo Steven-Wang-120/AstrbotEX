@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from time import monotonic_ns
 from queue import Empty, Full, Queue
 from threading import RLock
 from typing import Any, Callable
@@ -16,6 +17,10 @@ class TopicMessage:
     frame: str | None = None
     seq: int | None = None
     ttl_ms: int | None = None
+    publisher_id: str | None = None
+    publisher_instance: str | None = None
+    received_ns: int = 0
+    consumers: tuple[str, ...] | None = None
 
 
 TopicHandler = Callable[[TopicMessage], None]
@@ -75,6 +80,8 @@ class TopicBus:
         self._latest: dict[str, TopicMessage] = {}
         self._recent: dict[str, deque[TopicMessage]] = defaultdict(lambda: deque(maxlen=self.recent_limit))
         self._next_token = 1
+        self._listeners: set[TopicHandler] = set()
+        self.view_access = None
 
     def publish(self, topic: str, message: TopicMessage) -> None:
         self._stage_publish(topic, message)()
@@ -82,9 +89,10 @@ class TopicBus:
     def _stage_publish(self, topic: str, message: TopicMessage) -> Callable[[], None]:
         """Commit the message without invoking subscribers under a caller's control lock."""
         with self._lock:
+            message = replace(message, received_ns=monotonic_ns())
             self._latest[topic] = message
             self._recent[topic].append(message)
-            handlers = list(self._subscribers.get(topic, {}).values())
+            handlers = [*self._subscribers.get(topic, {}).values(), *self._listeners]
             inboxes = list(self._inboxes.get(topic, {}).values())
         def deliver():
             for inbox in inboxes:
@@ -103,6 +111,8 @@ class TopicBus:
         frame: str | None = None,
         seq: int | None = None,
         ttl_ms: int | None = None,
+        publisher_id: str | None = None,
+        publisher_instance: str | None = None,
     ) -> None:
         self.publish(
             topic,
@@ -113,9 +123,17 @@ class TopicBus:
                 payload=payload,
                 frame=frame,
                 seq=seq,
-                ttl_ms=ttl_ms,
+                ttl_ms=ttl_ms, publisher_id=publisher_id, publisher_instance=publisher_instance,
             ),
         )
+
+    def observe(self, handler: TopicHandler) -> Callable[[], None]:
+        with self._lock:
+            self._listeners.add(handler)
+        def close():
+            with self._lock:
+                self._listeners.discard(handler)
+        return close
 
     def subscribe(self, topic: str, handler: TopicHandler) -> Callable[[], None]:
         with self._lock:
@@ -176,3 +194,57 @@ class TopicBus:
                 | set(self._recent.keys())
             )
         return sorted(topics)
+
+
+class PluginTopicBus:
+    """Stamp the publishing plugin independently of the sensor's source label."""
+
+    def __init__(self, bus, owner, instance):
+        self.bus, self.owner, self.instance = bus, owner, instance
+
+    def _can_read(self, message):
+        if message.topic.startswith("worldstate.reply."):
+            return message.topic == "worldstate.reply." + self.owner
+        if message.topic.startswith("worldstate.views."):
+            check = self.bus.view_access
+            return ("plugin:" + self.owner in (message.consumers or ()) and check is not None and
+                    check(self.owner, self.instance, message))
+        return True
+
+    def subscribe(self, topic, handler):
+        return self.bus.subscribe(topic, lambda msg: handler(msg) if self._can_read(msg) else None)
+
+    def observe(self, handler):
+        return self.bus.observe(lambda msg: handler(msg) if self._can_read(msg) else None)
+
+    def subscribe_inbox(self, topic, *, max_messages=1):
+        if not topic.startswith(("worldstate.views.", "worldstate.reply.")):
+            return self.bus.subscribe_inbox(topic, max_messages=max_messages)
+        inbox = TopicInbox(topic, max_messages)
+        inbox._close = self.subscribe(topic, inbox._put)
+        return inbox
+
+    def get_latest(self, topic):
+        msg = self.bus.get_latest(topic)
+        return msg if msg and self._can_read(msg) else None
+
+    def get_recent(self, topic, limit=None):
+        return [msg for msg in self.bus.get_recent(topic, limit) if self._can_read(msg)]
+
+    @staticmethod
+    def _check_publish(topic):
+        if topic.startswith(("worldstate.views.", "worldstate.reply.")):
+            raise ValueError("reserved_worldstate_topic")
+
+    def publish_payload(self, topic, **kwargs):
+        self._check_publish(topic)
+        kwargs.update(publisher_id=self.owner, publisher_instance=self.instance)
+        return self.bus.publish_payload(topic, **kwargs)
+
+    def publish(self, topic, message):
+        self._check_publish(topic)
+        return self.bus.publish(topic, replace(message, topic=topic, publisher_id=self.owner,
+                                              publisher_instance=self.instance))
+
+    def __getattr__(self, name):
+        return getattr(self.bus, name)
