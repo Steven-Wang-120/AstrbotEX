@@ -179,6 +179,7 @@ async function managementFetch(path, options = {}) {
     resetEventLogState();
     window.DecisionPage?.credentialChanged();
     window.ActionsPage?.credentialChanged();
+    window.WorldstatePage?.credentialChanged();
     if (state.eventSource) state.eventSource.close();
     setText("managementCredentialStatus", "凭据无效或已失效，请重新输入。");
     setEventConnection(false, "等待凭据");
@@ -207,11 +208,13 @@ async function applyManagementCredential() {
   const epoch = managementCredentialEpoch;
   window.DecisionPage?.credentialChanged();
   window.ActionsPage?.credentialChanged();
+  window.WorldstatePage?.credentialChanged();
   input.value = "";
   if (state.eventSource) state.eventSource.close();
   setText("managementCredentialStatus", "正在验证凭据；仅保存在本页内存。");
   try {
     await refreshStatus();
+    if (epoch !== managementCredentialEpoch) return;
     if (state.activePage === "worldstate") window.WorldstatePage.enter();
     await Promise.allSettled([refreshPlugins(), refreshEnvironment()]);
     if (!managementCredential || epoch !== managementCredentialEpoch) return;
@@ -219,6 +222,7 @@ async function applyManagementCredential() {
     connectEvents();
   } catch (error) {
     if (epoch !== managementCredentialEpoch) return;
+    if (state.activePage === "worldstate") window.WorldstatePage.enter();
     setText("managementCredentialStatus", state.activePage === "worldstate" ? "凭据验证失败，请重新输入。" : error.message);
     throw error;
   }

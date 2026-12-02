@@ -1977,6 +1977,8 @@ body {
 .perception-view .main-col { grid-template-rows: auto 1fr; }
 .perception-view .main { overflow: visible; }
 #page-worldstate .panel {padding:1.2rem; min-width:0}
+#wsSourceAction[hidden] {display:none}
+#wsSource:disabled {background-image:none}
 #page-worldstate fieldset {margin:1rem 0; padding:.8rem; border:1px solid var(--border, #aaa)}
 #wsFields label, #wsConsumers label {display:block; margin:.35rem 0}
 #wsResult section {border-top:1px solid var(--border, #aaa); margin-top:1rem}

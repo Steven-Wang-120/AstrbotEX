@@ -799,8 +799,9 @@
               <section class="panel">
                 <label class="connection-field">名称<input id="wsName" class="config-input" maxlength="96"></label>
                 <fieldset><legend>接收方</legend><div id="wsConsumers"></div></fieldset>
-                <label class="connection-field">来源和输出<select class="config-input" id="wsSource"></select></label>
-                <p id="wsDiagnostics" class="decision-muted"></p>
+                <label class="connection-field">来源和输出<select class="config-input" id="wsSource" aria-describedby="wsDiagnostics" disabled><option value="">正在读取来源目录…</option></select></label>
+                <p id="wsDiagnostics" class="decision-muted" role="status"></p>
+                <button type="button" class="btn btn-ghost btn-sm" id="wsSourceAction" hidden></button>
                 <label class="connection-field">数据有效期（秒）<input class="config-input" type="number" id="wsTTL" min="0.001" max="60" step="0.001" value="1.5"></label>
                 <fieldset><legend>订阅内容</legend><div id="wsFields"></div>
                 </fieldset>
