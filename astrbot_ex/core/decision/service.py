@@ -34,6 +34,18 @@ class _ApplicationIOError(RuntimeError):
     """Application refresh failed, independently of backend choice validation."""
 
 
+def _batch_stop_reason(statuses):
+    """Describe the committed batch results; uncertainty takes precedence."""
+    seen = set(statuses)
+    for status, reason in ((ActionStatus.UNKNOWN, "action_result_unknown"),
+                           (ActionStatus.TIMED_OUT, "action_result_timed_out"),
+                           (ActionStatus.FAILED, "action_execution_failed"),
+                           (ActionStatus.REJECTED, "partial_owner_rejection")):
+        if status in seen:
+            return reason
+    return None
+
+
 class DecisionService:
     def __init__(self, action_service, *, backend=None, topic_bus=None,
                  environment=None, max_hz: float = 5, backend_timeout: float = 2,
@@ -814,9 +826,10 @@ class DecisionService:
                 return
             rows = {r.command_id: r for r in self._rows}
             for batch in self._batches:
-                if not batch["rolled_back"] and any(rows.get(cid) and rows[cid].status in {
-                        ActionStatus.REJECTED, ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED}
-                        for cid in batch["commands"]):
+                if batch["rolled_back"]:
+                    continue
+                reason = _batch_stop_reason(rows[cid].status for cid in batch["commands"] if cid in rows)
+                if reason:
                     batch["rolled_back"] = True
                     if self.goals.phase == "active":
                         goal = self.goals.active
@@ -827,14 +840,14 @@ class DecisionService:
                                 and row.details.get("stop_evidence", {}).get("stopped") is True
                                 for row, _ in self._current_rows(goal)))
                         if failed:
-                            self.goals.stop("partial_owner_rejection", terminal_status="failed")
+                            self.goals.stop(reason, terminal_status="failed")
                             self._queue_stop()
                             self._condition.notify_all()
                         else:
-                            self.request_stop("partial_owner_rejection")
+                            self.request_stop(reason)
                     # A stop already in progress owns the cancellation. Do not
                     # erase its pending replacement or revoke its epoch again.
-                    self._record(None, "partial_execution", "partial_owner_rejection", commands=batch["commands"])
+                    self._record(None, "partial_execution", reason, commands=batch["commands"])
             goal, _, phase = self.goals.current()
             if any(r.status in {ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED}
                    and r.command_id not in self._proven_uncertain for r in self._rows) and phase != "blocked":
