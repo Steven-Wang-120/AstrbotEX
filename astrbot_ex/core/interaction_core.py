@@ -754,7 +754,10 @@ class InteractionCore:
             "session_id": self.session_id,
             "sender_role": "robot",
             "metadata": {
-                "source": source,
+                # A.E.B uses source for public/private routing. The API is a
+                # public conversation entry; keep its origin separately.
+                "source": "public_chat" if source == "api" else source,
+                **({"input_source": source} if source == "api" else {}),
                 **({"turn_id": turn_id} if turn_id is not None else {}),
                 **({"generation": generation} if generation is not None else {}),
             },

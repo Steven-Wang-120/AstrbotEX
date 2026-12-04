@@ -37,6 +37,7 @@ ASTRBOTEX_PROTOCOL_VERSION = 1
 ASTRBOTEX_CHANNELS = frozenset({"text", "audio", "vision", "control"})
 #: The upper-step channel is the only one allowed to carry ``upper.*`` methods.
 CONTROL_CHANNEL = "control"
+CONTROL_HELLO_INTERVAL_SEC = 10.0  # Peer expires after 30 seconds of silence.
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _VALID_ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
@@ -298,16 +299,30 @@ class _ZmqAdapter(_Adapter):
             socket.setsockopt(zmq.IDENTITY, identity)
             socket.connect(self._endpoint())
         if kind == zmq.DEALER and self.record.config.get("protocol_profile") == "astrbotex":
-            channel = str(self.record.config.get("channel") or "text")
-            self._send_now(socket, self._envelope("request", "system.hello", {"client": "AstrBotEX", "instance_id": self.record.id}), peer=None)
+            self._send_now(socket, self._hello_envelope(), peer=None)
         self._poller = zmq.Poller()
         self._poller.register(socket, zmq.POLLIN)
+
+    def _hello_envelope(self) -> dict[str, Any]:
+        return self._envelope("request", "system.hello", {"client": "AstrBotEX", "instance_id": self.record.id})
 
     def _run(self) -> None:
         socket, poller = self._socket, self._poller
         kind = zmq.ROUTER if self.record.type == "zmq_server" else zmq.DEALER
         message_limit = MAX_ASTRBOTEX_MESSAGE_BYTES if self.record.config.get("protocol_profile") == "astrbotex" else MAX_MESSAGE_BYTES
+        keepalive = (kind == zmq.DEALER and self.record.config.get("protocol_profile") == "astrbotex"
+                     and self.record.config.get("channel") == CONTROL_CHANNEL)
+        next_hello = time.monotonic() + CONTROL_HELLO_INTERVAL_SEC
         while not self.stop_event.is_set():
+            if keepalive and time.monotonic() >= next_hello:
+                hello = self._hello_envelope()
+                try:
+                    socket.send_multipart([self._encode(hello)], flags=zmq.DONTWAIT)
+                except zmq.Again:
+                    pass  # A full transport must not block the control worker.
+                else:
+                    self._sent_message(hello, peer=None)
+                next_hello = time.monotonic() + CONTROL_HELLO_INTERVAL_SEC
             self._flush_outbound(socket)
             events = dict(poller.poll(50))
             if socket not in events:
