@@ -50,9 +50,9 @@ class ActionOwner:
 
 
 class DecisionServiceTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, publish_progress=False):
         self.tmp = tempfile.TemporaryDirectory()
-        self.ledger = ActionLedger(Path(self.tmp.name) / "actions.sqlite")
+        self.ledger = ActionLedger(Path(self.tmp.name) / "actions.sqlite", publish_progress=publish_progress)
         self.dispatcher = ActionDispatcher(self.ledger)
         self.actors, self.plugins = {}, {}
         self.service = None

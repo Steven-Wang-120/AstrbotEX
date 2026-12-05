@@ -11,7 +11,9 @@ from tests.test_upper_control_e2e import upper_batch
 
 
 class PrimitiveDispatchTests(unittest.TestCase):
-    setUp = fixtures.DecisionServiceTests.setUp
+    def setUp(self):
+        fixtures.DecisionServiceTests.setUp(self, publish_progress=True)
+
     tearDown = fixtures.DecisionServiceTests.tearDown
     create = fixtures.DecisionServiceTests.create
 
@@ -49,6 +51,32 @@ class PrimitiveDispatchTests(unittest.TestCase):
         self.assertLessEqual(step["binding_completed_ns"], step["action_submit_ns"])
         self.assertLessEqual(step["action_submit_ns"], step["completed_ns"])
         self.assertEqual(len(self.plugins["arm"].commands), 1)
+
+    def test_active_primitive_keeps_polling_while_ledger_writer_is_busy(self):
+        service = self.make()
+        self.deliver(True)
+        self.assertTrue(fixtures.wait_for(lambda: self.plugins["arm"].commands))
+        cid = self.plugins["arm"].commands[0].command_id
+        self.assertTrue(fixtures.wait_for(lambda: self.ledger.get(cid).result(1).status == "accepted"))
+        entered, release = threading.Event(), threading.Event()
+
+        def hold_writer(conn):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release writer")
+
+        busy = self.ledger._submit(hold_writer)
+        try:
+            self.assertTrue(entered.wait(2))
+            # Two successive periodic observations rule out an already-running tick.
+            for _ in range(2):
+                previous = service._last_poll_ns
+                self.assertTrue(fixtures.wait_for(lambda: service._last_poll_ns > previous))
+            self.assertEqual(service.primitives.phase, "running")
+        finally:
+            release.set()
+        busy.result(2)
+        self.assert_completed()
 
     def test_structured_input_executed_once_without_model_or_camera(self):
         backend = StructuredBackend()

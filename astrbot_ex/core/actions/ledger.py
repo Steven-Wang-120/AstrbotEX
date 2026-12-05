@@ -113,6 +113,10 @@ class ActionSnapshot:
         return json.loads(self.details_json)
 
 
+CommittedProgress = tuple[tuple[ActionSnapshot, ...], frozenset[str]]
+_PROGRESS_LIMIT = 500
+
+
 @dataclass(frozen=True, slots=True)
 class Admission:
     snapshot: ActionSnapshot
@@ -160,9 +164,11 @@ class ActionLedger:
     obtained from the plugin manager's trusted caller context, not command data.
     """
 
-    def __init__(self, path: str | Path, *, queue_size: int = 128) -> None:
+    def __init__(self, path: str | Path, *, queue_size: int = 128, publish_progress: bool = False) -> None:
         if queue_size < 1:
             raise ValueError("queue_size must be positive")
+        self._publish_progress = publish_progress
+        self._committed_progress: CommittedProgress | None = None
         self._path = str(path)
         self._queue: queue.Queue[tuple[Callable[[sqlite3.Connection], Any], Future[Any]] | None] = queue.Queue(maxsize=queue_size)
         self._guard = threading.Lock()
@@ -185,6 +191,8 @@ class ActionLedger:
             conn.execute("PRAGMA synchronous=FULL")
             conn.execute("PRAGMA foreign_keys=ON")
             self._initialize(conn)
+            if self._publish_progress:
+                self._refresh_progress(conn)
             ready.set_result(None)
             while True:
                 item = self._queue.get()
@@ -444,6 +452,20 @@ class ActionLedger:
                 raise LedgerBusy("ledger writer queue is full; admission blocked") from exc
         return future
 
+    def _submit_command_change(self, operation: Callable[[sqlite3.Connection], T],
+                               *, admission: bool = False) -> Future[T]:
+        if not self._publish_progress:
+            return self._submit(operation, admission=admission)
+
+        def write(conn: sqlite3.Connection) -> T:
+            before = conn.total_changes
+            result = operation(conn)
+            if conn.total_changes != before:
+                self._refresh_progress(conn)
+            return result
+
+        return self._submit(write, admission=admission)
+
     def admit(self, command: ActionCommand, resources: tuple[str, ...] | list[str],
               binding: OwnerBinding, *, task_id: str) -> Future[Admission]:
         """Persist trusted task identity before the caller may deliver a command.
@@ -508,7 +530,7 @@ class ActionLedger:
             except BaseException:
                 conn.rollback()
                 raise
-        return self._submit(work, admission=True)
+        return self._submit_command_change(work, admission=True)
 
     def report(self, command_id: str, binding: OwnerBinding, status: str,
                *, reason_code: str = "", details: dict[str, Any] | None = None,
@@ -583,7 +605,7 @@ class ActionLedger:
             except BaseException:
                 conn.rollback()
                 raise
-        return self._submit(work)
+        return self._submit_command_change(work)
 
     @staticmethod
     def _validate_stop(command_id: str, evidence: StopEvidence | None) -> None:
@@ -623,7 +645,7 @@ class ActionLedger:
             except BaseException:
                 conn.rollback()
                 raise
-        return self._submit(work)
+        return self._submit_command_change(work)
 
     def stop_proof(self, command_id: str, binding: OwnerBinding) -> Future[StopEvidence | None]:
         """Query committed positive proof, including commands without resources."""
@@ -678,25 +700,65 @@ class ActionLedger:
 
     def list_commands(self, *, after_id: str = "", limit: int = 100) -> Future[tuple[ActionSnapshot, ...]]:
         self._page(limit)
-        def work(conn: sqlite3.Connection) -> tuple[ActionSnapshot, ...]:
-            # Limit the commands first so a command owning several resources still
-            # occupies one pagination slot. One statement takes a consistent snapshot.
-            rows = conn.execute("""
-                SELECT page.*, r.name
-                  FROM (SELECT command_id, canonical, status, owner, generation,
-                               reason_code, details_json, event_seq
-                          FROM commands WHERE command_id > ?
-                         ORDER BY command_id LIMIT ?) AS page
-                  LEFT JOIN resources AS r ON r.command_id = page.command_id
-                 ORDER BY page.command_id, r.name
-            """, (after_id, limit))
-            page = []
-            for _, group in groupby(rows, itemgetter(0)):
-                first = next(group)
-                held = () if first[-1] is None else (first[-1], *(row[-1] for row in group))
-                page.append(ActionSnapshot(*first[:-1], held))
-            return tuple(page)
-        return self._submit(work)
+        return self._submit(lambda conn: self._command_page(conn, after_id, limit))
+
+    @staticmethod
+    def _command_page(conn: sqlite3.Connection, after_id: str, limit: int) -> tuple[ActionSnapshot, ...]:
+        # Limit the commands first so a command owning several resources still
+        # occupies one pagination slot. One statement takes a consistent snapshot.
+        rows = conn.execute("""
+            SELECT page.*, r.name
+              FROM (SELECT command_id, canonical, status, owner, generation,
+                           reason_code, details_json, event_seq
+                      FROM commands WHERE command_id > ?
+                     ORDER BY command_id LIMIT ?) AS page
+              LEFT JOIN resources AS r ON r.command_id = page.command_id
+             ORDER BY page.command_id, r.name
+        """, (after_id, limit))
+        page = []
+        for _, group in groupby(rows, itemgetter(0)):
+            first = next(group)
+            held = () if first[-1] is None else (first[-1], *(row[-1] for row in group))
+            page.append(ActionSnapshot(*first[:-1], held))
+        return tuple(page)
+
+    def _refresh_progress(self, conn: sqlite3.Connection) -> None:
+        # The writer publishes only after recovery or a committed command change,
+        # before resolving its future. Keep ordered scans for larger histories.
+        if conn.in_transaction:
+            raise sqlite3.DatabaseError("cannot publish uncommitted action progress")
+        view = None
+        if conn.execute("SELECT 1 FROM commands LIMIT 1 OFFSET ?", (_PROGRESS_LIMIT,)).fetchone() is None:
+            rows = self._command_page(conn, "", _PROGRESS_LIMIT)
+            uncertain = {r.command_id for r in rows if not r.held_resources and
+                         r.status in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED)}
+            proven = set()
+            if uncertain:
+                for cid, source, reference, scope in conn.execute(
+                        "SELECT command_id,source,reference,scope_json FROM stop_evidence"):
+                    if cid in uncertain:
+                        try:
+                            proof = StopEvidence(cid, True, source, reference, None if scope is None else json.loads(scope))
+                            self._validate_stop(cid, proof)
+                        except (ValueError, TypeError, ContractError) as exc:
+                            raise sqlite3.DataError("invalid stored stop evidence") from exc
+                        proven.add(cid)
+            view = (rows, frozenset(proven))
+        with self._guard:
+            self._committed_progress = view
+
+    def committed_progress(self) -> CommittedProgress | None:
+        """Last complete committed view for progress polling, never an authority check."""
+        if not self._publish_progress:
+            return None
+        with self._guard:
+            if self._fault is not None:
+                raise LedgerFault(str(self._fault)) from self._fault
+            if self._closed:
+                raise LedgerClosed("ledger is closed")
+            if self._admission_blocked:
+                raise LedgerBusy("ledger admission is blocked")
+            return self._committed_progress
 
     def terminal_snapshot(self, command_id: str) -> Future[TerminalSnapshot | None]:
         """Committed snapshot for one command, or ``None`` when none was recorded."""

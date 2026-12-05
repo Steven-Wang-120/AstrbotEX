@@ -496,6 +496,21 @@ class DecisionService:
                           environment_generation, gate_epoch,
                           {e["owner"]: e["generation"] for e in catalog.entries})
 
+    def _observe_progress_rows(self) -> None:
+        # Admission, stop and pre-dispatch checks still use ordered reads.
+        view = self.actions.ledger.committed_progress()
+        if view is None:
+            self._poll_rows()
+        else:
+            self._update_rows(*view)
+
+    def _update_rows(self, rows, proven) -> None:
+        with self._lock:
+            if rows != self._rows:
+                self._dirty = True
+            self._rows = rows
+            self._proven_uncertain = proven
+
     def _poll_rows(self) -> None:
         # Ledger reads are bounded, on this worker only; status serves a cache.
         # One total observation budget, independent of the B02 stop budget.
@@ -523,11 +538,7 @@ class DecisionService:
                             row.command_id, OwnerBinding(row.owner, row.generation)))
                         if proof is not None and proof.stopped is True and not row.held_resources:
                             proven.add(row.command_id)
-                with self._lock:
-                    if tuple(rows) != self._rows:
-                        self._dirty = True
-                    self._rows = tuple(rows)
-                    self._proven_uncertain = proven
+                self._update_rows(tuple(rows), proven)
                 return
             cursor = page[-1].command_id
         raise RuntimeError("ledger_scan_capacity: B02 needs terminal retention/tombstones")
@@ -805,7 +816,7 @@ class DecisionService:
         self._record(snapshot, "admitted", commands=batch["commands"])
         if decision is None:
             try:
-                self._poll_rows()
+                self._observe_progress_rows()
             except Exception as exc:
                 raise _ApplicationIOError(str(exc)) from exc
 
@@ -1411,7 +1422,7 @@ class DecisionService:
         with self._condition:
             self._settle_observed_stop()
         if now - self._last_poll_ns >= 20_000_000:
-            self._poll_rows()
+            self._observe_progress_rows()
             self._last_poll_ns = now
             self._progress()
         self._process_control()

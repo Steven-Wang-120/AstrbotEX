@@ -1392,7 +1392,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
     data_root = Path(data_dir).resolve() if data_dir else project_root
     event_bus = EventBus()
     topic_bus = TopicBus()
-    ledger = ActionLedger(prepare_action_ledger(data_root))
+    ledger = ActionLedger(prepare_action_ledger(data_root), publish_progress=True)
     try:
         dispatcher = ActionDispatcher(ledger)
     except BaseException:

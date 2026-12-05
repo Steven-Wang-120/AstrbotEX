@@ -52,6 +52,59 @@ class LedgerTests(unittest.TestCase):
             self.ledger.close()
             self.ledger = None
 
+    def test_progress_during_write_sees_only_committed_status_reservations_and_proof(self):
+        self._close()
+        self.ledger = ledger = ActionLedger(self.path, publish_progress=True)
+        self.admit(command("a"), ["axis"], BINDING).result()
+        ledger.report("a", BINDING, ActionStatus.UNKNOWN).result()
+        entered, release = threading.Event(), threading.Event()
+
+        def hold_before_commit():
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release writer")
+            return 0
+
+        def install(conn):
+            conn.create_function("hold_writer", 0, hold_before_commit)
+            conn.execute("CREATE TEMP TRIGGER hold_release AFTER DELETE ON resources "
+                         "BEGIN SELECT hold_writer(); END")
+
+        ledger._submit(install).result()
+        evidence = StopEvidence("a", True, "operator", "review")
+        pending = ledger.reconcile_stop("a", BINDING, evidence)
+        try:
+            self.assertTrue(entered.wait(2))
+            # The ordered read must still fence an authority check behind the writer.
+            ordered = ledger.stop_proof("a", BINDING)
+            rows, proven = ledger.committed_progress()
+            self.assertEqual([(r.status, r.held_resources) for r in rows], [(ActionStatus.UNKNOWN, ("axis",))])
+            self.assertEqual(proven, frozenset())
+            self.assertFalse(ordered.done())
+        finally:
+            release.set()
+        pending.result(2)
+        self.assertEqual(ordered.result(2), evidence)
+        rows, proven = ledger.committed_progress()
+        self.assertEqual(rows, ledger.list_commands().result())
+        self.assertEqual((rows[0].held_resources, proven), ((), frozenset({"a"})))
+        self._close()
+        with self.assertRaises(LedgerClosed):
+            ledger.committed_progress()
+        self.ledger = ActionLedger(self.path, publish_progress=True)
+        self.assertEqual(self.ledger.committed_progress(), (rows, proven))
+
+    def test_progress_falls_back_to_ordered_scan_instead_of_truncating_history(self):
+        self._close()
+        with patch("astrbot_ex.core.actions.ledger._PROGRESS_LIMIT", 2):
+            self.ledger = ActionLedger(self.path, publish_progress=True)
+            for cid in ("a", "b"):
+                self.admit(command(cid), [], BINDING).result()
+            self.assertEqual(self.ledger.committed_progress()[0], self.ledger.list_commands().result())
+            self.admit(command("c"), [], BINDING).result()
+            self.assertIsNone(self.ledger.committed_progress())
+            self.assertEqual(len(self.ledger.list_commands().result()), 3)
+
     def test_legacy_delete_mode_migrates_to_wal_without_losing_admission(self):
         self.admit(command("reserved"), ["arm"], BINDING).result()
         self._close()
