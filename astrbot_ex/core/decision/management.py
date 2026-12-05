@@ -456,6 +456,11 @@ class DecisionManagement:
         reference = config[SECRET_KEYS[name]]
         credential = self.store.secrets.read(reference) if secret is None else secret
         kwargs = {"config": backend_config, "secret_provider": lambda: credential}
+        def build():
+            backend = create_backend(name, **kwargs)
+            backend.worldstate = getattr(self, "worldstate", None)
+            return backend
+
         if name == "laya":
             kwargs.update(allow_test_execution=False if probe else self.settings.allow_test_execution,
                           trace_queue=None if probe else self.history.queue)
@@ -465,8 +470,8 @@ class DecisionManagement:
                 manager.guard(generation)
                 if self.settings.laya_transport_factory:
                     kwargs["transport"] = self.settings.laya_transport_factory(manager, generation)
-                return ManagedLayaBackend(create_backend(name, **kwargs), manager, generation)
-        return create_backend(name, **kwargs)
+                return ManagedLayaBackend(build(), manager, generation)
+        return build()
 
     def _wait_requests(self, operation):
         deadline = time.monotonic() + self.settings.operation_timeout_s
