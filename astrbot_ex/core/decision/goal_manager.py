@@ -20,6 +20,7 @@ class GoalRecord:
     payload_json: str
     revision: int
     expires_ns: int
+    hard_deadline_ns: int
 
     def payload(self) -> dict:
         return json.loads(self.payload_json)
@@ -92,8 +93,10 @@ class GoalManager:
                     raise ContractError(errors[0])
             if self.active and self.active.payload()["goal_id"] == goal.goal_id:
                 reject("revision_conflict", "goal_id", "replacement requires a distinct goal ID")
+            now = self._clock()
+            hard = now + 60_000_000_000
             record = GoalRecord(json.dumps(goal.to_dict(), sort_keys=True, ensure_ascii=False,
-                                           allow_nan=False), revision, self._clock() + goal.lease_ms * 1_000_000)
+                                           allow_nan=False), revision, min(hard, now + goal.lease_ms * 1_000_000), hard)
             self._close_gate("goal_replaced" if self.active else "goal_accepted")
             self.revision = revision
             self.pending_replace = record
@@ -181,7 +184,7 @@ class GoalManager:
         with self._lock:
             goal = self.pending_replace or self.active
             if goal and self._clock() >= goal.expires_ns and self.phase not in {"blocked", "stopping"}:
-                self.stop("goal_lease_expired", terminal_status="timed_out")
+                self.stop("goal_attempt_timeout" if self._clock() >= goal.hard_deadline_ns else "goal_lease_expired", terminal_status="timed_out")
                 return True
             return False
 
@@ -206,7 +209,8 @@ class GoalManager:
             goal = self._match(req.goal_id, req.goal_revision)
             if self.phase != "active" or self._clock() >= goal.expires_ns:
                 reject("authorization_revoked", "goal_revision", "renew cannot restore revoked/expired authorization")
-            self.active = GoalRecord(goal.payload_json, goal.revision, self._clock() + req.lease_ms * 1_000_000)
+            self.active = GoalRecord(goal.payload_json, goal.revision, min(goal.hard_deadline_ns,
+                self._clock() + req.lease_ms * 1_000_000), goal.hard_deadline_ns)
             return self._remember(req.request_id, digest, {"ok": True, "revision": goal.revision})
 
     def _match(self, goal_id: str, revision: int) -> GoalRecord:

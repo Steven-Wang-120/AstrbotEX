@@ -466,7 +466,12 @@ class StepInputIngress:
             trusted = self._safe_trusted(connection_id)
             if _trust_reason(trusted):
                 return _error_response('session_mismatch', 'control connection unavailable'), None
-            value = dict(self._primitive_status() or {}) if callable(self._primitive_status) else {}
+            args = ()
+            if payload:
+                if set(payload) != {"batch_id","plan_id"} or not all(type(v) is str and 0 < len(v) <= 128 for v in payload.values()):
+                    return _error_response("invalid_request","expected batch_id and plan_id"), None
+                args = (payload["batch_id"],payload["plan_id"])
+            value = dict(self._primitive_status(*args) or {}) if callable(self._primitive_status) else {}
             return {'ok': True, 'ex_session': trusted.ex_session, 'primitives': value}, None
         return _error_response("unsupported_method", f"未知方法: {method}"), None
 

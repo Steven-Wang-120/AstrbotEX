@@ -32,6 +32,7 @@ class PrimitivePipeline:
         self.action_index = 0
         self.action_count = 0
         self.instruction_received_ns = None
+        self.planning_deadline_ns = None
 
     @property
     def active(self):
@@ -39,9 +40,15 @@ class PrimitivePipeline:
 
     def begin(self, batch):
         # Called with the service condition held, after ordinary ingress checks.
+        if self.batch is not None:
+            history = self.service._batch_history
+            history[self.batch.batch_id, self.batch.plan_id] = self.status()
+            if len(history) > 32:
+                del history[next(iter(history))]
         self.batch, self.epoch, self.backend = batch, self.service.config_revision, self.service.backend
         self.index, self.phase, self.reason = 0, 'binding', ''
         self.instruction_received_ns = self.service._clock()
+        self.planning_deadline_ns = self.instruction_received_ns + 60_000_000_000
         self.steps, self.binding = [], None
         self.remaining_actions, self.action_index, self.action_count = [], 0, 0
         self.goal_id, self.goal_revision = None, None
@@ -67,7 +74,20 @@ class PrimitivePipeline:
                         self.phase = row.status
             self.service._primitive_request = None
 
+    def _expire_planning(self):
+        if (self.active and self.phase != "running" and self.planning_deadline_ns is not None
+                and self.service._clock() >= self.planning_deadline_ns):
+            segment = self.batch.segments[self.index]
+            self.cancel("step_planning_timeout")
+            self.phase, self.reason = "timed_out", "step_planning_timeout"
+            self.steps.append({"segment_id": segment.segment_id, "ordinal": segment.ordinal,
+                               "state": self.phase, "reason": self.reason})
+            self.service._condition.notify_all()
+            return True
+        return False
+
     def _current(self, batch_id, index):
+        self._expire_planning()
         return (self.active and self.batch is not None and self.batch.batch_id == batch_id
                 and self.index == index and self.epoch == self.service.config_revision
                 and self.backend is self.service.backend and not self.service._closed)
@@ -125,6 +145,7 @@ class PrimitivePipeline:
         self.steps.append(row)
 
     def _advance_action(self):
+        self.planning_deadline_ns = self.service._clock() + 60_000_000_000
         self.action_index += 1
         self.binding = self.remaining_actions.pop(0)
         self.goal_id = self.goal_revision = None
@@ -135,7 +156,7 @@ class PrimitivePipeline:
         # Only the control worker submits Goals; HTTP callbacks only fill fields.
         service = self.service
         with service._condition:
-            if not self.active:
+            if not self.active or self._expire_planning():
                 return
             if self.epoch != service.config_revision or self.backend is not service.backend:
                 self.cancel('configuration_changed')
@@ -235,7 +256,7 @@ class PrimitivePipeline:
                     raise RuntimeError("legacy_action_gate_closed")
                 deliver = commit()
                 self.phase, self.reason = 'published', 'legacy_action_completion_unconfirmed'
-                self.steps[-1].update(state='published', reason=self.reason, published_ns=service._clock())
+                self.steps[-1].update(state='published', reason=self.reason, result_scope='publication', publication_completed=True, published_ns=service._clock())
         except Exception as exc:
             with service._condition:
                 if self._current(batch_id, index) and self.phase == 'submitting':
@@ -274,6 +295,7 @@ class PrimitivePipeline:
             elif self.index + 1 == len(self.batch.segments):
                 self.phase, self.reason = 'completed', ''
             else:
+                self.planning_deadline_ns = self.service._clock() + 60_000_000_000
                 self.index += 1
                 self.binding = None
                 self.goal_id = self.goal_revision = None

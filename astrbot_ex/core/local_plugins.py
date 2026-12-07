@@ -253,6 +253,14 @@ class LocalPluginManager:
         self._authorization = (
             None if action_dispatcher is None else
             ParentAuthorizationService(action_dispatcher,
+                                       # The issuer still caps this by the original
+                                       # live parent and context deadlines. A fixed
+                                       # five-second token must not truncate an
+                                       # already-authorized longer motion segment.
+                                       ttl_ms=60000,
+                                       # One shared read budget, further bounded
+                                       # by the original live parent/context lease.
+                                       ledger_timeout=60.0,
                                        session_provider=self._contract_session))
         if environment_manager is not None:
             self._refresh_contract_session()

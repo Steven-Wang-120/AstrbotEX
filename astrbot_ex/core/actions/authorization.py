@@ -228,6 +228,14 @@ class ParentAuthorizationService:
                     "authorization_parent_not_live", "parent_command_id",
                     "no live parent command belongs to this owner")
             action_id = live.command.action_id
+            context = live.context
+            if context is None:
+                raise CommandContractError("authorization_parent_not_live", "parent_command_id",
+                                           "the parent has no trusted context")
+            remaining = (min(live.deadline_ns, context.expires_ns) - self._clock_ns()) / 1e9
+            # Observation can wait only inside the existing lease. Neither read
+            # gets a fresh budget, and completing a read never renews authority.
+            read_deadline = time.monotonic() + min(self._ledger_timeout, max(0.0, remaining))
 
         declared = facts["actions"].get(action_id)
         if declared is None or not declared:
@@ -245,8 +253,7 @@ class ParentAuthorizationService:
                 "the controlled port declares resources outside the action manifest")
         port_resources = tuple(declared)
 
-        snapshot = self._ledger_snapshot(parent_command_id)
-        durable_task = self._dispatcher.ledger.trusted_task_id(parent_command_id).result(self._ledger_timeout)
+        snapshot, durable_task = self._ledger_authority(parent_command_id, read_deadline)
         if snapshot is None or snapshot.status not in _LIVE_PARENT_STATUSES:
             raise CommandContractError("authorization_parent_not_live", "parent_command_id",
                                        "the parent command is not admitted, accepted or running")
@@ -462,9 +469,19 @@ class ParentAuthorizationService:
             _reject("send_permit_revoked",
                     "the dispatcher revoked the parent send permit")
 
-    def _ledger_snapshot(self, parent_command_id: str) -> Any:
+    def _ledger_authority(self, parent_command_id: str, deadline: float) -> Any:
+        def remaining():
+            value = deadline - time.monotonic()
+            if value <= 0:
+                raise TimeoutError("parent authority observation deadline")
+            return value
         try:
-            return self._dispatcher.ledger.get(parent_command_id).result(self._ledger_timeout)
+            remaining()
+            snapshot = self._dispatcher.ledger.get(parent_command_id).result(remaining())
+            remaining()
+            task = self._dispatcher.ledger.trusted_task_id(parent_command_id).result(remaining())
+            remaining()
+            return snapshot, task
         except CommandContractError:
             raise
         except Exception as exc:

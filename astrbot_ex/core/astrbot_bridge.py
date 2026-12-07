@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from concurrent.futures import TimeoutError as ReceiptTimeout
+
 import hashlib
 import threading
 import time
@@ -206,7 +208,15 @@ class AstrBotBridge:
             return {"ok": False, "error": "direct actions require decision mode"}
         try:
             future = service.start(command)
-            snapshot = future.result(timeout=0.1)
+            try:
+                snapshot = future.result(timeout=0.1)
+            except ReceiptTimeout:
+                if future.done():
+                    snapshot = future.result()
+                else:
+                    # Query the same command ID; never resubmit on a receipt timeout.
+                    return {"ok": True, "phase": "admission_pending", "command_id": command["command_id"],
+                        "completion_confirmed": False}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "command": snapshot}

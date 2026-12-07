@@ -698,6 +698,37 @@ class ActionLedger:
                     for cid,eid,status,reason,details,stamp,epoch,source,ref in rows]
         return self._submit(work)
 
+    def execution_snapshot(self) -> Future[tuple[tuple[ActionSnapshot, ...], frozenset[str]]]:
+        """Ordered authority read of commands, reservations and validated stop proof.
+
+        One writer operation and read transaction fence all earlier commits. This
+        deliberately does not use the progress cache or queue a read per command.
+        """
+        def work(conn):
+            conn.execute("BEGIN")
+            try:
+                rows = self._command_page(conn, "", 10000)
+                if len(rows) >= 10000:
+                    raise RuntimeError("ledger_scan_capacity: B02 needs terminal retention/tombstones")
+                uncertain = {row.command_id: row for row in rows if row.status in
+                             (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED)}
+                proven = set()
+                for cid, source, reference, scope in conn.execute(
+                        "SELECT s.command_id,s.source,s.reference,s.scope_json FROM stop_evidence s "
+                        "JOIN commands c ON c.command_id=s.command_id "
+                        "WHERE c.status IN ('unknown','timed_out','failed')"):
+                    proof = StopEvidence(cid, True, source, reference,
+                                         None if scope is None else json.loads(scope))
+                    self._validate_stop(cid, proof)
+                    if not uncertain[cid].held_resources:
+                        proven.add(cid)
+                conn.commit()
+                return rows, frozenset(proven)
+            except BaseException:
+                conn.rollback()
+                raise
+        return self._submit(work)
+
     def list_commands(self, *, after_id: str = "", limit: int = 100) -> Future[tuple[ActionSnapshot, ...]]:
         self._page(limit)
         return self._submit(lambda conn: self._command_page(conn, after_id, limit))

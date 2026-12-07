@@ -487,7 +487,9 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
             return
         if path in {"/api/v1/ex/bridge/action/start", "/api/v1/ex/actions/start"}:
             result = self.server.bridge.direct_action_start(self._read_json())
-            self._send_json(result, HTTPStatus.OK if result.get("ok") else HTTPStatus.BAD_REQUEST)
+            code = HTTPStatus.ACCEPTED if result.get("phase") == "admission_pending" else (
+                HTTPStatus.OK if result.get("ok") else HTTPStatus.BAD_REQUEST)
+            self._send_json(result, code)
             return
         if path in {"/api/v1/ex/bridge/action/query", "/api/v1/ex/actions/query"}:
             payload = self._read_json()
@@ -1370,7 +1372,7 @@ def _build_step_input(decision_service: DecisionService, connections: Connection
         trusted_context=connections.control_trusted_context,
         catalog_summary=catalog_summary,
         registered_actions=registered_actions,
-        primitive_status=lambda: pipeline.status() if (pipeline := decision_service.primitives) else {},
+        primitive_status=decision_service.batch_status,
     )
     # The session is a runtime value; a reloaded record cannot pin it.
     connections.set_control_session_provider(lambda: decision_service.goals.ex_session)
@@ -1407,7 +1409,8 @@ def build_server(host: str, port: int, tick_hz: float, *,
         topic_bus=topic_bus,
     )
     environment_manager.action_service = action_service
-    decision_service = DecisionService(action_service, topic_bus=topic_bus, environment=environment_manager)
+    decision_service = DecisionService(action_service, topic_bus=topic_bus, environment=environment_manager,
+                                       observation_timeout=3, admission_timeout=10)
     environment_manager.decision_service = decision_service
     try:
         decision_management = DecisionManagement(decision_service, data_root, event_bus=event_bus,

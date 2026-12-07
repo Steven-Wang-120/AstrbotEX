@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
-from concurrent.futures import Future
+from concurrent.futures import Future, TimeoutError as FutureTimeout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -533,12 +533,84 @@ class DispatcherTests(unittest.TestCase):
             self.enabled('arm', ttl=5000)
             with patch.object(self.ledger, 'admit', side_effect=admit_then_expire):
                 snapshot = self.dispatcher.start(command('arm', 'slow-admit', lease=200)).result(5)
-        self.assertEqual(snapshot.status, ActionStatus.TIMED_OUT)
-        self.assertEqual(snapshot.held_resources, ('joint',))
+        self.assertEqual(snapshot.status, ActionStatus.REJECTED)
+        self.assertEqual(snapshot.held_resources, ())
         self.assertEqual(plugin.commands, [])
         events = [e for e in self.ledger.events().result(3) if e.command_id == 'slow-admit']
-        self.assertEqual([e.status for e in events if e.status in ('timed_out', 'rejected')], ['timed_out'])
-        self.assertFalse(self.dispatcher._gate)
+        self.assertEqual([e.status for e in events if e.status in ('timed_out', 'rejected')], ['rejected'])
+        self.assertFalse(self.dispatcher.blocked)
+
+    def test_success_commit_crossing_motion_lease_keeps_timely_success(self):
+        plugin = self.owner(resource="joint", max_duration=5000)
+        self.enabled("arm", ttl=5000)
+        cid = "slow-terminal-commit"
+        clock = [time.monotonic_ns()]
+        entered, release, scanned = threading.Event(), threading.Event(), threading.Event()
+        original_report = self.ledger.report
+        original_timeout = self.dispatcher._timeout_reason
+        def delayed_report(*args, **kwargs):
+            if args[2] == ActionStatus.SUCCEEDED:
+                entered.set()
+                if not release.wait(3):
+                    raise TimeoutError("test terminal commit latch")
+            return original_report(*args, **kwargs)
+        def observed_timeout(live, now):
+            reason = original_timeout(live, now)
+            if entered.is_set() and now > live.deadline_ns:
+                scanned.set()
+            return reason
+        try:
+            with patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', side_effect=lambda: clock[0]):
+                self.dispatcher.start(command("arm", cid, lease=3000)).result(3)
+                self.wait_status(cid, ActionStatus.ACCEPTED)
+                with patch.object(self.ledger, "report", side_effect=delayed_report), patch.object(
+                        self.dispatcher, "_timeout_reason", side_effect=observed_timeout):
+                    report = self.dispatcher.report(cid, OwnerBinding("arm", 3), ActionStatus.SUCCEEDED)
+                    self.assertTrue(entered.wait(2))
+                    clock[0] += 3_001_000_000
+                    self.dispatcher._wake.set()
+                    self.assertTrue(scanned.wait(2))
+                    self.assertFalse(report.done())
+                    self.assertFalse(self.dispatcher.blocked)
+                    release.set()
+                    result = report.result(3)
+                self.assertEqual((result.status, result.held_resources), (ActionStatus.SUCCEEDED, ()))
+                self.assertFalse(self.dispatcher.blocked)
+                self.assertEqual(len(plugin.commands), 1)
+        finally:
+            release.set()
+
+    def test_uncommitted_success_still_stops_at_original_attempt_deadline(self):
+        self.owner(resource="joint", max_duration=5000)
+        self.enabled("arm", ttl=5000)
+        cid = "stalled-terminal-commit"
+        clock = [time.monotonic_ns()]
+        entered, release = threading.Event(), threading.Event()
+        original_report = self.ledger.report
+        def stalled_report(*args, **kwargs):
+            if args[2] == ActionStatus.SUCCEEDED:
+                entered.set()
+                if not release.wait(3):
+                    raise TimeoutError("test terminal commit latch")
+                return Future()  # The durable receipt is unavailable.
+            return original_report(*args, **kwargs)
+        try:
+            with patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', side_effect=lambda: clock[0]):
+                self.dispatcher.start(command("arm", cid, lease=3000)).result(3)
+                self.wait_status(cid, ActionStatus.ACCEPTED)
+                with patch.object(self.ledger, "report", side_effect=stalled_report):
+                    report = self.dispatcher.report(cid, OwnerBinding("arm", 3), ActionStatus.SUCCEEDED)
+                    self.assertTrue(entered.wait(2))
+                    clock[0] += 60_001_000_000
+                    self.dispatcher._wake.set()
+                    self.assertTrue(self.wait_blocked())
+                    release.set()
+                    with self.assertRaises((TimeoutError, FutureTimeout)):
+                        report.result(2)
+                self.assertEqual(self.wait_status(cid, ActionStatus.TIMED_OUT).status, ActionStatus.TIMED_OUT)
+                self.assertFalse(self.dispatcher._gate)
+        finally:
+            release.set()
 
     def test_1000_real_dispatcher_sequences_two_owners_no_duplicate_start(self):
         # This is a state/count stress test; deadline behavior has dedicated tests.

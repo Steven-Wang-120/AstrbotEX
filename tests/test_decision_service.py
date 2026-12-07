@@ -535,28 +535,26 @@ class DecisionServiceTests(unittest.TestCase):
             self.assertFalse(service.status()["gate_open"])
             self.assertIn("persistent stop request failure", service.status()["stop_error"])
 
-    def test_observation_pagination_uses_one_total_budget_before_next_submission(self):
+    def test_observation_snapshot_uses_one_total_budget(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
         now, budgets = [0.0], []
-        class PageFuture(Future):
+        class ReadFuture(Future):
             def result(self, timeout=None):
                 budgets.append(timeout)
-                now[0] += 0.4
+                now[0] += 1.1
                 return super().result(timeout)
-        page = PageFuture()
-        page.set_result(tuple(SimpleNamespace(command_id=str(index)) for index in range(500)))
-        ledger = Mock(list_commands=Mock(return_value=page))
+        view = ReadFuture()
+        view.set_result(((), frozenset()))
+        ledger = Mock(execution_snapshot=Mock(return_value=view))
         service = DecisionService.__new__(DecisionService)
         service.actions = SimpleNamespace(ledger=ledger)
-        service._io_timeout = 1
+        service._observation_timeout = 1
         with patch("astrbot_ex.core.decision.service.time", SimpleNamespace(monotonic=lambda: now[0])):
             with self.assertRaisesRegex(TimeoutError, "observation read deadline"):
                 service._poll_rows()
-        self.assertEqual(ledger.list_commands.call_count, 3)
-        self.assertEqual(len(budgets), 3)
-        for actual, expected in zip(budgets, (1.0, 0.6, 0.2)):
-            self.assertAlmostEqual(actual, expected)
+        self.assertEqual(ledger.execution_snapshot.call_count, 1)
+        self.assertEqual(budgets, [1.0])
 
     def test_disabled_startup_recovery_remains_blocked_until_explicit_review(self):
         from astrbot_ex.core.actions.models import ActionCommand
@@ -785,13 +783,13 @@ class DecisionServiceTests(unittest.TestCase):
         def parked(**kwargs):
             entered.set()
             return pending
-        with patch.object(self.ledger, "list_commands", side_effect=parked):
+        with patch.object(self.ledger, "execution_snapshot", side_effect=parked):
             self.assertTrue(entered.wait(1))
             begin = time.perf_counter_ns()
             service.request_stop("sqlite_latch")
             self.assertFalse(service.status()["gate_open"])
             self.assertLess((time.perf_counter_ns() - begin) / 1e9, 0.1)
-            pending.set_result(())
+            pending.set_result(((), frozenset()))
 
     def test_explicit_review_clears_block_but_discards_pending_authorization(self):
         service = self.create(stop_proof=False)

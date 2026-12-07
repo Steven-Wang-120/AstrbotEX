@@ -16,7 +16,7 @@ TURN_FIELDS = frozenset({"task_schema_version", "operation", "ex_session", "task
 OWNER_FIELDS = ("ex_session", "task_id", "robot_id", "session_id", "user_id", "route_ref", "turn_id", "generation")
 BUSINESS_REJECTIONS = frozenset({"revision_conflict", "stale_ex_session", "unknown_action",
     "cancel_unsupported", "authorization_revoked", "goal_capacity", "request_capacity",
-    "duplicate_request_id_conflict", "task_authority_rejected", "decision_disabled"})
+    "duplicate_request_id_conflict", "task_authority_rejected", "decision_disabled", "stop_not_proven", "task_binding_unavailable"})
 
 
 class DecisionController:
@@ -176,20 +176,37 @@ class DecisionController:
             return self.capabilities()
         if method == "decision.goal.submit":
             payload = parsed.to_dict()
+            prepared = False
             try:
                 with self._lock, self.service._condition, self.service.goals._lock, self.interaction._lock:
                     self._check_admission(connection_id, parsed)
                     _, replay = self.service.goals._replay(parsed.request_id, "submit", payload)
                     revision = replay["revision"] if replay else self.service.goals.revision + 1
+                try:
+                    bound = None if replay else self.service.prepare_task_primitive(payload)
+                except Exception as exc:
+                    return GoalSubmitResult(False, parsed.request_id, parsed.ex_session, parsed.goal_id,
+                        self.service.goals.revision, "rejected", ValidationError(
+                        "task_binding_unavailable", "allowed_actions", str(getattr(exc, "code", exc))[:200])).to_dict()
                 # FULL/WAL write and capacity preflight never hold safety locks.
                 try:
                     self.journal.prepare_admission(payload, revision)
+                    prepared = True
                 except Exception:
                     self._journal_fault()
                     raise
                 with self._lock, self.service._condition, self.service.goals._lock, self.interaction._lock:
                     self._check_admission(connection_id, parsed)
-                    result = self.service.submit_goal(payload)
+                    _, replay = self.service.goals._replay(parsed.request_id, "submit", payload)
+                    if replay:
+                        result = replay
+                    elif bound is None:
+                        result = self.service.submit_goal(payload)
+                    else:
+                        try:
+                            result = self.service._submit_goal(payload, task_primitive=bound)
+                        except ValueError as exc:
+                            reject("task_binding_unavailable", "allowed_actions", str(exc)[:200])
                 try:
                     self.journal.confirm_admission(payload, result)
                 except Exception:
@@ -199,9 +216,16 @@ class DecisionController:
             except (ContractError, ActionContractError) as exc:
                 if exc.error.code not in BUSINESS_REJECTIONS and not exc.error.path.startswith("parameters"):
                     raise
-                return GoalSubmitResult(False, parsed.request_id, parsed.ex_session, parsed.goal_id,
+                result = GoalSubmitResult(False, parsed.request_id, parsed.ex_session, parsed.goal_id,
                     self.service.goals.revision, "rejected", ValidationError(exc.error.code, exc.error.path,
                     "Goal authorization rejected.")).to_dict()
+                if prepared:
+                    try:
+                        self.journal.confirm_admission(payload, result)
+                    except Exception:
+                        self._journal_fault()
+                        raise
+                return result
         if method in {"decision.goal.cancel", "decision.goal.renew"}:
             with self._lock, self.service._condition, self.service.goals._lock, self.interaction._lock:
                 check_ex_session(parsed.ex_session, self.service.goals.ex_session)

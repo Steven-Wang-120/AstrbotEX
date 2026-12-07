@@ -81,6 +81,8 @@ class _Live:
     cancel_deadline_ns: int = 0
     status: str = ActionStatus.ADMITTED
     delivered: bool = False
+    refused_before_delivery: bool = False
+    receipt_deadline_ns: int = 0
     actor_future: Future[Any] | None = None
     callback_finished_ns: int = 0
     stop_requested: bool = False
@@ -477,7 +479,7 @@ class ActionDispatcher:
                 raise RuntimeError("no trusted owner/context")
             self._check(command, context, owner, time.monotonic_ns())
             pending = _PendingStart(command, owner.binding,
-                                    received_ns + command.lease_ms * 1_000_000)
+                                    received_ns + min(command.lease_ms, 60_000) * 1_000_000)
             # This mapping only revokes unadmitted work. Ledger is the canonical
             # identity and conflict arbiter for every admitted command.
             self._pending.setdefault(command.command_id, []).append(pending)
@@ -525,6 +527,8 @@ class ActionDispatcher:
                     self._check(command, context, owner, time.monotonic_ns())
                 except (ContractError, RuntimeError, TimeoutError):
                     refused = True
+                    live.refused_before_delivery = True
+                    live.send_revoked = True
                 else:
                     refused = False
                     live.delivered = True
@@ -554,12 +558,16 @@ class ActionDispatcher:
 
     def _timeout_reason(self, live: _Live, now: int) -> str:
         """Called under _lock; expiry must not depend on watchdog queue order."""
-        if live.status in TERMINAL_STATUSES:
+        if live.refused_before_delivery or live.status in TERMINAL_STATUSES:
             return ""
         pending = self._timeout_pending.get(live.command.command_id)
         if pending:
             return pending
-        if now >= live.deadline_ns or (live.cancel_deadline_ns and now >= live.cancel_deadline_ns):
+        # A validated success revokes native sends before persistence. Its
+        # durable receipt may outlive the motion lease, within the original
+        # 60-second attempt budget; heartbeats never extend this budget.
+        deadline = live.receipt_deadline_ns or live.deadline_ns
+        if now >= deadline or (live.cancel_deadline_ns and now >= live.cancel_deadline_ns):
             return "action_deadline"
         return ""
 
@@ -656,6 +664,10 @@ class ActionDispatcher:
                         ref.outcome!='succeeded' or ref.requires_reconciliation for ref in refs):
                     raise ValueError('controlled segment results are not durably successful')
                 snapshot_facts = self._freeze_snapshot(live,status,refs)
+                if (status == ActionStatus.SUCCEEDED and not timeout_reason
+                        and not live.stop_requested and live.status not in TERMINAL_STATUSES):
+                    received_ns = live.deadline_ns - min(live.command.lease_ms, 60_000) * 1_000_000
+                    live.receipt_deadline_ns = received_ns + 60_000_000_000
         if timeout_reason and status != ActionStatus.TIMED_OUT:
             self._block(timeout_reason)
             expired = self._persist(command_id, ActionStatus.TIMED_OUT, timeout_reason)
@@ -697,7 +709,9 @@ class ActionDispatcher:
         try:
             snapshot = self.ledger.report(command_id, live.binding, status, reason_code=reason,
                                           details=details, stop_evidence=evidence,
-                                          snapshot=snapshot_facts).result()
+                                          snapshot=snapshot_facts).result(
+                max(0.0, (live.receipt_deadline_ns - time.monotonic_ns()) / 1e9)
+                if live.receipt_deadline_ns else None)
             stopped_failure = False
             if snapshot.status == ActionStatus.FAILED and not snapshot.held_resources:
                 proof = self.ledger.stop_proof(command_id, live.binding).result()
@@ -950,21 +964,15 @@ class ActionDispatcher:
     def review_stops(self) -> Future[tuple[ActionSnapshot, ...]]:
         """Explicit framework review after physical stop; never opens the gate."""
         def review() -> tuple[ActionSnapshot, ...]:
-            rows: list[ActionSnapshot] = []
-            cursor = ""
-            while True:
-                page = self.ledger.list_commands(after_id=cursor, limit=500).result()
-                rows.extend(page)
-                if len(page) < 500:
-                    break
-                cursor = page[-1].command_id
+            # One ordered authority read keeps the complete review within one
+            # queue round trip and observes reservations and proof after the same
+            # commit. Historical uncertainty must not multiply the I/O budget.
+            rows, proven = self.ledger.execution_snapshot().result()
             for row in rows:
                 if row.status in (ActionStatus.ADMITTED, ActionStatus.ACCEPTED, ActionStatus.RUNNING):
                     raise RuntimeError("live action remains")
                 if row.status in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED):
-                    proof = self.ledger.stop_proof(row.command_id,
-                                                   OwnerBinding(row.owner, row.generation)).result()
-                    if proof is None or row.held_resources:
+                    if row.command_id not in proven or row.held_resources:
                         raise RuntimeError("uncertain action lacks committed stop proof")
             if self.ledger.health.admission_blocked:
                 raise RuntimeError("ledger fault requires new recovered ledger")

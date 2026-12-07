@@ -149,6 +149,21 @@ class ActionPrompts:
             return False
 
     def bind_text(self, backend, instruction, *, draft=None, has_following=False):
+        return self._bind_actions(backend, instruction, draft=draft, has_following=has_following)
+
+    def bind_task(self, payload):
+        actions = payload["allowed_actions"]
+        if len(actions) != 1 or set(payload["parameters"]) != set(actions):
+            raise BindingError("single_bound_action_required")
+        aid = actions[0]
+        choice = {"action_id": aid, "params": payload["parameters"][aid]}
+        result = self._bind_actions(None, payload["goal_text_en"], selected=[choice])
+        bound = result.get("actions", [])
+        if len(bound) != 1 or bound[0]["dispatch_only"]:
+            raise BindingError("controlled_action_required")
+        return bound[0]
+
+    def _bind_actions(self, backend, instruction, *, draft=None, has_following=False, selected=None):
         if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 4000:
             raise ManagementError("invalid_action_instruction", 400)
         snapshot = self.snapshot()
@@ -164,7 +179,7 @@ class ActionPrompts:
             return {"state": "needs_input", "reason": "no_available_actions"}
         choices = [{key: row[key] for key in ("action_id", "description", "schema", "prompt", "dispatch_only")}
                    for row in eligible.values()]
-        output = backend.bind_actions(instruction, choices)
+        output = backend.bind_actions(instruction, choices) if selected is None else selected
         if not isinstance(output, list) or len(output) > MAX_ACTIONS or measure_json_budget(output) is not None:
             raise BindingError("invalid_model_action")
         if not output:
@@ -186,7 +201,7 @@ class ActionPrompts:
                             "dispatch_only": row["dispatch_only"], "action_key": row["action_key"],
                             "action_version": row["action_version"]})
         self.validate_binding(actions[-1])
-        return {"state": "ready", "actions": actions, "model": backend.config.model}
+        return {"state": "ready", "actions": actions, "model": backend.config.model if backend is not None else "task_planner"}
 
     def validate_binding(self, binding):
         if self.catalog.snapshot().revision != binding["catalog_revision"]:

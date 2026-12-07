@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from astrbot_ex.core.actions.ledger import OwnerBinding
 from astrbot_ex.core.decision.backends.structured import StructuredBackend
@@ -87,6 +87,73 @@ class PrimitiveDispatchTests(unittest.TestCase):
         self.provider.context.assert_not_called()
         self.provider.structured_context.assert_not_called()
         backend.decide.assert_not_called()
+
+    def test_bound_action_refreshes_after_slow_authority_read_and_sends_once(self):
+        service = self.make()
+        original_apply, original_poll, original_clock = service._apply, service._poll_rows, service._clock
+        elapsed = [0]
+        old = []
+        def slow_poll():
+            original_poll()
+            elapsed[0] += 2_100_000_000
+        def apply(snapshot, decision):
+            old.append(snapshot)
+            with patch.object(service, '_poll_rows', side_effect=slow_poll):
+                return original_apply(snapshot, decision)
+        with patch.object(service, '_clock', side_effect=lambda: original_clock()+elapsed[0]), \
+                patch.object(service, '_apply', side_effect=apply):
+            self.deliver(True)
+            self.assert_completed()
+        self.assertEqual(len(old), 1)
+        self.assertNotEqual(service._dispatch_snapshot.snapshot_id, old[0].snapshot_id)
+
+    def test_bound_refresh_rejects_authority_change_during_read(self):
+        service = self.make()
+        original_apply, original_poll = service._apply, service._poll_rows
+        def changed_poll():
+            original_poll()
+            service.config_revision += 1
+        def apply(snapshot, decision):
+            with patch.object(service, '_poll_rows', side_effect=changed_poll):
+                return original_apply(snapshot, decision)
+        with patch.object(service, '_apply', side_effect=apply):
+            self.deliver(True)
+            self.assertTrue(fixtures.wait_for(lambda: service.primitives.phase == 'rejected'))
+        self.assertEqual(service.primitives.reason, 'config_revision_changed')
+        self.assertEqual(self.plugins['arm'].commands, [])
+
+    def test_bound_refresh_rejects_goal_stop_during_read(self):
+        service = self.make()
+        original_apply, original_poll = service._apply, service._poll_rows
+        def stopped_poll():
+            original_poll()
+            service.request_stop('operator_during_authority_read')
+        def apply(snapshot, decision):
+            with patch.object(service, '_poll_rows', side_effect=stopped_poll):
+                return original_apply(snapshot, decision)
+        with patch.object(service, '_apply', side_effect=apply):
+            self.deliver(True)
+            self.assertTrue(fixtures.wait_for(lambda: service.primitives.phase == 'canceled'))
+        self.assertEqual(self.plugins['arm'].commands, [])
+
+    def test_model_response_is_not_refreshed_after_slow_authority_read(self):
+        from astrbot_ex.core.decision.backends import MockBackend
+        from tests.test_goal_manager import goal_payload
+        service = self.create(backend=MockBackend(kind='start'))
+        original_apply, original_poll, original_clock = service._apply, service._poll_rows, service._clock
+        elapsed = [0]
+        def slow_poll():
+            original_poll()
+            elapsed[0] += 2_100_000_000
+        def apply(snapshot, decision):
+            with patch.object(service, '_poll_rows', side_effect=slow_poll):
+                return original_apply(snapshot, decision)
+        with patch.object(service, '_clock', side_effect=lambda: original_clock()+elapsed[0]), \
+                patch.object(service, '_apply', side_effect=apply):
+            service.submit_goal(goal_payload(service.goals, 1, ('arm',)))
+            self.assertTrue(fixtures.wait_for(lambda: any(
+                d['reason_code'] == 'snapshot_age_expired' for d in service._decisions)))
+            self.assertEqual(self.plugins['arm'].commands, [])
 
     def test_stop_can_cancel_while_provider_resolves_a_fresh_target(self):
         self.make()

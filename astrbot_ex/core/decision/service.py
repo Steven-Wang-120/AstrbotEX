@@ -13,7 +13,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 
 from ..actions.dispatcher import DispatcherBusy
 from ..actions.ledger import LedgerBusy, LedgerClosed, LedgerFault, OwnerBinding
-from ..actions.models import ActionCommand, ActionStatus, ContractError, TERMINAL_STATUSES, validate_params
+from ..actions.models import ActionCommand, ActionStatus, ContractError, TERMINAL_STATUSES, measure_json_budget, validate_params
 from .backends import MockBackend
 from .primitive_pipeline import PrimitivePipeline
 from .goal_manager import GoalManager
@@ -38,7 +38,12 @@ class DecisionService:
     def __init__(self, action_service, *, backend=None, topic_bus=None,
                  environment=None, max_hz: float = 5, backend_timeout: float = 2,
                  max_snapshot_age_ms: int = 2000, io_timeout: float = 1,
+                 observation_timeout: float | None = None, admission_timeout: float | None = None,
                  clock_ns=time.monotonic_ns) -> None:
+        self._observation_timeout = io_timeout if observation_timeout is None else observation_timeout
+        self._admission_timeout = self._observation_timeout if admission_timeout is None else admission_timeout
+        if not (0 < self._admission_timeout < float("inf")):
+            raise ValueError("positive finite admission timeout required")
         if max_hz <= 0 or backend_timeout <= 0 or io_timeout <= 0:
             raise ValueError("positive decision timing limits required")
         self.actions = action_service
@@ -85,6 +90,8 @@ class DecisionService:
         self._last_instruction = None
         self._structured_primitives = None
         self._text_primitives = None
+        self._task_primitive = None
+        self._batch_history = {}
         self._primitive_owner = None
         self._primitive_reason = "primitive_provider_unavailable"
         self._primitive_request = None
@@ -162,6 +169,9 @@ class DecisionService:
             return receipt
 
     def _pipeline_for(self, goal):
+        plan = self._task_primitive
+        if plan is not None and goal is not None and plan.goal_revision == goal.revision and plan.owns(goal):
+            return plan
         if self._jetmax_step is not None and self._jetmax_step.owns(goal):
             return self._jetmax_step
         return self.primitives
@@ -169,14 +179,35 @@ class DecisionService:
     def submit_goal(self, raw) -> dict:
         return self._submit_goal(raw)
 
-    def _submit_goal(self, raw, *, pipeline=None) -> dict:
+    def prepare_task_primitive(self, raw):
+        with self._condition:
+            if not getattr(self.backend, "primitive_only", False):
+                return None
+            epoch, source = self.config_revision, self._text_primitives
+            if source is None:
+                raise ValueError("task_binding_unavailable")
+        binding = source.provider.bind_task(raw)
+        if source.provider.execution_params(binding) != raw["parameters"][binding["action_id"]]:
+            raise ValueError("task_binding_changed")
+        plan = PrimitivePipeline(self, source.provider, None, text_input=True)
+        plan.binding, plan.epoch, plan.phase = binding, epoch, "running"
+        plan.goal_id = raw["goal_id"]
+        plan.owned_goals.add(plan.goal_id)
+        plan.steps = [{"segment_id":raw["step_id"], "goal_id":plan.goal_id}]
+        return plan
+
+    def _submit_goal(self, raw, *, pipeline=None, task_primitive=None) -> dict:
         with self._condition:
             if self._closed:
                 raise RuntimeError("decision service closed")
             self._check_backend_switch()
             goal_id = raw.get('goal_id') if isinstance(raw, dict) else raw.goal_id
             if pipeline is None:
-                if getattr(self.backend, "primitive_only", False):
+                if task_primitive is not None and (task_primitive.epoch != self.config_revision
+                        or self._text_primitives is None or task_primitive.provider is not self._text_primitives.provider
+                        or self._instruction_busy_locked() or self._primitive_running is not None):
+                    raise ValueError("task_binding_unavailable")
+                if getattr(self.backend, "primitive_only", False) and task_primitive is None:
                     raise ValueError("bound_primitive_required")
                 if self.primitives is not None and goal_id in self.primitives.owned_goals:
                     raise ValueError("primitive_goal_id_reserved")
@@ -184,6 +215,9 @@ class DecisionService:
                     or pipeline.goal_id != goal_id):
                 raise RuntimeError("primitive_dispatch_changed")
             result = self.goals.submit(raw)
+            if task_primitive is not None:
+                task_primitive.goal_revision = result["revision"]
+                self._task_primitive = task_primitive
             if self.primitives is not None and pipeline is None:
                 self.primitives.cancel("superseded_by_goal")
             if self.goals.status()["phase"] in {"pending_cancel", "blocked"}:
@@ -512,36 +546,20 @@ class DecisionService:
             self._proven_uncertain = proven
 
     def _poll_rows(self) -> None:
-        # Ledger reads are bounded, on this worker only; status serves a cache.
-        # One total observation budget, independent of the B02 stop budget.
-        deadline = time.monotonic() + self._io_timeout
-        def read(submit):
-            if time.monotonic() >= deadline:
-                raise TimeoutError("decision observation read deadline")
-            future = submit()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("decision observation read deadline")
-            result = future.result(remaining)
-            if time.monotonic() >= deadline:
-                raise TimeoutError("decision observation read deadline")
-            return result
-        rows, cursor = [], ""
-        for _ in range(20):
-            page = read(lambda: self.actions.ledger.list_commands(after_id=cursor, limit=500))
-            rows.extend(page)
-            if len(page) < 500:
-                proven = set()
-                for row in rows:
-                    if row.status in {ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED}:
-                        proof = read(lambda: self.actions.ledger.stop_proof(
-                            row.command_id, OwnerBinding(row.owner, row.generation)))
-                        if proof is not None and proof.stopped is True and not row.held_resources:
-                            proven.add(row.command_id)
-                self._update_rows(tuple(rows), proven)
-                return
-            cursor = page[-1].command_id
-        raise RuntimeError("ledger_scan_capacity: B02 needs terminal retention/tombstones")
+        # Authority reads remain ordered behind the writer, with one total
+        # observation budget independent of admission and physical stop budgets.
+        deadline = time.monotonic() + self._observation_timeout
+        future = self.actions.ledger.execution_snapshot()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("decision observation read deadline")
+        rows, proven = future.result(remaining)
+        if time.monotonic() >= deadline:
+            raise TimeoutError("decision observation read deadline")
+        with self._lock:
+            if rows != self._rows:
+                self._dirty = True
+            self._rows, self._proven_uncertain = rows, proven
 
     def _current_rows(self, goal):
         result = []
@@ -667,6 +685,8 @@ class DecisionService:
                 raise RuntimeError("primitive_dispatch_changed")
             if pipeline.text_input:
                 pipeline.provider.validate_binding(pipeline.binding)
+                if pipeline is self._task_primitive and pipeline.provider.execution_params(pipeline.binding) != snapshot.goal["parameters"][pipeline.binding["action_id"]]:
+                    raise RuntimeError("task_binding_changed")
             candidates = [option for owner in snapshot.owners for option in owner["candidates"]
                           if option["kind"] == "start" and option["eligible"]
                           and option["action_id"] == pipeline.binding["action_id"]]
@@ -703,6 +723,32 @@ class DecisionService:
         self._queue_stop()
         self._record(snapshot, "decision_rejected", reason, decision=decision.to_dict())
 
+    def _reject_bound_dispatch(self, snapshot, pipeline, error) -> bool:
+        """Retire an unsent bound action through the proven durable failure path."""
+        with self._condition, self.goals._lock, self.actions.dispatcher._lock:
+            goal, _, phase = self.goals.current()
+            if (phase != "active" or goal is None or not pipeline.active or not pipeline.owns(goal)
+                    or goal.revision != snapshot.versions.goal_revision
+                    or goal.payload()["goal_id"] != snapshot.goal["goal_id"]
+                    or pipeline.steps[-1].get("action_submit_ns") is not None
+                    or self._current_rows(goal)):
+                return False
+            terminal = self.goals.reject_decision(goal.revision, "bound_dispatch_rejected",
+                                                 goal_id=snapshot.goal["goal_id"])
+            if terminal is None:
+                return False
+            diagnostic = {"kind": "bound_dispatch", "motion_admitted": False,
+                "snapshot_id": snapshot.snapshot_id, "failure_code": str(error)[:128]}
+            details = getattr(error, "details", None)
+            if isinstance(details, dict) and measure_json_budget(details) is None:
+                diagnostic["failure_details"] = copy.deepcopy(details)
+            self._decision_rejection = (terminal, diagnostic)
+            pipeline.phase, pipeline.reason = "rejected", diagnostic["failure_code"]
+            pipeline.steps[-1].update(state="rejected", reason=pipeline.reason)
+            self._queue_stop()
+            self._record(snapshot, "decision_rejected", "bound_dispatch_rejected", **diagnostic)
+            return True
+
     def _apply(self, snapshot, decision) -> None:
         try:
             if self.environment is not None:
@@ -711,6 +757,19 @@ class DecisionService:
         except Exception as exc:
             raise _ApplicationIOError(str(exc)) from exc
         with self._lock:
+            if decision is None:
+                # A bound action has no model response tied to the old options.
+                # Build its options after ordered I/O, without renewing the goal
+                # or accepting a different goal, binding or authority generation.
+                fresh = self.build_snapshot()
+                if fresh is None:
+                    raise RuntimeError("goal_authorization_expired")
+                for key, value in snapshot.versions.to_dict().items():
+                    if fresh.versions.to_dict()[key] != value:
+                        raise RuntimeError(f"{key}_changed")
+                if fresh.goal != snapshot.goal:
+                    raise RuntimeError("primitive_dispatch_changed")
+                snapshot = fresh
             selected = self._validate_response(snapshot, decision)
             catalog = self.catalog.snapshot()
             entries = {e["owner"]: e for e in catalog.entries}
@@ -803,9 +862,12 @@ class DecisionService:
             self._batches.append(batch)
         # Await the admissions outside every state/runtime lock. An admitted
         # future is not the plugin's later accepted/succeeded event.
+        # Admission receipts share one finite budget, independent of the
+        # motion lease that still revokes queued or running native commands.
+        admission_deadline = time.monotonic() + self._admission_timeout
         try:
             for cid, owner, generation, future in admitted:
-                row = future.result(self._io_timeout)
+                row = future.result(max(0.0, admission_deadline - time.monotonic()))
                 if row.status in {ActionStatus.REJECTED, ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED}:
                     raise RuntimeError("owner_rejected_or_uncertain")
         except Exception:
@@ -992,6 +1054,8 @@ class DecisionService:
         return True, ""
 
     def _instruction_busy_locked(self) -> str:
+        if self.goals.phase in {"blocked", "stopping"} or self.actions.dispatcher.blocked:
+            return "stop_not_proven"
         if self.primitives is not None and self.primitives.active:
             return "primitive_batch_active"
         if self._instruction_input is not None or self._instruction_running is not None:
@@ -1010,6 +1074,14 @@ class DecisionService:
     @property
     def primitives(self):
         return self._text_primitives if getattr(self.backend, "text_action_only", False) else self._structured_primitives
+
+    def batch_status(self, batch_id=None, plan_id=None):
+        with self._lock:
+            pipeline = self.primitives
+            current = pipeline.status() if pipeline else {}
+            if batch_id is None or (current.get("batch_id"),current.get("plan_id")) == (batch_id,plan_id):
+                return current
+            return copy.deepcopy(self._batch_history.get((batch_id,plan_id),{}))
 
     def configure_text_actions(self, provider):
         with self._condition:
@@ -1162,6 +1234,10 @@ class DecisionService:
 
     def _completion_for(self, goal):
         pipeline = self._pipeline_for(goal)
+        # A task-bound action still belongs to A.E.B. Its terminal result must
+        # pass through the durable task journal, rather than a batch callback.
+        if pipeline is self._task_primitive and pipeline is not None:
+            return self.completion_hook
         if pipeline is not None and pipeline.owns(goal):
             return pipeline.complete
         return self.completion_hook
@@ -1219,7 +1295,10 @@ class DecisionService:
             return
         rejection = (copy.deepcopy(self._decision_rejection[1])
             if self._decision_rejection is not None and self._decision_rejection[0] == terminal
-            and status == "failed" and reason in {"low_confidence", "backend_requested_replan"} else None)
+            and status == "failed" and reason in {"low_confidence", "backend_requested_replan",
+                                                 "bound_dispatch_rejected"} else None)
+        if reason == "bound_dispatch_rejected" and (rows or rejection is None):
+            return
         if status == "failed" and not failed_commands and rejection is None:
             return
         commands = []
@@ -1494,6 +1573,8 @@ class DecisionService:
             except (OSError, FutureTimeout, _ApplicationIOError, LedgerBusy, LedgerClosed, LedgerFault, DispatcherBusy):
                 raise
             except Exception as exc:
+                if self._reject_bound_dispatch(snapshot, pipeline, exc):
+                    return
                 with self._condition:
                     if pipeline.active and pipeline.owns(self.goals.current()[0]):
                         self.request_stop("bound_dispatch_rejected")
