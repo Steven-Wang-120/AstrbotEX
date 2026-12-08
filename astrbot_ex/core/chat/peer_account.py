@@ -49,11 +49,20 @@ class PeerRelayClient:
         return response.json()
 
     async def authenticate(self, origin):
-        challenge = await self.raw(origin, "/challenge", "POST", {"id": self.identity.id})
-        proof = f"astrc-relay-auth-v1\n{challenge['challenge_id']}\n{challenge['challenge']}\n{self.identity.id}".encode()
-        result = await self.raw(origin, "/session", "POST", {"card": self.identity.card(self.relay),
-            "challenge_id": challenge["challenge_id"], "signature": self.identity.sign(proof)})
-        self.tokens[origin] = result["access_token"]
+        # The relay hands out the ten-digit directory number on first contact, so
+        # sign the card again once it is known and the stored card carries it.
+        for _ in range(2):
+            challenge = await self.raw(origin, "/challenge", "POST", {"id": self.identity.id})
+            proof = f"astrc-relay-auth-v1\n{challenge['challenge_id']}\n{challenge['challenge']}\n{self.identity.id}".encode()
+            result = await self.raw(origin, "/session", "POST", {"card": self.identity.card(self.relay),
+                "challenge_id": challenge["challenge_id"], "signature": self.identity.sign(proof)})
+            self.tokens[origin] = result["access_token"]
+            number = result.get("uid")
+            if number and not self.identity.uid:
+                self.identity.uid = number
+                self.identity.save()
+                continue
+            return
 
     async def request(self, origin, path, method="GET", data=None):
         origin = self.origin(origin)
@@ -86,8 +95,10 @@ class PeerAccount:
         self.identity = PeerIdentity.load_or_create(data_root / "secrets" / f"chat-peer-{bot_id}.json", name)
         self.client = PeerRelayClient(self.identity, relay, allow_loopback=allow_loopback, client=client)
         self.relay = self.client.origin(relay)
+        self.client.relay = self.relay
         self.auto_accept, self.allow_loopback = auto_accept, allow_loopback
         self.online, self.last_error = False, ""
+        self.refreshed_at = 0.0
         with self.service.repository.transaction() as db:
             db.executescript('''
             CREATE TABLE IF NOT EXISTS peer_contacts(bot_id INTEGER,peer_id TEXT,user_id INTEGER,card TEXT,state TEXT,
@@ -189,14 +200,66 @@ class PeerAccount:
             if any(s["type"] not in {"text", "reply", "image", "file", "sticker"} for s in segments):
                 raise ChatError("unsupported_segment", "Unsupported private message segment")
 
+    def update_profile(self, changes):
+        """Rename the bot or replace its avatar/profile; the card is re-signed and republished."""
+        if not isinstance(changes, dict):
+            raise ChatError("invalid_profile", "Profile changes must be an object")
+        name = changes.pop("name", None)
+        profile = changes
+        try:
+            self.identity.update(name=name, profile=profile)
+        except ValueError as exc:
+            raise ChatError("invalid_profile", str(exc)) from None
+        config = self.root / "chat" / "peer-account.json"
+        if config.exists():
+            data = json.loads(config.read_text(encoding="utf-8"))
+            data["name"] = self.identity.name
+            temporary = config.with_suffix(".tmp")
+            temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(config)
+        # Drop the cached token so the next sync republishes the new signed card.
+        self.client.tokens.clear()
+        return self.status()
+
+    async def refresh_contacts(self):
+        """Pull updated names and avatars for accepted contacts from the directory."""
+        contacts = {r["peer_id"]: r for r in self.contacts()}
+        wanted = {}
+        for peer_id, contact in contacts.items():
+            card = json.loads(contact["card"])
+            if card.get("uid"):
+                wanted[card["uid"]] = peer_id
+        if not wanted:
+            return
+        try:
+            result = await self.client.request(self.relay, "/directory", "POST", {"uids": list(wanted)[:50]})
+        except RelayError:
+            return
+        for item in result.get("items", []):
+            peer_id = wanted.get(item.get("uid"))
+            card = item.get("card")
+            if peer_id is None or not isinstance(card, dict) or card.get("id") != peer_id:
+                continue
+            previous = json.loads(contacts[peer_id]["card"])
+            if previous.get("box_key") != card.get("box_key"):
+                continue
+            if canonical(card) == canonical(previous):
+                continue
+            with self.service.repository.transaction() as db:
+                db.execute("UPDATE peer_contacts SET card=? WHERE bot_id=? AND peer_id=?", (canonical(card).decode(), self.bot_id, peer_id))
+                db.execute("UPDATE users SET display_name=? WHERE id=?", (card["name"], contacts[peer_id]["user_id"]))
+                self.service._emit(db, [self.bot_id], "friend.updated", {"user_id": contacts[peer_id]["user_id"]})
+
     def status(self):
         with self.service.repository.transaction() as db:
             requests = [{"flag": r["flag"], "state": r["state"], "card": json.loads(r["packet"])["card"],
                          "comment": json.loads(r["packet"])["comment"]} for r in db.execute("SELECT * FROM peer_requests WHERE bot_id=? ORDER BY rowid DESC LIMIT 100", (self.bot_id,))]
         return {"enabled": True, "user_id": str(self.bot_id), "card": self.identity.card(self.relay),
+                "uid": self.identity.uid, "name": self.identity.name, "profile": self.identity.profile,
                 "contact_code": self.identity.contact_code(self.relay), "online": self.online, "error": self.last_error,
                 "auto_accept": self.auto_accept, "requests": requests,
-                "contacts": [{"id": r["peer_id"], "user_id": str(r["user_id"]), "name": json.loads(r["card"])["name"], "state": r["state"]} for r in self.contacts()]}
+                "contacts": [{"id": r["peer_id"], "user_id": str(r["user_id"]), "uid": json.loads(r["card"]).get("uid", ""),
+                              "name": json.loads(r["card"])["name"], "state": r["state"]} for r in self.contacts()]}
 
     async def sync_once(self):
         try:
@@ -258,6 +321,9 @@ class PeerAccount:
             if ack:
                 await self.client.request(self.relay, "/ack", "POST", {"items": ack})
             await self.flush_outbox(contacts)
+            if time.monotonic() - self.refreshed_at > 300:
+                self.refreshed_at = time.monotonic()
+                await self.refresh_contacts()
             self.online, self.last_error = True, ""
         except asyncio.CancelledError:
             raise

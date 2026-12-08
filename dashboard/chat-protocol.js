@@ -9,6 +9,31 @@ window.ChatAccountPage = (() => {
   const node = (tag, cls, text) => {const item=document.createElement(tag);if(cls)item.className=cls;if(text!==undefined)item.textContent=text;return item;};
   const button = (label, work) => {const item=node('button','btn btn-ghost btn-sm',label);item.type='button';item.addEventListener('click',()=>task(async()=>{item.disabled=true;try{await work();}finally{item.disabled=false;}}));return item;};
   const post = (path, body) => apiJson(path,{method:'POST',body:JSON.stringify(body)});
+  function paintAvatar(name, data) {
+    const item=$('chatAccountAvatar');
+    item.textContent=data?'':(name.trim()[0]||'A').toUpperCase();
+    item.style.backgroundImage=data?`url(data:image/jpeg;base64,${data})`:'';
+  }
+  async function shrinkAvatar(file) {
+    if(!file)return '';
+    const bitmap=await createImageBitmap(file);
+    const size=256, canvas=document.createElement('canvas');
+    canvas.width=canvas.height=size;
+    const scale=Math.min(size/bitmap.width,size/bitmap.height);
+    const w=Math.round(bitmap.width*scale), h=Math.round(bitmap.height*scale);
+    canvas.getContext('2d').drawImage(bitmap,Math.round((size-w)/2),Math.round((size-h)/2),w,h);
+    bitmap.close?.();
+    for(const quality of [0.82,0.7,0.55,0.4]){
+      const url=canvas.toDataURL('image/jpeg',quality), data=url.slice(url.indexOf(',')+1);
+      if(Math.floor(data.length*3/4)<=16*1024)return data;
+    }
+    throw new Error('头像压缩后仍超过 16 KiB，请换一张更简单的图片');
+  }
+  async function setAvatar(data) {
+    await post(accountBase+'/profile',{avatar:data});
+    await refresh();
+    notice('chatAccountStatus',data?'头像已更新':'头像已清除');
+  }
   const visible = () => document.visibilityState==='visible' && $('page-chat').getClientRects().length;
   function authState() {
     const allowed=ready();
@@ -24,6 +49,8 @@ window.ChatAccountPage = (() => {
     $('chatIdentitySummary').textContent=value.card?.name||'未创建';
     $('chatRelaySummary').textContent=value.enabled?(value.online?'已连接':'连接中'):'未配置';
     $('chatContactSummary').textContent=`${(value.contacts||[]).filter(item=>item.state==='accepted').length} 位已接受的联系人`;
+    $('chatAccountUid').textContent=value.uid||'待分配';
+    paintAvatar(value.card?.name||'A',value.profile?.avatar||'');
     $('chatAccountCard').value=value.contact_code||'';$('chatAccountFingerprint').textContent=value.card?.id||'';$('chatAccountCopy').disabled=!value.contact_code;
     if(!dirty&&value.enabled){$('chatAccountName').value=value.card.name;$('chatAccountRelay').value=value.card.relay;$('chatAccountAutoAccept').checked=value.auto_accept;}
     const pending=(value.requests||[]).filter(request=>request.state==='pending');
@@ -66,6 +93,7 @@ window.ChatAccountPage = (() => {
   function credentialChanged(){
     epoch++;account=null;dirty=false;loading=false;if(!initialized)return;
     $('chatAccountCard').value='';$('chatAccountFingerprint').textContent='';$('chatAccountCopy').disabled=true;
+    $('chatAccountUid').textContent='未分配';paintAvatar('A','');
     $('chatAccountRequests').replaceChildren(node('div','chat-empty small','应用管理凭据后读取好友申请'));
     $('chatAccountName').value='';$('chatAccountRelay').value='';$('chatAccountAutoAccept').checked=false;
     window.ChatDebugPage?.clear();authState();
@@ -82,6 +110,9 @@ window.ChatAccountPage = (() => {
     $('chatIdentityForm').addEventListener('input',()=>{dirty=true;});
     $('chatIdentityForm').addEventListener('submit',event=>{event.preventDefault();task(async()=>{const button=$('chatAccountSave');button.disabled=true;try{const value=await post(accountBase,{name:$('chatAccountName').value.trim(),relay:$('chatAccountRelay').value.trim(),auto_accept:$('chatAccountAutoAccept').checked});dirty=false;renderAccount(value);await refresh();notice('chatAccountStatus','机器人身份已保存');}finally{button.disabled=false;}});});
     $('chatAccountCopy').addEventListener('click',()=>task(async()=>{await navigator.clipboard.writeText($('chatAccountCard').value);notice('chatAccountStatus','已复制机器人名片');}));
+    $('chatAccountAvatarPick').addEventListener('click',()=>$('chatAccountAvatarFile').click());
+    $('chatAccountAvatarFile').addEventListener('change',event=>{const file=event.target.files?.[0];event.target.value='';if(!file)return;task(async()=>setAvatar(await shrinkAvatar(file)));});
+    $('chatAccountAvatarClear').addEventListener('click',()=>task(()=>setAvatar('')));
     $('chatContactForm').addEventListener('submit',event=>{event.preventDefault();task(async()=>{await post(accountBase+'/contacts',{code:$('chatAccountContact').value.trim()});$('chatAccountContact').value='';await refresh();notice('chatAccountStatus','联系人已添加');});});
     setInterval(()=>{if(visible()&&ready())task(refresh);},4000);
     window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});

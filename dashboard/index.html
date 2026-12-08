@@ -797,6 +797,15 @@
               <div class="chat-identity-layout">
                 <section class="panel">
                   <div class="chat-section-head"><div><h2>机器人身份</h2><p>用于接收 astrC 联系人与消息</p></div></div>
+                  <div class="chat-profile">
+                    <div class="chat-avatar" id="chatAccountAvatar">A</div>
+                    <div class="chat-profile-text">
+                      <span class="chat-overview-label">好友搜索 ID</span>
+                      <strong id="chatAccountUid">未分配</strong>
+                      <p class="small">astrC 里输入这 10 位数字即可搜到这台机器人</p>
+                      <div><button class="btn btn-ghost btn-sm" id="chatAccountAvatarPick" type="button">更换头像</button><button class="btn btn-ghost btn-sm" id="chatAccountAvatarClear" type="button">清除头像</button><input id="chatAccountAvatarFile" type="file" accept="image/png,image/jpeg,image/webp" hidden /></div>
+                    </div>
+                  </div>
                   <form id="chatIdentityForm" class="chat-form">
                     <label>昵称<input class="config-input" id="chatAccountName" maxlength="40" value="AstrBot" required /></label>
                     <label>聊天网络<input class="config-input" id="chatAccountRelay" type="url" placeholder="https://mail.example.org" required /></label>
