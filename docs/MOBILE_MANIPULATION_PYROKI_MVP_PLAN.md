@@ -6,7 +6,7 @@
 
 **模型位置分开记录：**已实现的 Laya 是 EX 动作选择后端，普通装配仅允许 disabled/shadow。第 14 节的控制端候选评分器仍是后续计划；EX 接入不能代替轨迹评分适配与物理执行验收，也不要求现在启动第二个模型服务。
 
-本仓库 `/home/sssxy/Projects/AstrbotEX` 保存 EX 核心、页面和通用 ROS 插件框架。下文 `sim/`、`ros2_ws/` 和控制配置属于后续 AstrEX 仿真项目；本轮没有创建或迁移这些目录。本文是后续项目 A/L/R/T/M 的派工规格，阅读不构成自动开工。
+本仓库保存 EX 核心、页面和通用 ROS 插件框架。下文 `sim/`、`ros2_ws/` 和控制配置属于后续 AstrEX 仿真项目；本轮没有创建或迁移这些目录。本文是后续项目 A/L/R/T/M 的派工规格，阅读不构成自动开工。
 
 ## 1. 已确认的需求
 
@@ -28,7 +28,7 @@
 
 履带等效模型与简单物体限制均已得到用户确认。首版采用移动到位后停稳操作，不加入边行驶边抓取。
 
-仓库的 [CartPole Step 4 报告](/home/sssxy/Projects/AstrEX_project_main/docs/CARTPOLE_STEP4_GUI_RESULT.md)已记录 `STEP4_GUI_MVP=PASS`。新项目可以复用其状态时间规则、单命令源、顺序执行和独立验收方法。不能把 CartPole 的 LQR 或 5 N 上限直接用于机械臂与底盘。
+CartPole 项目的 Step 4 报告已记录 `STEP4_GUI_MVP=PASS`（该报告不在本仓库）。新项目可以复用其状态时间规则、单命令源、顺序执行和独立验收方法。不能把 CartPole 的 LQR 或 5 N 上限直接用于机械臂与底盘。
 
 ## 2. 后续 MVP 要回答的问题
 

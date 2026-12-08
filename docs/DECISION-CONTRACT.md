@@ -1,9 +1,14 @@
 # B00 Decision Contract
 
-Status: B00 parser-backed wire, observation and backend-selection shapes are
-specified and under final cross-endpoint review. B02/B04 runtime ownership and
-B08 management API remain planned, not executable here. B00 does not execute
-actions, own runtime locks, or connect to ROS, hardware, transports, or cloud models.
+Status: B00 parser-backed wire, observation and backend-selection shapes.
+B00 does not execute actions, own runtime locks, or connect to ROS, hardware,
+transports, or cloud models.
+
+Scope: this file records the B00 snapshot. Statements marked *planned* describe
+the state at B00 delivery. B02 action runtime, B04 decision core, B07 backends
+and B08 management API have since been implemented; current behavior is
+described in [TECHNICAL.md](../TECHNICAL.md), [B04](B04-DECISION-CORE.md),
+[B07](B07-LAYA-BACKEND.md) and [B08](B08-DECISION-MANAGEMENT.md).
 
 ## Wire Boundary
 
@@ -91,7 +96,7 @@ defaulted fields even if the input omitted them unless explicitly noted.
 | `schema_version` | R; integer `1` |
 | `command_id`, `ex_session`, `goal_id`, `decision_id`, `owner`, `action_id` | R; IDs |
 | `goal_revision`, `plugin_generation` | R; sequence integers |
-| `operation` | R; `start|cancel|pause|resume` |
+| `operation` | R; `start\|cancel\|pause\|resume` |
 | `params` | R; JSON object; missing/null => `missing_params` |
 | `lease_ms` | R; integer `1..600000` |
 
@@ -152,7 +157,7 @@ B00 parser; response envelopes/semantics beyond admission are planned.
 |---|---|
 | `DecisionState.schema_version`, `ex_session`, `revision` | R; version `1`, ID, sequence integer |
 | `DecisionState.active_goal_id` + `active_phase` | O paired IDs/phase; only `active` with active goal; absent serializes as null |
-| `DecisionState.pending_goal_id` + `pending_phase` | O paired IDs/phase; pending phase `accepted|pending_cancel|blocked`; absent serializes as null; pending ID differs from active |
+| `DecisionState.pending_goal_id` + `pending_phase` | O paired IDs/phase; pending phase `accepted\|pending_cancel\|blocked`; absent serializes as null; pending ID differs from active |
 | `DecisionState.execution`, `event_seq` | O; JSON object `{}` and sequence integer `0` by default |
 | `EventsRequest.schema_version`, `ex_session`, `since_event_seq` | R version `1` and ID; O cursor integer `0..2**53-1`, default `0` |
 | `EventsReply.schema_version`, `ex_session`, `events`, `oldest_available_seq`, `latest_event_seq`, `resync_required` | All R on parse; version `1`, ID, list of events, two sequence integers, strict bool |
@@ -187,10 +192,10 @@ optional duration, cancel timeout, and `danger` in `low|medium|high`.
 | Action declaration field | Presence/type and constraint |
 |---|---|
 | `action_id`, `description`, `schema` | R; owner-prefixed qualified ID, nonblank description, validated object-root schema |
-| `operations` | R; nonempty unique list of `start|cancel|pause|resume` |
-| `resources`, `requires_runtime_state`, `requires_observations` | O; unique lists, default `[]`; known runtime states `idle|ready|running|paused|fault|finished` |
+| `operations` | R; nonempty unique list of `start\|cancel\|pause\|resume` |
+| `resources`, `requires_runtime_state`, `requires_observations` | O; unique lists, default `[]`; known runtime states `idle\|ready\|running\|paused\|fault\|finished` |
 | `max_duration_ms`, `cancel_timeout_ms` | O; if present `1..600000`; cancel operation *requires* cancel timeout, timeout without cancel is invalid |
-| `danger` | O; `low|medium|high`, default `low` |
+| `danger` | O; `low\|medium\|high`, default `low` |
 
 `requires_observations` names must resolve through manifest
 `observation_sources`. A real plugin manifest may also include `id`; when
@@ -332,7 +337,7 @@ Selected candidates are defensive copies.
 | `seq` | Integer `0..2**53-1` |
 | `received_monotonic_ns` | Integer `0..2**63-1` (not a 53-bit sequence) |
 | `age_ms` | Finite, nonnegative number; fractional values such as `12.5` accepted |
-| `health` | Exact `{status: ok|stale|error, reason_code: string 0..256}` |
+| `health` | Exact `{status: ok\|stale\|error, reason_code: string 0..256}` |
 | `data` | Original source-specific JSON object; deep copied, never renamed |
 
 Parsing a timestamp or age grants no freshness authority: EX must stamp trusted
@@ -423,8 +428,8 @@ until reconciliation. `ex_session` invalidates replies from a previous boot.
 
 ## B08/B02 Boundary Notes
 
-The planned management API has the exact twelve B08 paths below. HTTP/API
-implementation is outside B00.
+The management API has the exact twelve B08 paths below. HTTP/API
+implementation is outside B00 and lives in [B08](B08-DECISION-MANAGEMENT.md).
 
 | Method | Path |
 |---|---|
@@ -451,7 +456,7 @@ are assigned the `action_owner` capability (`runtime_kind=action`, category
 isolated from v2; new execution remains gate-closed by default pending B02
 implementation and authorization. Saving configuration, testing a backend,
 enabling decision mode, and starting the runtime are separate planned operations.
-B08 management is proposed, not yet an implemented secure deployment surface;
+B08 management was a proposal at B00 time and is now implemented;
 secret input must never be echoed in GET, SSE, logs or backups, and remote
 management needs an independently reviewed authorization boundary.
 
