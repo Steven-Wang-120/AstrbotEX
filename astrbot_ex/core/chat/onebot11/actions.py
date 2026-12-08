@@ -35,6 +35,7 @@ class ActionDispatcher:
             "get_friend_list": self._friends,
             "set_friend_add_request": self._friend_request,
             "get_stranger_info": self._stranger,
+            "set_self_profile": self._set_profile,
             "send_group_msg": self._send_group,
             "send_private_msg": self._send_private,
             "upload_private_file": self._upload_private_file,
@@ -76,6 +77,17 @@ class ActionDispatcher:
         if approve in ("true", "false"):
             approve = approve == "true"
         return account.resolve(params["flag"], approve)
+
+    def _set_profile(self, params):
+        account = getattr(self.service, "peer_account", None)
+        if account is None:
+            raise ChatError("not_configured", "Public chat account is not configured", 404)
+        allowed = ("name", "avatar", "bio", "gender", "region", "birthday", "homepage", "status")
+        changes = {key: params[key] for key in allowed if key in params}
+        if not changes:
+            raise ChatError("invalid_profile", "Provide at least one profile field", 400)
+        status = account.update_profile(changes)
+        return {"ok": True, "uid": status["uid"], "name": status["name"], "profile": status["profile"]}
 
     def _find_group(self, params: dict) -> dict:
         gid = str(entity_id(params["group_id"]))

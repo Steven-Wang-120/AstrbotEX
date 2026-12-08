@@ -38,7 +38,16 @@ class ChatLifecycle:
                     if row:
                         self.bot_id = row[0]
             if peer_relay:
-                self.configure_peer(peer_name, peer_relay, peer_auto_accept)
+                saved = json.loads(self.peer_config.read_text(encoding="utf-8")) if self.peer_config.exists() else None
+                if saved and saved.get("relay", "").rstrip("/") == peer_relay.rstrip("/"):
+                    # A name or avatar changed through the API must survive restarts,
+                    # so the saved account wins over the deployment environment.
+                    if bot_id is not None and bot_id != saved.get("bot_id"):
+                        raise ValueError("Configured OneBot account differs from the saved peer identity")
+                    self.bot_id = saved["bot_id"]
+                    self.configure_peer(saved["name"], peer_relay, saved.get("auto_accept", peer_auto_accept))
+                else:
+                    self.configure_peer(peer_name, peer_relay, peer_auto_accept)
             elif self.peer_config.exists():
                 config = json.loads(self.peer_config.read_text(encoding="utf-8"))
                 if bot_id is not None and bot_id != config["bot_id"]:
@@ -69,6 +78,7 @@ class ChatLifecycle:
                 raise ChatError("invalid_request", "Nickname must contain 1 to 40 characters")
             self.peer_account.identity.name = name.strip()
             self.peer_account.auto_accept = auto_accept
+            self.peer_account.client.tokens.clear()
         else:
             if self.bot_id is None:
                 with self.repository.transaction() as db:

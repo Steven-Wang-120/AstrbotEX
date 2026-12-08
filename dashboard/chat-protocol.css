@@ -82,3 +82,9 @@
 #page-connection .connection-communication-hint {margin:0 20px 20px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;color:var(--ink-2);font-size:12px;line-height:1.7;overflow-wrap:anywhere;}
 
 #page-chat .chat-copy-address {color:var(--accent);font-size:12px;}
+#page-chat .chat-profile { display:flex; gap:16px; align-items:flex-start; padding:14px; margin-bottom:18px; background:var(--bg-sunk); border-radius:10px; }
+#page-chat .chat-avatar { width:64px; height:64px; flex-shrink:0; border-radius:18px; background:var(--accent-soft); color:var(--accent); display:grid; place-content:center; font-size:24px; font-weight:700; background-size:cover; background-position:center; }
+#page-chat .chat-profile-text { display:grid; gap:4px; min-width:0; }
+#page-chat .chat-profile-text strong { font:600 15px var(--font-mono); letter-spacing:.04em; }
+#page-chat .chat-profile-text p { font-size:11px; color:var(--ink-3); }
+#page-chat .chat-profile-text > div { display:flex; gap:8px; margin-top:6px; }

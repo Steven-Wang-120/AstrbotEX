@@ -467,6 +467,8 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
                     result = chat.configure_peer(body["name"], body["relay"], body["auto_accept"])
                 elif chat.peer_account is None:
                     raise ValueError("Create the chat account first")
+                elif path == "/api/v1/ex/chat/account/profile" and body and set(body) <= {"name", "avatar", "bio", "gender", "region", "birthday", "homepage", "status"}:
+                    result = chat.peer_account.update_profile(body)
                 elif path == "/api/v1/ex/chat/account/contacts" and set(body) == {"code"}:
                     result = chat.peer_account.add_contact(body["code"])
                 elif path == "/api/v1/ex/chat/account/requests" and set(body) == {"flag", "approve"}:
