@@ -1,6 +1,6 @@
 # astrC 设备身份与加密邮箱协议
 
-协议 `astrc-mailbox/1`，修订 `2026-11-13.1`。astrC 真人与 EX bot 使用同一设备身份、名片和加密消息协议，支持文字、图片、文件和动静态表情包；EX 经 OneBot11 连接 Agent。原 `astr-chat/0.1-draft` 仅保留兼容联调，历史不会自动合并。机器人账号和管理见 [PEER_BOT.md](PEER_BOT.md)。
+协议 `astrc-mailbox/1`，修订 `2026-12-08.1`。astrC 真人与 EX bot 使用同一设备身份、名片和加密消息协议，支持文字、图片、文件和动静态表情包；EX 经 OneBot11 连接 Agent。原 `astr-chat/0.1-draft` 仅保留兼容联调，历史不会自动合并。机器人账号和管理见 [PEER_BOT.md](PEER_BOT.md)。本修订新增十位目录号码、资料名片（v2）和公开目录查询，见文末。
 
 ## 身份和联系人
 
@@ -40,9 +40,9 @@ image/sticker 只接受可解码的 PNG/JPEG/GIF/WebP，并匹配真实 MIME；�
 
 | 方法 | 路径 | 请求与行为 |
 | --- | --- | --- |
-| GET | `/health` | 协议、public_url、保留期、media=true、max_packet_bytes=16777216、max_attachment_bytes=8388608；不表示身份已连接 |
+| GET | `/health` | 协议、public_url、保留期、media=true、max_packet_bytes=16777216、max_attachment_bytes=8388608、directory=true、max_avatar_bytes=16384、card_versions=[1,2]；不表示身份已连接 |
 | POST | `/challenge` | `{id}` → `{challenge_id,challenge}`，60 秒、一次性 |
-| POST | `/session` | `{card,challenge_id,signature}` → `{access_token,expires_in:3600}` |
+| POST | `/session` | `{card,challenge_id,signature}` → `{access_token,expires_in:3600,uid}`；uid 为本人十位目录号码 |
 | PUT | `/allowed/{peer_id}` | 本人允许该联系人投递；重复调用幂等 |
 | DELETE | `/allowed/{peer_id}` | 本人撤销以后投递的许可；不删除已存邮件 |
 | POST | `/envelopes` | 发件人自身认证，提交已签名信封；201 表示已入邮箱 |
@@ -81,3 +81,22 @@ health 新增 `friend_requests:true` 能力，原消息信封及七字段名片�
 发送前先本机保存固定申请，重试不换 UUID/签名。接收人核对指纹后接受；主动添加名片的人也会先在自己的邮箱允许该联系人。申请只能由收件人处理，不能由第三者授权。已允许的联系人申请直接返回 approved；未知收件人404，伪造/篡改400。申请含公开名片和 comment，不是端到端加密消息，因此不在 comment 填写秘密。
 
 每人每分钟最多30申请，收件人最多100个待处理，总申请100000，7天惰性过期；申请继续使用32768字节HTTP上限。允许联系人仍限1000人。新增独立表，不改变旧信封/ACK；旧客户端可继续互加名片收发，不会自动发出新申请。新客户端如连接旧节点，会保留原互加流程；机器人自动加好友需要节点支持好友申请能力。
+
+## 目录号码与资料名片（修订 2026-12-08.1）
+
+设备身份仍是 Ed25519 公钥的 SHA-256 指纹；指纹只留在协议内部，作为签名、加密、去重和联系人的真实键。中继在身份首次 `/session` 时分配一个**十位数字目录号码**（`^[0-9]{10}$`，前导零有效，按字符串处理），并在 `identities` 表内与指纹永久绑定。号码只在中继内唯一：更换聊天网络可能得到新号码，与“换节点须重新分享名片”的既有约定一致。号码不能由客户端指定占用他人号码；同一指纹再次提交不同号码返回 409 `uid_conflict`。
+
+名片新增 v2：必填字段不变，可选 `uid`、`avatar`、`bio`(≤120)、`gender`(`u|m|f|o`)、`region`(≤40)、`birthday`(`MM-DD`)、`homepage`(https，≤200)、`status`(≤40)。v1 七字段名片继续有效；v2 出现未知字段即拒绝。`avatar` 为标准 Base64 图片，解码后不超过 16384 字节，须为 PNG/JPEG/WebP，建议 256×256 以内。字段缺省表示未填写，空字符串等同缺省；任何资料变更都由本人重新签名名片。
+
+首次认证时客户端还不知道号码，可提交不含 `uid` 的 v2 名片完成注册；`/session` 返回号码后，客户端应重签并再次认证，使中继保存带号码的名片。号码不参与消息加密，消息头与信封格式不变。
+
+目录查询是公开接口，不需要会话，用于“按号码加好友”：
+
+| 方法 | 路径 | 内容 |
+| --- | --- | --- |
+| GET | `/directory/{uid}` | `{uid,card}`；未注册 404 `unknown_uid`，格式错 400 `invalid_uid` |
+| POST | `/directory` | `{uids:[≤50]}` → `{items:[{uid,card}]}`，忽略未注册号码 |
+
+两接口按来源 IP 限流 60 次/分钟，返回中继当前保存的签名名片。因此知道号码的任何人都能读到该身份的公开资料；号码不是秘密，资料中不要填写敏感内容。客户端必须验证名片签名，并在名片自带 `uid` 与查询号码不一致时拒绝结果。
+
+兼容性：v1 客户端会拒绝 v2 名片（字段数不同），升级前无法与新客户端互加或读取其资料；已建立联系人的文字/附件收发不受影响，因为消息不使用名片字段。v1 中继不返回 `uid`，也不提供 `/directory`；新客户端遇到旧中继时退回名片互加流程。

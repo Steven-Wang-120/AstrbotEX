@@ -32,11 +32,17 @@ ASTREX_CHAT_ONEBOT_TOKEN=<shared-agent-token>
 
 身份密钥保存于 EX 数据根目录 `secrets/chat-peer-<bot_id>.json`，Unix 创建权限 0600；昵称、邮箱及策略保存在 `chat/peer-account.json`，联系人/消息/outbox 在聊天 SQLite 中。EX 服务端持有可用私钥和明文供 Agent 处理，其本机保护方式不同于 astrC 的密码加密 vault。只备份到受保护位置，不把私钥、管理凭据、OneBot token 或真实聊天加入版本库。换 EX 主机须迁移完整数据；配置更改不重新生成身份。已有账号不允许通过此界面直接改节点，节点迁移须另作显式处理。
 
+## 机器人自己的号码与资料
+
+中继为每个 EX 身份分配十位目录号码。管理页「聊天」页显示该号码；人在 astrC 的「添加好友」里直接输入号码即可搜到这台 bot，不必交换二维码或粘贴名片。号码只在本中继内唯一，换聊天网络后可能变化，此时需重新告知好友。
+
+Agent 可以自己改名字和头像：管理 API `POST /api/v1/ex/chat/account/profile`，或 OneBot 动作 `set_self_profile`，两者共用同一实现，参数均为 `{name?,avatar?,bio?,gender?,region?,birthday?,homepage?,status?}`。头像传标准 Base64，解码后不超过 16 KiB（PNG/JPEG/WebP）；字段传空字符串表示清除。修改后 EX 立即重签名片并清空令牌，下一次同步（≤2 秒）重新认证，把新名片写入中继目录；好友端每 5 分钟按号码刷新联系人资料，名称与头像随之更新。昵称、头像和资料都落盘保存，重启后不会被部署环境变量覆盖。
+
 ## OneBot 11
 
 参考本机 NapCat `network/websocket-client.ts`、`OB11FriendRequest.ts`、`SetFriendAddRequest.ts` 的协议边界；复用 EX 原有 ActionDispatcher 和反向 Universal WebSocket。包含 `X-Self-ID`、`X-Client-Role: Universal`、Bearer token、生命周期、心跳、重连，响应保留原样 `echo`。
 
-支持私聊文字和附件的 `send_private_msg` / `send_msg`、`get_msg`、`get_login_info`、`get_friend_list`、`get_stranger_info`、`get_status`。新申请上报 `post_type=request, request_type=friend, user_id, comment, flag`；处理动作 `set_friend_add_request(flag, approve)`；通过后上报 `notice_type=friend_add`。reply 可引用 EX 内已有消息，但引用结构不会跨网保留。语音、peer 群聊和远程撤回尚未实现，不声称 NapCat 全量兼容。
+支持私聊文字和附件的 `send_private_msg` / `send_msg`、`get_msg`、`get_login_info`、`get_friend_list`、`get_stranger_info`、`get_status`、`set_self_profile`。新申请上报 `post_type=request, request_type=friend, user_id, comment, flag`；处理动作 `set_friend_add_request(flag, approve)`；通过后上报 `notice_type=friend_add`。reply 可引用 EX 内已有消息，但引用结构不会跨网保留。语音、peer 群聊和远程撤回尚未实现，不声称 NapCat 全量兼容。
 
 image/sticker 映射 OneBot image（表情 sub_type=1），file 映射 file；入站附短期签名 URL。can_send_image=true，支持 get_image、get_private_file_url 和 upload_private_file。Agent 发附件接受受限 base64://，总量最多 8 MiB，不抓取任意 URL/本地路径。因此使用 file:// 发送文件的现有插件仍需适配，不能由这些能力推断全插件兼容。
 
@@ -50,8 +56,9 @@ image/sticker 映射 OneBot image（表情 sub_type=1），file 映射 file；�
 
 | 方法 | 路径 | 内容 |
 | --- | --- | --- |
-| GET | `/api/v1/ex/chat/account` | 账号状态、公开名片、联系人、待处理申请、OneBot 状态 |
+| GET | `/api/v1/ex/chat/account` | 账号状态、公开名片、目录号码、资料、联系人、待处理申请、OneBot 状态 |
 | POST | `/api/v1/ex/chat/account` | `{name,relay,auto_accept}` 创建/保存 |
+| POST | `/api/v1/ex/chat/account/profile` | `{name?,avatar?,bio?,gender?,region?,birthday?,homepage?,status?}` 修改自身资料并重签名片 |
 | POST | `/api/v1/ex/chat/account/contacts` | `{code}` 添加签名名片 |
 | POST | `/api/v1/ex/chat/account/requests` | `{flag,approve}` 处理申请 |
 | GET | `/api/v1/ex/chat/account/messages/{peer_id}` | 最近 50 条消息及附件元数据、发送时间和投递状态 |
