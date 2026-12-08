@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eo pipefail
+cd "$(dirname "$0")"
+source /opt/ros/humble/setup.bash
+source /home/jetmax/astrex/jetmax-joints-20261127/install/setup.bash
+export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export PYTHONPATH="$PWD:$PYTHONPATH"
+umask 077
+mkdir -p data/fixed_wrist evidence
+run=$(mktemp -d "$PWD/evidence/station.XXXXXXXX")
+exec flock -n data/fixed_wrist/capture.lock "${GEMINI_PYTHON:-$HOME/astrex/vision/yolo11n/.venv/bin/python}" scripts/fixed_wrist/nano_bridge.py --planner-socket "${1:?missing station socket}" --max-frames "${2:-0}" --events "$run/accepted.jsonl" --profile "$PWD/data/profiles/default/jetmax_real.json" --data-root "$PWD/data" --driver-config /home/jetmax/astrex/jetmax-joints-20261127/src/jetmax_joint_nodes/config/real.yaml

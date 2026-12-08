@@ -40,6 +40,9 @@ class LiveObservations:
             raise ObservationUnavailable("worldstate_unavailable")
         sample = LiveReading(copy.deepcopy(raw["snapshot"]), {}, dict(raw["received_monotonic_ns"]),
                              raw["session"], raw["generation"], policy or {})
+        if getattr(self, "decision_frames", None) is not None:
+            from astrbot_ex.fixed_wrist.binding import decorate
+            decorate(sample, self.decision_frames)
         if not include_images:
             return sample
         for camera, jpeg in raw["images"].items():

@@ -1,0 +1,30 @@
+# Supervised JetMax joint range calibration, 2026-12-02 (raw counts).
+# Evidence: deployment-evidence/joint-range-20261202.V5Ge3L/apply.8RLCpy/calibration.json
+# Per-axis command bounds only. Combined poses require clearance checks.
+profile_kind: real
+serial_device: /dev/ttyTHS1
+io_timeout_s: 0.05
+poll_period_s: 0.08
+feedback_max_age_s: 0.25
+goal_margin_s: 2.0
+joints:
+  arm_base:
+    limits:
+    - 35
+    - 970
+    tolerance_raw: 5
+    settled_ms: 400
+  arm_shoulder:
+    limits:
+    - 224
+    - 668
+    tolerance_raw: 5
+    settled_ms: 400
+  arm_elbow:
+    limits:
+    - 499
+    - 668
+    tolerance_raw: 5
+    settled_ms: 400
+  gripper:
+    limits: [0, 90]

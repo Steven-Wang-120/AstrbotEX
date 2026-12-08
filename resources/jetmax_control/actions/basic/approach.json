@@ -30,6 +30,16 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256
+        },
+        "track_session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "observation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
         }
       },
       "required": [

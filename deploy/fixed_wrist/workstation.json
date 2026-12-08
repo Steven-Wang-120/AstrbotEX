@@ -1,0 +1,27 @@
+{
+  "runtime_mode": "fixed_wrist_stdio",
+  "device": "cuda:0",
+  "weights_dir": "./weights",
+  "task": {
+    "file": "office-5cls.pt",
+    "sha256": "0e9a3714827d3414fb33322b8a2c23e72f65180470d4585e277d89324d1f7188",
+    "classes": [
+      "sim_block",
+      "cube"
+    ],
+    "imgsz": 416,
+    "conf": 0.25,
+    "iou": 0.45
+  },
+  "pads": {
+    "file": "best.pt",
+    "sha256": "5f2bf2b3ec632ef6c9a08693dd0aa6f1bbc5f6b20c4afb14db36bc40b5ae6a1c",
+    "classes": [
+      "gripper_left",
+      "gripper_right"
+    ],
+    "imgsz": 416,
+    "conf": 0.25,
+    "iou": 0.45
+  }
+}

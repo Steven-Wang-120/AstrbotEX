@@ -39,7 +39,7 @@
     "release_deg": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 89
+      "maximum": 90
     }
   },
   "required": [

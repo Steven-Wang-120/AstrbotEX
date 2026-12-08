@@ -1,0 +1,108 @@
+{
+  "axes": "base +X forward at zero yaw, +Y left, +Z up. Turntable origin is on its axis at the base datum.",
+  "wrist_image_size": [
+    null,
+    null
+  ],
+  "block_size_mm": [
+    null,
+    null,
+    null
+  ],
+  "photos": [],
+  "left_pad_lwh_mm": [
+    null,
+    null,
+    null
+  ],
+  "right_pad_lwh_mm": [
+    null,
+    null,
+    null
+  ],
+  "tcp_offset_mm": [
+    null,
+    null,
+    null
+  ],
+  "table_points_base_mm": [],
+  "gemini_views": [
+    {
+      "pose_id": "",
+      "split": "fit",
+      "turntable_deg": null,
+      "surveyed_base_mm": [],
+      "camera_xyz_mm": [],
+      "frame_keys": []
+    }
+  ],
+  "wrist_views": [
+    {
+      "pose_id": "",
+      "split": "fit",
+      "turntable_deg": null,
+      "tcp_base_mm": [
+        null,
+        null,
+        null
+      ],
+      "surveyed_base_mm": [],
+      "pixels": [],
+      "frame_keys": []
+    }
+  ],
+  "joint_reference_poses": [],
+  "gripper_gauges": [
+    {
+      "direction": "closing",
+      "command_deg": null,
+      "gap_mm": null,
+      "gap_px": null,
+      "frame_key": null,
+      "pose_id": "",
+      "split": "fit"
+    },
+    {
+      "direction": "opening",
+      "command_deg": null,
+      "gap_mm": null,
+      "gap_px": null,
+      "frame_key": null,
+      "pose_id": "",
+      "split": "fit"
+    }
+  ],
+  "gemini_offset_forward_left_up_mm": [
+    null,
+    null,
+    null
+  ],
+  "table_row_format": {
+    "pose_id": "",
+    "split": "fit",
+    "xyz_mm": [
+      null,
+      null,
+      null
+    ]
+  },
+  "joint_row_format": {
+    "pose_id": "",
+    "split": "fit",
+    "joint_deg": [
+      null,
+      null,
+      null
+    ],
+    "raw": [
+      null,
+      null,
+      null
+    ]
+  },
+  "fixture_origin_base_mm": [
+    null,
+    null,
+    null
+  ]
+}

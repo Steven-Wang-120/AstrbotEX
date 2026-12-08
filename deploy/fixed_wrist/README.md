@@ -1,0 +1,67 @@
+# 固定腕抓取候选部署
+
+工作站运行两个 YOLO 分割头、RGB-D 几何和固定腕 IK。Nano 保留原始曝光身份和单调时间，运行 EX、关节驱动及串行轨迹复核。夹爪使用 PWM2 绝对指令度，0° 为外开端，90° 为内合端。指令写入和实测开度分别记录。
+
+## 在 Nano 检查候选
+
+1. 在新目录解开 `nano.tar.gz`，运行 `sha256sum -c --quiet SHA256SUMS`。每次试验使用独立的数据目录。
+2. 读取 `data/profiles/default/jetmax_real.json`。初始模式为 `observe`。工作站使用包内同一份 `real.json`。
+3. 进入 Humble 环境并加载当前在线驱动的接口。设置 `ROS_DOMAIN_ID=0`、`ROS_LOCALHOST_ONLY=1` 和 `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`。
+4. 设置 `PYTHONPATH="$PWD:$PYTHONPATH"` 和 `ASTRBOTEX_DATA_DIR="$PWD/data"`。使用现场 EX 环境的 Python 运行 `scripts/fixed_wrist/probe_ex.py --seconds 10 readonly.jsonl`。此探针只启用 worldstate。
+5. 核对四路状态的来源、会话、容差和写入时间。旧驱动仍可提供运维遥测。候选在 ABI 不符时将控制用位置标成 unknown。
+6. 单独构建驱动时，先加载 `/opt/ros/humble/setup.bash`。在候选目录运行 `colcon build --base-paths driver-src --executor sequential --cmake-args -DBUILD_TESTING=OFF`。候选配置随包安装为 `config/fixed_wrist.yaml`。构建不会切换服务。切换时必须同时核对实际进程参数、接口覆盖路径、会话和已加载配置。
+
+## 获取双摄原图
+
+现场 icSpring 的稳定设备路径和实际发布话题已写入 profile。请用实物核对左右指垫。Gemini 使用序列号 CV2TC510009H，专用 RGB、对齐深度和 CameraInfo 共用帧头。记录机构姿态、桌面基准和相机频率。旧腕摄发布器在取帧后打时间戳；受控运行前需实测其缓冲及时间误差。
+
+相机空闲时，在 Nano 候选目录启动 Gemini 采集。使用具备 Orbbec SDK、OpenCV 和 Humble 的环境。设置 `PYTHONPATH="$PWD:$PWD/gemini:$GEMINI_SDK_PATH:$PYTHONPATH"`，再运行 `python scripts/fixed_wrist/publish_gemini.py --serial CV2TC510009H`。已有进程拥有设备时，先使用它的同步 RGB-D 输出，或安排独占采集窗口。
+
+在工作站解开 `station.tar.gz`。使用有 CUDA 的 PyTorch、Ultralytics 8.3.228、NumPy 和 OpenCV 环境。示例使用现场配置本机 SSH 别名 `jetmax`。
+
+```bash
+export PYTHONPATH="$PWD:$PYTHONPATH"
+python scripts/fixed_wrist/workstation.py --ssh jetmax --remote-root "$NANO_CANDIDATE" \
+  --weights weights --profile deploy/fixed_wrist/real.json --output "$NEW_RUN" --frames 16
+python scripts/fixed_wrist/review_video.py "$NEW_RUN" --fps 5
+```
+
+`NEW_RUN` 必须是新目录。去掉 `--frames` 可持续采集。SSH 在同一会话建立本机 Unix socket 转发，供 Nano 向工作站核对每段实际轴序。每路 MP4 并排显示原图和分割，`video-index.json` 可查原帧哈希与显示顺序。录像按指定帧率播放。曝光时间以帧记录为准。
+
+## 填写实测值
+
+复制 `survey.example.json`。用毫米填写测量表；运行 profile 的几何字段用米。所有照片关联机位、原始帧键、三个臂轴 raw 和拍摄方向。
+
+| 测量 | 填写方法 |
+|---|---|
+| 方块、夹爪和桌面 | 量方块长宽高。分别量两指垫有效长宽厚、夹持中点到固定工具基准的偏移、两垫连线方向。记录至少三个分散的桌面点和另一个留出点。 |
+| Gemini 安装 | 以转轴为水平原点，记录镜头向前、向左和向上的粗偏移。用两个以上实测转台角度观察多个已量方块角点。按相同顺序填相机点与基座点。另留独立姿态。 |
+| 腕部镜头 | 记录实际输出分辨率。每个视角至少记录六个可识别角点。用至少三个训练姿态和独立留出姿态，覆盖多个深度与倾角。记录曝光时 TCP 和转台角。 |
+| 三轴映射 | 在受控标定阶段记录多组已知关节角和 raw。肩、肘的角参考按固定腕 FK 的轴定义填写。保留独立姿态核对。 |
+| 开度和回差 | 对开、合两个方向分别量指垫净距。每档记录指令度、毫米、像素间距和帧键。留出中间档核对两条曲线。 |
+| 整臂净空 | 量连杆、相机支架和工具的保守外包半径。用 `keepout_boxes_m` 记录靠近行程的桌板、支架等实物包围盒，每项按 X/Y/Z 各填 [最小, 最大]。保留对应照片和可走 raw 区间。 |
+
+将 `split` 填为 `fit` 或 `holdout`，两组使用不同的 `pose_id`。在工作站分别运行以下命令，生成独立求解结果。
+
+```bash
+python scripts/fixed_wrist/calibrate.py survey.json optical-fit.json --section cameras
+python scripts/fixed_wrist/calibrate.py survey.json mechanical-fit.json --section mechanical
+```
+
+机械求解器输出已提供的尺寸、桌面、raw 映射与量规曲线。相机求解器输出刚体变换和留出误差。腕部横向毫米误差使用留出角点的深度。完整 TCP／基座对位仍须用量块核对。将实测结果、误差、清距、料位和经空载观察的动作参数填入两端相同 profile。用原始测量文件的 SHA-256 关联证据。
+
+## 受控动作验收
+
+完成只读对位后，先空载验证原生 Action 实际经过的中间姿态、停稳、取消和净空。确认加载的是同一套新接口与 0–90° 配置。工作站和 Nano 对每个新分段一致验算；下发时再次检查最老相关帧是否仍在 200 ms 内。面向 EX 的安装配置样例是 `deploy/fixed_wrist/basic.commissioned.json`。现场审批后启用这个 owner 并配置已量的 `action_defaults`、`action_limits`、`lift_profiles` 和放回区域，使用 StructuredBackend、C 组与既有可信通道。
+
+依次用“接近基座相机的方块”、“抓取基座相机的方块”和“放回 <料位>”提交单步命令。保留同一调用方与会话。每一步用 `execution.get` 核对终态事件和实际分段 Goal。标注双垫净距、微抬前后同一目标的表面高度、保持时长及放回后的开度。掉帧、换代、证据不足或重启导致交接失效时，按账本检查占用和原 Goal。夹爪 PWM 无回读，停止发送或程序退出后仍可能维持上次指令，实物阶段需现场监督卸载。
+
+### 20 mm 棋盘格
+
+使用原始方向的彩色图。每个平面指定一个矩形 ROI，避免让夹爪边缘和另一靶面进入同一子阵列。在工作站运行 `python scripts/fixed_wrist/checkerboard.py INPUTS.json NEW_OUTPUT`。输入格式如下。
+
+```json
+{"square_mm":20,"max_pnp_rms_px":1,"frames":[{"id":"base01","image":"frame-001/rgb.png","rgbd":true,"rois":{"A":[320,150,419,343]}},{"id":"wrist01","image":"camera1-005.jpg","frame_key":"wrist/<exposure_ns>","rois":{"W":[115,0,460,265]}}]}
+```
+
+坐标按原图像素填写，依次为左、上、右、下。输出包含子阵列角点、叠图、光学坐标位姿、重投影误差、配准深度与相邻角点实测间距。Gemini 输入需要同目录下有带哈希的 `capture.json` 和 `depth_m.npy`。腕摄内参未知时仅输出二维角点。重复棋盘格的可见子阵列原点应由现场标记与机械基准对应后再写入测量表。

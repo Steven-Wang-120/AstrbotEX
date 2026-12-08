@@ -101,6 +101,27 @@ class JetMaxBinder:
                 raise StepProblem("need_intent", "single_step_text_required")
             check_step_text(step_text)
             actions = self.catalog.actions
+            if (structured_action is None and getattr(self.backend, "structured_only", False)
+                    and "fixed_wrist" in (self.catalog.profile or {})):
+                profile = self.catalog.profile
+                region = profile["fixed_wrist"].get("fixture_id")
+                phrases = {"接近基座相机的方块": "approach", "抓取基座相机的方块": "grasp"}
+                if region:
+                    phrases["放回 " + region] = "place"
+                stage = phrases.get(step_text.strip())
+                if not stage:
+                    raise StepProblem("need_intent", "unknown_fixed_wrist_instruction")
+                aid = "jetmax_basic_actions." + stage + ".v1"
+                params = dict(profile.get("action_defaults", {}).get(aid, {}))
+                if stage == "place":
+                    params["destination_region_ref"] = region
+                else:
+                    front = reading.snapshot.get("cameras", {}).get("camera1", {})
+                    matches = [obj for obj in front.get("objects", []) if obj.get("label") == "方块"]
+                    if len(matches) != 1:
+                        raise StepProblem("need_intent" if matches else "wait_observation", "unique_block_required")
+                    params["target_ref"] = matches[0]["target_ref"]
+                structured_action = {"action_id": aid, "params": params}
             if structured_action is not None:
                 if not getattr(self.backend, "structured_only", False):
                     raise StepProblem("rejected", "structured_backend_required")

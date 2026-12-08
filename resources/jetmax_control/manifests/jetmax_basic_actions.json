@@ -88,6 +88,16 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256
+              },
+              "track_session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "observation_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
               }
             },
             "required": [
@@ -134,7 +144,9 @@
         "cancel"
       ],
       "requires_runtime_state": [],
-      "requires_observations": [],
+      "requires_observations": [
+        "fixed_wrist_targets"
+      ],
       "danger": "high",
       "max_duration_ms": 15000,
       "cancel_timeout_ms": 5000
@@ -174,6 +186,16 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256
+              },
+              "track_session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "observation_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
               }
             },
             "required": [
@@ -188,7 +210,7 @@
           "target_grip_deg": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 89
+            "maximum": 90
           },
           "lift_profile_ref": {
             "type": "string",
@@ -219,7 +241,9 @@
         "cancel"
       ],
       "requires_runtime_state": [],
-      "requires_observations": [],
+      "requires_observations": [
+        "fixed_wrist_targets"
+      ],
       "danger": "high",
       "max_duration_ms": 15000,
       "cancel_timeout_ms": 5000
@@ -268,7 +292,7 @@
           "release_deg": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 89
+            "maximum": 90
           }
         },
         "required": [
@@ -474,5 +498,16 @@
       }
     ]
   },
-  "observation_guide": "guide.md"
+  "observation_guide": "guide.md",
+  "observation_sources": {
+    "fixed_wrist_targets": {
+      "topic": "jetmax_basic_actions.fixed_wrist_targets",
+      "max_age_ms": 200,
+      "required_fields": [
+        "stream_id",
+        "frame_id",
+        "objects"
+      ]
+    }
+  }
 }

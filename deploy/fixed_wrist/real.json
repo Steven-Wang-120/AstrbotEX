@@ -1,0 +1,82 @@
+{
+  "sensor_origin": "real",
+  "vision_annotations_ready": false,
+  "camera_to_base": null,
+  "calibrated_workspace": null,
+  "action_limits": {},
+  "fixed_wrist": {
+    "mode": "observe",
+    "camera_serial": "CV2TC510009H",
+    "wrist_device": "/dev/v4l/by-id/usb-icSpring_icspring_camera-video-index0",
+    "driver_limits": {
+      "arm_base": [
+        35,
+        970
+      ],
+      "arm_shoulder": [
+        224,
+        668
+      ],
+      "arm_elbow": [
+        499,
+        668
+      ],
+      "gripper": [
+        0,
+        90
+      ]
+    },
+    "T_turntable_rgb": null,
+    "T_tcp_wrist": null,
+    "wrist_intrinsics": null,
+    "table_plane": null,
+    "block_size_m": null,
+    "geometry": null,
+    "raw_at_zero": null,
+    "raw_per_rad": null,
+    "transit_raw_box": null,
+    "tcp_box_m": null,
+    "tool_below_tcp_m": null,
+    "clearance_margin_m": null,
+    "surface_error_m": null,
+    "pad_overlap_margin_m": null,
+    "holdout_error_m": null,
+    "pad_size_m": null,
+    "gap_px_mm": null,
+    "close_deg_mm": null,
+    "open_deg_mm": null,
+    "step_mm": null,
+    "preload_mm": null,
+    "prelift_m": null,
+    "lift_m": null,
+    "hold_s": null,
+    "pressure_timeout_s": null,
+    "duration_ms": null,
+    "settle_raw": null,
+    "fixture_id": null,
+    "profile_evidence_sha256": null,
+    "preview_clearance_m": null,
+    "max_wrist_correction_m": null,
+    "max_camera_skew_ms": null,
+    "gap_error_mm": null,
+    "max_slip_m": null,
+    "release_deg": null,
+    "capture_timing_verified": null,
+    "wrist_header_frame": "astrex_usb_camera_optical",
+    "base_header_frame": "gemini305_CV2TC510009H_rgb_optical",
+    "aligned_depth_topic": "/jetmax_real/gemini305/fixed_wrist/aligned_z_m",
+    "aligned_depth_frame": "gemini305_CV2TC510009H_rgb_optical",
+    "driver_config_sha256": "c3dfccc5046c741389ec30c85d5f54337fda7531668db2b0803d60969e355db9",
+    "model_hashes": {
+      "task": "0e9a3714827d3414fb33322b8a2c23e72f65180470d4585e277d89324d1f7188",
+      "pads": "5f2bf2b3ec632ef6c9a08693dd0aa6f1bbc5f6b20c4afb14db36bc40b5ae6a1c"
+    },
+    "base_info_topic": "/jetmax_real/gemini305/fixed_wrist/camera_info",
+    "base_rgb_topic": "/jetmax_real/gemini305/fixed_wrist/rgb/compressed",
+    "return_tcp_z_m": null,
+    "pad_axis_tcp": null,
+    "wrist_rgb_topic": "/camera/color/image_raw/compressed",
+    "keepout_boxes_m": null,
+    "link_radii_m": null
+  }
+}

@@ -91,6 +91,7 @@ class _Live:
     #: loses its send permit before the ledger releases the parent's resources.
     send_revoked: bool = False
     deferred_reports: list[_ControlItem] = None
+    segment_frame: tuple[str, int] | None = None
 
 
 @dataclass
@@ -409,7 +410,18 @@ class ActionDispatcher:
                 return False
             return self._observations_fresh(live, owner, now)
 
-    def parent_send_permit(self, command_id: str, binding: OwnerBinding) -> bool:
+    def record_segment_frame(self, command_id: str, binding: OwnerBinding, port: str, stamp: int) -> None:
+        """Framework-only. Accept the current paired exposure for this running arm owner."""
+        with self._lock:
+            live = self._live.get(command_id)
+            if (not live or live.binding != binding or live.status != ActionStatus.RUNNING
+                    or live.command.action_id not in {"jetmax_basic_actions.approach.v1",
+                        "jetmax_basic_actions.grasp.v1", "jetmax_basic_actions.place.v1"}
+                    or not 0 <= time.monotonic_ns()-stamp <= 200_000_000):
+                raise ValueError("segment_evidence_unavailable")
+            live.segment_frame = (port, stamp)
+
+    def parent_send_permit(self, command_id: str, binding: OwnerBinding, *, port_id=None) -> bool:
         """B03 step 2: may a *new* native goal still be created for this parent?
 
         Same live facts and the same required-observation freshness as
@@ -437,6 +449,14 @@ class ActionDispatcher:
             now = time.monotonic_ns()
             if now >= live.deadline_ns or now >= live.context.expires_ns:
                 return False
+            if live.segment_frame is not None:
+                port, stamp = live.segment_frame
+                required = live.owner.manifest.by_id(live.command.action_id).requires_observations
+                # The original binding remains immutable. For the target source only,
+                # the measured frame of this segment supplies the new freshness proof.
+                if set(required) - {"fixed_wrist_targets"}:
+                    return False
+                return port_id == port and 0 <= now-stamp <= 200_000_000
             return self._observations_fresh(live, live.owner, now)
 
     def _enqueue(self, work: Callable[[], Any], *, priority: bool = False,                 start_id: str = "") -> Future[Any]:

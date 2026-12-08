@@ -74,6 +74,7 @@ class Job:
                         feedback(update)
                 state = ref.snapshot()
                 if state["state"] == state.get("durable_outcome") == "succeeded" and ref.result() is not None:
+                    self.last_segment_goal_id = getattr(ref, "goal_id", None)
                     return ref.result()
                 if state["state"] in ("aborted", "canceled", "expired", "rejected", "unavailable", "unknown"):
                     raise ValueError("segment_failed")
@@ -108,6 +109,8 @@ class Job:
         if self.profile.get("vision_annotations_ready") is not True or vision is None:
             raise ValueError("vision_annotations_pending")
         self.access["check_handoff"]()
+        if hasattr(vision, "execute_fixed_wrist"):
+            return vision.execute_fixed_wrist(self, name, params)
         if name == "search":
             parent = self
             class Views:
@@ -226,7 +229,7 @@ class ActionOwner:
             job.cancel()
             # Unproven physical stop keeps the parent's resources in the ledger.
             self.context.actions.report(cid,"unknown",reason_code="owner_interrupted",
-                                        details={"cause":str(exc)[:200]}).result(timeout=2)
+                                        details={"cause":str(exc)[:200], **({"segments": job.access["vision"].events} if hasattr(job.access.get("vision"), "events") else {})}).result(timeout=2)
         finally:
             with self.lock:
                 self.job=self.thread=None
