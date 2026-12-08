@@ -1,0 +1,36 @@
+{
+ "status": "passed",
+ "tested_at": "2026-12-08T13:22:00+00:00",
+ "relay": "https://orangepi5pro.tail8faf70.ts.net",
+ "deployed_image": "local/astrbotex:chat-profile-20261208",
+ "source_commit": "d4651044b71418864eed32a7c807d686f518fe67",
+ "bot_uid": "0420684464",
+ "relay_health": {
+  "directory": true,
+  "card_versions": [
+   1,
+   2
+  ],
+  "max_avatar_bytes": 16384
+ },
+ "checks": [
+  "session assigns a ten-digit uid and the stored card is re-signed with it",
+  "GET /api/v1/peer/directory/{number} returns the v2 card with uid and avatar",
+  "POST /api/v1/ex/chat/account/profile updates avatar/bio/status/region from the backend",
+  "the updated card is republished to the relay directory with a valid signature",
+  "a human client found the bot by number and the friend request was auto-accepted",
+  "the OneBot11 set_self_profile action shares the same update path"
+ ],
+ "source_sha256": {
+  "astrbot_ex/core/chat/peer_relay.py": "fadb647a747c278d19859829ac42eaaf4b155ea450e4604885ad7205a1100526",
+  "astrbot_ex/core/chat/peer_identity.py": "b4f0ebc5b7fef66338408b3c8e2e2a523c71048cb80e4c9a96cb208d9e4ad9e5",
+  "astrbot_ex/core/chat/peer_account.py": "b66efca58c36c124bd3fa89a09bd7b09975014bac91462fcb0f7aa0d53290193",
+  "astrbot_ex/core/api_server.py": "2ebd68d586d96d82c301d26e17c33407bd7319b5aad7d114407e4adfcf59664c",
+  "astrbot_ex/core/chat/onebot11/actions.py": "86f257c2c06bc2a0b70a63482d5a012028adad75b22aabe53f4eb2dd37c3a9f4"
+ },
+ "limitations": [
+  "Only chat modules were changed; the rest of EX is untouched",
+  "No model or third-party plugin was exercised, only the built-in /sid command",
+  "The avatar used for the check is a generated 256x256 test image"
+ ]
+}
