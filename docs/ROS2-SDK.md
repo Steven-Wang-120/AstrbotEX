@@ -94,7 +94,7 @@ Humble 的某些订阅 API 没有实际匹配数，返回 `null`；graph 数量�
 SSE 事件为 `environment_changed / ros_graph_changed / ros_endpoints_changed`，仅推送变更提示。
 网页合并请求、保护未保存草稿，重新可见或 SSE 重连后刷新；统计事件按配置限频。
 
-## 周期输入声明（本轮新增）
+## 周期输入声明
 
 订阅端口可声明持续数据健康策略。不声明与声明 `mode=off` 等价，旧 manifest 不需要修改：
 
@@ -117,7 +117,7 @@ SSE 事件为 `environment_changed / ros_graph_changed / ros_endpoints_changed`�
 周期检查只在 runtime `RUNNING`、端口 enabled、原生资源有效、环境处于 ros2 且 idle 时启用。
 idle / paused / fault、环境切换和插件卸载期间检查暂停，不报“相机掉线”。本功能不新增自动启停。
 
-## 端口健康 `data_health`（本轮新增）
+## 端口健康 `data_health`
 
 `status()` 原有 `state/status` 保持不变，新增 `data_health` 与 `diagnostics` 对象。
 `data_health` 枚举固定，不接受自定义值：
@@ -148,7 +148,7 @@ idle / paused / fault、环境切换和插件卸载期间检查暂停，不报�
 历史累计计数（`rx_received / rx_consumed / tx_*`）保留原语义，不因窗口切换清零；
 窗口只影响健康判定，不影响累计量。旧代次回调不能把新窗口判成 `receiving`。
 
-## 诊断快照、预检与事件（本轮新增）
+## 诊断快照、预检与事件
 
 `GET /api/v1/ex/environments/diagnostics` 返回只读缓存快照，普通 GET 不触发重新探测。
 固定字段：`schema_version`、`environment`、`collected_at`（墙钟，仅展示）、

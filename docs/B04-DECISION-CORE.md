@@ -2,7 +2,7 @@
 
 ## Runtime authority and integration
 
-`DecisionBackend.decide(snapshot: DecisionSnapshot) -> BackendDecision` is synchronous; `close()` must cooperatively release outstanding work. Types are the frozen `core.decision.models` models. MockBackend supports deterministic kind/owner choices, `entered`/`release` event latches, failure injection and close. B07 Jev/registry is now composed offline in this tree; no vendor API/paid call is made. The static immutable registry contains only `mock` and `jev`; imports/construction do not discover plugins or read a key.
+`DecisionBackend.decide(snapshot: DecisionSnapshot) -> BackendDecision` is synchronous; `close()` must cooperatively release outstanding work. Types are the frozen `core.decision.models` models. MockBackend supports deterministic kind/owner choices, `entered`/`release` event latches, failure injection and close. B07 Jev/registry is now composed offline in this tree; no vendor API/paid call is made. The static immutable registry contained only `mock` and `jev` at B04 delivery; `laya` was added later by B07. Imports/construction do not discover plugins or read a key.
 
 `build_server()` creates an instance-local DecisionService, connects runtime/environment lifecycle and exposes its cached state under existing runtime status `actions`. Defaults remain control_mode=legacy, decision mode=disabled, closed Dispatcher gate. No new public management/transport endpoint is added; B05/B08 must call trusted service methods after authenticating the caller. Changing mode does not start runtime or install a goal. Start runtime, enable decision evaluation, then submit new authorized goal are separate operations.
 

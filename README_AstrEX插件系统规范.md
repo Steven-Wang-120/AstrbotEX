@@ -1,20 +1,20 @@
-# AstrBotEX 插件系统规范
+# AstrEX 插件系统规范
 
 ROS 2 端口声明、`context.ros`、绑定配置、队列限制和退出钩子以
 [ROS 2 SDK 规范](docs/ROS2-SDK.md) 为准。ROS 能力与内部 TopicBus 并存。
 过去的设备插件已经归档；新插件从 `examples/ros2_echo` 开始，不迁移旧插件私建 ROS 节点的实现。
 
-本文档用于统一 `AstrBotEX` 当前插件系统的结构、语法、分类方式，以及后续插件间 `pub/sub` 的设计约定。
+本文档用于统一 `AstrEX` 当前插件系统的结构、语法、分类方式，以及后续插件间 `pub/sub` 的设计约定。
 
-当前目标不是复刻 ROS，而是做一套更轻、更适合智能救援项目的本地插件执行框架。
+当前插件总线保持轻量：进程内用 TopicBus 交换事实与状态，不自行复刻 ROS 的通信栈；需要和机器人生态对接时，走 `ros2.ports` 声明的原生 ROS 2 端口。两套机制并存，TopicBus 不因为 ROS 环境启用而改变。
 
 ---
 
 ## 1. 总体设计目标
 
-AstrBotEX 插件系统的目标是：
+AstrEX 插件系统的目标是：
 
-- 让视觉、感知、控制、决策能力以插件形式接入
+- 让视觉、感知、控制、决策、交互能力以插件形式接入
 - 让每一类插件职责清晰，不互相乱调用
 - 允许插件之间通过 `pub/sub` 交换事实和状态
 - 最终控制命令仍由 runtime 中央裁决，不允许多插件直接抢底盘
@@ -25,9 +25,9 @@ AstrBotEX 插件系统的目标是：
 
 ---
 
-## 2. 五类插件分类
+## 2. 六类插件分类
 
-当前插件系统统一分为五类：
+当前插件系统统一分为六类：
 
 ```text
 vision
@@ -35,6 +35,7 @@ perception
 control
 decision
 special
+interaction
 ```
 
 ### 2.1 `vision`
@@ -113,6 +114,21 @@ special
 - `trace_plugin`
 - `telemetry_plugin`
 
+### 2.6 `interaction`
+
+职责：
+
+- 麦克风采集与回声抑制
+- 扬声器播放与打断
+- 语音链路就绪状态汇总
+
+典型能力：
+
+- `mic_input`
+- `speaker_output`
+
+2.1–2.5 列出的“典型插件”沿用历史命名，仅用于说明分类，插件本身不在本仓库内。当前仓库只内置 `astrbotex_embedded_yolo_vision_plugin` 和 `examples/ros2_echo`。
+
 ---
 
 ## 3. 当前支持的 capability
@@ -120,6 +136,7 @@ special
 插件 `plugin.json` 中的 `provides` 当前支持：
 
 ```text
+action_owner
 motion_bridge
 vision_provider
 transport
@@ -130,11 +147,15 @@ policy_plugin
 skill_plugin
 tool_plugin
 trace_plugin
+mic_input
+speaker_output
+interaction_provider
 ```
 
 默认映射关系如下：
 
 ```text
+action_owner       -> 动作所有者（v2 动作插件，独立分类）
 vision_provider    -> vision
 motion_bridge      -> control
 transport          -> control
@@ -145,6 +166,9 @@ policy_plugin      -> decision
 skill_plugin       -> decision
 tool_plugin        -> decision
 trace_plugin       -> special
+mic_input          -> interaction
+speaker_output     -> interaction
+interaction_provider -> interaction
 ```
 
 说明：
@@ -171,6 +195,7 @@ plugins\perception\<plugin_id>
 plugins\control\<plugin_id>
 plugins\decision\<plugin_id>
 plugins\special\<plugin_id>
+plugins\interaction\<plugin_id>
 ```
 
 单个插件目录推荐结构：
@@ -237,7 +262,7 @@ plugins\special\<plugin_id>
   作者
 
 - `requires`
-  依赖 capability 或依赖插件的预留字段
+  依赖 capability 或依赖插件的预留字段。当前只写入清单并在状态中透出，不参与加载判断
 
 - `config_schema`
   Dashboard 配置 schema 文件路径
@@ -253,7 +278,7 @@ plugins\special\<plugin_id>
 
 ### 5.2 执行线程约定
 
-每个已加载插件对应一个由 AstrBotEX Core 管理的 `PluginActor` 线程。插件作者不直接创建或销毁线程。
+每个已加载插件对应一个由 AstrEX Core 管理的 `PluginActor` 线程。插件作者不直接创建或销毁线程。
 
 普通生命周期和业务方法会通过 Actor mailbox 投递，并在该插件线程中串行执行。需要持续读取阻塞设备的插件实现：
 
@@ -623,9 +648,9 @@ control.feedback
 
 ## 15. 当前推荐结论
 
-当前 AstrBotEX 插件系统推荐坚持以下几个约束：
+当前 AstrEX 插件系统推荐坚持以下几个约束：
 
-- 插件分类固定为五类：`vision / perception / control / decision / special`
+- 插件分类固定为六类：`vision / perception / control / decision / special / interaction`
 - topic 命名固定为：`plugin_id.message_name`
 - `plugin.json` 声明能力边界
 - `config.json` 保存运行期开关和订阅关系
@@ -633,4 +658,4 @@ control.feedback
 - 订阅交互用“两步选择”：先选插件，再选 topic
 - 所有控制动作最终由 runtime 中央裁决
 
-这套规范的目标不是做最复杂的系统，而是做最不容易乱、最适合你当前智能救援项目推进的系统。
+这套规范的目标不是做最复杂的系统，而是做最不容易乱、最容易在换机体时复用的系统。

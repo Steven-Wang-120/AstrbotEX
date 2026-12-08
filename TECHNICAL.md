@@ -1,6 +1,6 @@
-# AstrBotEX 技术文档
+# AstrEX 技术文档
 
-本文面向 AstrBotEX 的开发、集成与部署人员，记录当前代码中的接口契约、核心实现机制和配置项。项目定位、功能概览、启动方法与目录说明见 `README.md`，本文不重复这些入门内容。
+本文面向 AstrEX 的开发、集成与部署人员，记录当前代码中的接口契约、核心实现机制和配置项。项目定位、功能概览、启动方法与目录说明见 `README.md`，本文不重复这些入门内容。
 
 > 行为依据：源码、测试与跨仓库契约。旧 runtime/profile 章节保留 legacy 技术背景；decision 模式见下文及 [Laya 协议](docs/B07-LAYA-BACKEND.md)、[管理/页面](docs/B08-DECISION-MANAGEMENT.md)。旧无版本接口仅兼容，新集成优先 `/api/v1/ex`；所有 `/api/` 须管理 Bearer、loopback Host/同源 Origin，不能按旧样例推断匿名访问。
 
@@ -129,7 +129,7 @@ STT/TTS 优先经已就绪的 ZeroMQ 音频业务连接调用；启用 provider 
 
 ### 8. ZeroMQ 契约
 
-AstrBot 侧 A.E.B 使用 ROUTER socket，AstrBotEX 使用 DEALER peer。三个业务通道是独立的背压域：
+AstrBot 侧 A.E.B 使用 ROUTER socket，AstrEX 使用 DEALER peer。三个业务通道是独立的背压域：
 
 | 通道 | 默认端口 | 当前业务方法 |
 |---|---:|---|
@@ -144,7 +144,7 @@ Envelope 约束：
 - 响应使用 `kind=response`，并以 `reply_to` 关联请求 ID。
 - 音频和视觉消息可附加一个二进制 multipart frame。
 - 每个通道连接后独立发送 `system.hello`。
-- AstrBotEX 连接管理器的协议上限为 64 MiB；A.E.B 文档给出的通道默认上限为文字 8 MiB、音频 25 MiB、视觉 64 MiB，部署时以双方较小限制为准。
+- AstrEX 连接管理器的协议上限为 64 MiB；A.E.B 文档给出的通道默认上限为文字 8 MiB、音频 25 MiB、视觉 64 MiB，部署时以双方较小限制为准。
 
 YOLO 等视觉转发插件应把结构化 JSON 字段通过 `8766` 的 `vision.json.publish` 发送，不附加二进制帧；JPEG 原始字节通过 `8768` 的 `vision.jpeg.publish` 单独发送。A.E.B 默认分别保留最近 8 条 JSON 和 8 张 JPEG，并向 Bot 注册 `get_astrbotex_vision_json_buffer` 与 `get_astrbotex_vision_jpeg_buffer` 两个按需读取工具。JPEG 通道的元数据只用于帧关联，不应重复携带检测对象字段。
 
@@ -355,7 +355,7 @@ mic_input 插件原始音频
 
 命令行值优先于环境变量。
 
-### 18. AstrBotEX 环境变量
+### 18. AstrEX 环境变量
 
 | 参数 | 源码默认值 | 作用与注意事项 |
 |---|---|---|
@@ -370,7 +370,7 @@ mic_input 插件原始音频
 | `ASTRBOTEX_STT_ENABLED` | 空/关闭 | `true` 或 `1` 时创建 STT provider 代理 |
 | `ASTRBOTEX_TTS_ENABLED` | 空/关闭 | `true` 或 `1` 时创建 TTS provider 代理 |
 
-`.env.example` 还包含容器镜像、容器名、AstrBot Web/平台端口、MQTT 和 NapCat 等 compose 变量。这些变量由容器编排消费，不一定由 AstrBotEX Python 进程直接读取。
+`.env.example` 还包含容器镜像、容器名、AstrBot Web/平台端口、MQTT 和 NapCat 等 compose 变量。这些变量由容器编排消费，不一定由 AstrEX Python 进程直接读取。
 
 ### 19. `perception.json`
 
@@ -427,12 +427,14 @@ mic_input 插件原始音频
 
 ### 21. `plugins_state.json`
 
-默认路径：`profiles/default/plugins_state.json`。`enabled_plugins` 使用插件 ID 到布尔值的映射，控制发现后的默认加载状态。当前样例启用：
+默认路径：`profiles/default/plugins_state.json`。`enabled_plugins` 使用插件 ID 到布尔值的映射，控制发现后的默认加载状态。当前 profile 中标记为启用的四个插件：
 
 - `rescue_topic_can_controller_plugin`
 - `demo_trace_plugin`
 - `lidar_pose_plugin`
 - `astrbotex_ros2_vision_plugin`
+
+这四项是旧插件遗留的启用标记，对应插件目录已不在仓库内，因此不会被发现。仓库当前实际内置的只有 `plugins/vision/astrbotex_embedded_yolo_vision_plugin` 和 `examples/ros2_echo`，两者默认禁用。
 
 启用标记不保证插件可运行。插件目录、manifest、Python 依赖、系统库、设备权限和外部服务必须同时满足。插件的详细业务参数及 pub/sub 开关也会持久化在该 profile 状态中。
 
@@ -440,7 +442,7 @@ mic_input 插件原始音频
 
 默认位置为数据目录下的 `profiles/default/connections.json`。仓库可能不预置此文件；连接通过 API/Dashboard 创建后由运行时持久化。
 
-AstrBotEX 协议连接至少需要正确指定：
+AstrEX 协议连接至少需要正确指定：
 
 - 连接类型及端点地址。
 - `protocol_profile=astrbotex`。
@@ -467,7 +469,7 @@ AstrBotEX 协议连接至少需要正确指定：
 - HTTP 路径变更：同步检查 `astrbot_ex/core/api_server.py`、Dashboard 调用方和 `tests/test_api_server.py`。
 - Topic 或 manifest 变更：检查所有发布者、消费者、`LocalPluginManager`、插件状态 profile 和相关插件测试。
 - proposal/action 变更：检查上下文 TTL、动作 owner、参数 schema、必需 block、新鲜度和运行状态限制。
-- ZeroMQ envelope 或 method 变更：同时检查 AstrBotEX `ConnectionManager` 与 A.E.B 的 `zmq_transport.py`/README。
+- ZeroMQ envelope 或 method 变更：同时检查 AstrEX `ConnectionManager` 与 A.E.B 的 `zmq_transport.py`/README。
 - 环境变量和 profile 变更：同步检查 `.env.example`、`compose.yml`、默认 profile 和部署数据目录。
 - 快照格式或限值变更：同步检查 `SNAPSHOT_ROOTS`、`SnapshotLimits`、`manifest.json` 字段、版本家族校验、`tests/test_backup.py` 和 Dashboard 备份面板；放宽任何限值前先确认 ZIP 炸弹防护仍然成立。
 - 本文记录当前已实现行为；异步视觉上下文、稳定追踪和更多 VLM 帧处理能力应在实现与测试落地后再加入正式接口章节。
