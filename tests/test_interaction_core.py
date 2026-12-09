@@ -240,6 +240,21 @@ class InteractionCoreTest(unittest.TestCase):
                 mock_urlopen.assert_called_once()
                 self.assertEqual(result, expected_response)
 
+    def test_api_chat_and_private_planning_keep_distinct_aeb_routes(self) -> None:
+        transport = MagicMock()
+        self.core.business_connections = transport
+        transport.request_feature.return_value = ({"ok": True}, None)
+
+        for source, expected in (
+            ("api", {"source": "public_chat", "input_source": "api"}),
+            ("private_planning", {"source": "private_planning"}),
+        ):
+            with self.subTest(source=source):
+                self.core.send_text("hello", source=source)
+                channel, method, payload = transport.request_feature.call_args.args
+                self.assertEqual((channel, method), ("text", "interaction.message"))
+                self.assertEqual(payload["metadata"], expected)
+
     def test_send_text_emits_event_on_failure(self) -> None:
         delivered = []
         self.event_bus.subscribe(delivered.append)
