@@ -1,28 +1,59 @@
-# AstrBotEX
+# AstrEX
 
-决策技术入口：[Laya 协议与部署](docs/B07-LAYA-BACKEND.md)、[管理 API 与页面](docs/B08-DECISION-MANAGEMENT.md)、[来源与复验入口](docs/LOCAL_DEVELOPMENT_INTEGRATION_RESULT.md)。管理 HTTP 只监听 `127.0.0.1`，需要管理凭据；远程访问使用 SSH 隧道。
+把 LLM/VLM 的决策能力接入标准 ROS 2 系统的具身执行框架。
 
-2026-09 ROS 2 环境框架：在同一个 8765 Dashboard 的“06 环境”中切换普通/ROS 2，
-通过插件声明的端口收发 ROS 消息。见 [SDK 与 API](docs/ROS2-SDK.md)、
-[部署说明](docs/ROS2-DEPLOYMENT.md) 和 [验收记录](docs/ROS2-ACCEPTANCE.md)。
-过去的硬件插件已归档，本期只提供默认禁用的 `examples/ros2_echo` 新示例。
+AstrEX 位于推理模型与机器人底层控制之间：大脑负责理解与规划，小脑负责在候选动作中做选择，框架负责校验、授权、派发与停止证明。机器人侧不需要安装任何 AstrEX 组件，照旧是标准 ROS 2 节点与消息。
 
-AstrBotEX 是面向具身智能场景的本地运行时和执行中枢，以人形机器人室内服务任务（物品递送、环境整理等）为主要验证载体，通过插件化设计支持轮式机器人、机械臂等多种机体平台。项目探索 VLA（Vision-Language-Action）架构的工程化落地路径，构建"状态感知—任务推理—技能调度—执行反馈—计划调整"的具身智能调度闭环。
+[架构](#架构) · [特性](#特性) · [安装](#安装) · [快速开始](#快速开始) · [插件开发](#插件开发) · [通信](#通信) · [兼容性](#兼容性) · [文档](#文档)
 
-AstrBotEX 位于推理模型与机器人底层控制系统之间：推理模型（如通过 AstrBot 接入的 LLM/VLM）负责对话、多模态感知和任务规划，AstrBotEX 维护任务状态、校验推理输出并协调感知、交互、技能与设备插件，将开放式任务决策转化为可执行、可校验的技能调用；底层控制器负责实时 I/O、闭环控制和最终硬件保护。推理模型作为按需调用的规划与决策组件参与调度，而非直接控制硬件。
+## 架构
 
-## 项目定位
+```text
+                    用户指令 / 摄像头画面 / 任务请求
+                              |
+                              v
+        +-------------------------------------------+
+        |  大脑：LLM / VLM（经 AstrBot 接入）         |
+        |  意图理解、多模态感知、任务规划                |
+        +-------------------------------------------+
+                              |
+                    当前 Goal + 已绑定参数
+                              v
+        +-------------------------------------------+
+        |  小脑：决策后端 + 视觉模型                   |
+        |  Laya / mock / Jev，YOLO                  |
+        |  在给定候选中选择，不生成参数或下一步           |
+        +-------------------------------------------+
+                              |
+                        选中动作 + 置信度
+                              v
+        +-------------------------------------------+
+        |  AstrEX：校验、授权、派发、记账               |
+        |  ROS 2 端口、QoS、队列、安全限幅              |
+        +-------------------------------------------+
+                              |
+                    标准 ROS 2 topic / 原生消息
+                              v
+        +-------------------------------------------+
+        |  机器人：底盘、机械臂、相机、雷达、下位机        |
+        +-------------------------------------------+
+```
 
-大模型擅长理解开放式指令和制定任务级计划，但直接输出硬件命令存在安全性、实时性和可靠性风险。AstrBotEX 的职责是在语言智能与物理执行之间建立稳定边界，通过 Harness 化执行架构将推理模型的不确定输出转化为经过形式化校验的机器人技能调用，并基于执行反馈支持任务计划的局部修正、中断恢复与重新规划，形成推理与调度协同的具身智能闭环。
+| 层    | 职责                 | 当前实现                                   |
+| ---- | ------------------ | -------------------------------------- |
+| 大脑   | 语义理解、多模态感知、任务规划    | 经 AstrBot 接入的 LLM/VLM                  |
+| 小脑   | 候选动作选择、端侧视觉推理      | Laya（约 421M 参数编码器）、mock、Jev；YOLO 视觉插件  |
+| 执行框架 | 动作校验、授权、派发、记账、停止证明 | AstrEX runtime、Dispatcher、Actor、Ledger |
+| 设备层  | 实时控制、硬件保护          | 插件 + 机器人原有控制器或 ROS 2 节点                |
 
-系统中的主要职责划分如下：
+一次完整回合：
 
-- **推理模型层（如 AstrBot 接入的 LLM/VLM）**：承载对话、多模态感知、任务理解与高层任务规划。按需参与调度，接收执行反馈后进行计划调整。
-- **AstrBotEX 调度框架**：维护任务状态与运行时，汇总感知与世界信息，校验推理模型的动作提案（上下文有效性、参数合法性、观测时效性、运行状态约束），编排规则与技能，协调插件并执行本地安全约束。
-- **EXplugin 设备适配层**：适配摄像头、视觉模型、激光雷达、麦克风、扬声器、CAN 和 ROS2 等设备或协议，通过插件清单声明能力与动作。
-- **底层控制系统**：完成运动闭环、执行器控制和独立于上层软件的物理安全保护。
-
-推理模型只选择 AstrBotEX 当前允许的高层动作，不直接调用硬件插件。AstrBotEX 保有动作执行权，并结合现场状态、观测时效性和执行反馈决定提案是否可以执行，以及何时需要重新调用推理模型进行计划调整。
+1. 插件把视觉、雷达、遥测写入进程内 TopicBus，附时间戳与 `ttl_ms`。
+2. 框架合成世界状态，生成上下文（可用动作、参数 schema、观测新鲜度）与 `context_id`。
+3. 大脑给出当前步骤，小脑在候选中选择，返回 choice 与 score。
+4. 框架校验上下文有效期、动作所有权、JSON Schema、观测 TTL、运行状态，任一不通过则整轮拒绝。
+5. 通过的动作进入 Dispatcher，由插件 actor 执行，过程写入 Ledger。
+6. 失败或环境变化时，先关闭 gate、取得停止证明，再允许重规划；已完成的前缀不重放。
 
 ### 当前决策链路与任务边界
 
@@ -34,196 +65,164 @@ AstrBotEX 位于推理模型与机器人底层控制系统之间：推理模型�
 
 普通 Host 回复的去重边界是受支持的 buffered 消息路径中的一个逻辑结果，不是保证送达或每个物理消息包恰好一次；第三方强制 live/streaming、主动发送和直接 `event.send` 不在该保证内。详见 [技术说明](TECHNICAL.md#host-工具与公开回复边界)。
 
-## 核心特性
 
-### Harness 化执行架构与分层控制
+## 特性
 
-将推理模型、任务调度、设备控制三层解耦。推理模型仅选择 AstrBotEX 当前允许的高层动作，不直接调用硬件；AstrBotEX 通过统一运行时（Runtime）协调感知、规则、策略、技能和安全检查，形成可审查、可形式化验证的执行闭环。引入基于上下文的动作校验机制，依次验证上下文有效性、动作所有权、参数 JSON Schema 合法性、依赖观测的时效性（ttl_ms）和运行状态约束，从根本上规避推理模型输出不确定性带来的安全风险。
+- **双脑分工**：大脑只做规划，小脑只做选择，两者都不直接下发硬件指令。候选动作、参数与下一步由框架和 Host 绑定。
+- **标准 ROS 2 接入**：插件通过 rclpy 创建标准节点，收发标准消息类型，QoS 使用 ROS 自带的 `qos_check_compatible` 校验。`ros2 topic echo`、rviz 等常规工具可直接观察，对端无需安装 AstrEX。
+- **动作契约校验**：上下文有效期、动作所有权、参数 JSON Schema、观测 TTL、运行状态五项检查，不通过则整轮拒绝，不做部分执行。
+- **可证明的停止**：停止回执必须匹配 `operation_id + state=proven`。HTTP 200、本地 cancel 成功、健康检查通过都不构成证明，拿不到就标记 uncertain 并拒绝重启。
+- **插件热插拔**：六类插件目录，声明式 `plugin.json`，安装、启用、停用、改配置、卸载均可在 Dashboard 或 HTTP API 完成，无需重启服务。
+- **多平台**：Windows、Linux、Docker；amd64 与 arm64；ROS 2 Humble 与 Jazzy。换机体只需替换 control 与 perception 插件。
+- **实例快照**：`profiles` 与 `plugins` 打包为 `astrbotex-instance-snapshot` v1，支持跨机器迁移配置与插件状态。
 
-### 插件化与多机体通用性
-
-统一插件接口规范支持视觉、感知、交互、控制等6类插件的热插拔。每个插件通过声明式 manifest 定义能力、动作、配置 schema 和主题订阅，核心框架仅关注插件契约而不依赖具体硬件实现。这使得 AstrBotEX 可无缝适配人形机器人、轮式平台、机械臂等不同机体，开发者只需将控制程序封装成平台专用插件，无需修改核心代码，实现一次开发、多平台复用。
-
-### 时序一致性保证与观测时效性校验
-
-创新性地引入契约 ID（contract_id）、消息序号（seq）和时间戳（timestamp）机制，结合观测有效期（ttl_ms）和新鲜度标记（fresh），确保跨组件数据流的时序一致性和可追溯性。当推理模型基于过期观测做出决策时，AstrBotEX 的校验层能够拒绝该动作提案，防止"看到的"与"执行时"的环境不一致导致的安全事故。
-
-### 推理与调度协同闭环
-
-支持推理模型在任务开始、环境变化、技能失败和用户指令调整等条件下按需介入。将执行进度、失败原因和现场变化转化为推理反馈，支持任务计划的局部修正、中断恢复与重新规划，协调推理耗时与机器人持续执行之间的关系，兼顾任务响应效率与执行可靠性。
-
-## 功能特性
-
-### 运行时与任务编排
-
-- 统一管理任务的空闲、运行、暂停和故障状态。
-- 协调感知、规则、策略、技能、安全检查和运动输出。
-- 支持任务启动、停止、状态观察与故障事件记录。
-- 当关键组件缺失或运行异常时，以可诊断的状态呈现问题，避免无提示失败。
-
-### 感知与世界状态
-
-- 接入视觉、激光雷达和机器人遥测等信息源。
-- 将不同来源、不同时间的观测整理为统一世界状态。
-- 标记观测时间与有效性，避免高层决策依赖已经过期的数据。
-- 支持视觉目标与距离信息融合，并允许后续扩展更多传感器与场景模型。
-
-### 高层动作桥接
-
-- 向推理模型提供与当前现场状态相匹配的结构化上下文和可用动作。
-- 接收推理模型的高层动作提案，并检查动作是否存在、是否属于正确组件、当前状态是否允许以及所依赖的现场信息是否仍然有效。
-- 支持运行时自带动作和插件声明的业务动作。
-- 将语言模型的开放式输出约束为可审查、可验证的机器人操作。
-
-### 文字与语音交互
-
-- 统一处理文字消息、麦克风输入、语音识别、语音合成和扬声器播放。
-- 支持麦克风直接产出文本，或先采集音频再交给 AstrBot 侧语音服务识别。
-- 在机器人播报时协调麦克风采集，降低回声造成的重复识别。
-- 汇总语音服务、麦克风、扬声器和消息链路的就绪状态，便于现场排查。
-
-### 插件化设备接入
-
-- 通过插件清单声明插件身份、能力、入口、主题和可执行动作。
-- 支持插件发现、安装、启用、停用、配置和卸载。
-- 隔离插件任务，防止单个慢设备或异常插件直接阻塞整个运行时。
-- 通过统一消息总线连接感知、交互和控制插件，降低设备实现与核心逻辑的耦合。
-
-### 运动安全保护
-
-- 内置运动安全防护层，对运动意图执行多重检查和限幅。
-- 默认安全限值：线速度 0.35 m/s（vx, vy）、角速度 1.2 rad/s（wz）、动作持续时间 1000 ms。
-- 急停状态强制所有运动分量归零，非有限值（NaN、±inf）拦截整条运动意图。
-- 安全检查独立于底层控制器，提供多层防护。
-
-### 实例快照与备份
-
-- 支持运行时配置与插件状态的完整快照导出。
-- 快照范围覆盖 profiles 和 plugins 目录，格式为 astrbotex-instance-snapshot v1。
-- 提供 ZIP 格式的导入导出，支持跨环境的配置迁移与灾难恢复。
-- 内置防护机制应对 ZIP 炸弹、路径穿越等安全风险。
-
-### Dashboard 与运维
-
-- 提供随服务启动的 Web Dashboard。
-- 集中展示运行状态、事件、插件、视觉源、连接和交互组件状态。
-- 支持常见运行控制、插件管理、视觉源测试、连接管理和实例备份操作。
-- 适合开发联调、现场部署检查和故障定位。
-
-## 架构概览
-
-```text
-用户 / 聊天平台
-       |
-       v
-推理模型层（AstrBot 接入的 LLM/VLM）
-消息接入、多模态感知、任务规划、按需参与调度
-       |
-       v
-AstrBotEX 调度框架
-运行时、世界状态、动作校验、安全、交互、插件管理、Dashboard
-       |
-       v
-EXplugin 设备适配层
-摄像头 / 视觉模型 / 雷达 / 麦克风 / 扬声器 / CAN / ROS2
-       |
-       v
-底层控制器、传感器与执行器
-```
-
-### 分层原则
-
-1. **高层推理与本地执行分离**：推理模型负责"做什么"，AstrBotEX 负责判断"现在是否能做"和"由谁执行"。
-2. **硬件适配与核心逻辑分离**：设备差异由插件吸收，核心围绕稳定的能力边界工作。
-3. **任务控制与硬实时控制分离**：AstrBotEX 负责任务级编排，底层控制器负责实时闭环和物理保护。
-4. **状态先于动作**：动作必须建立在明确、有效的世界状态上，过期或不完整的信息不能被默认为安全。
-5. **可观测性贯穿运行过程**：运行状态、插件状态和关键事件可通过 Dashboard 统一检查。
-
-### 典型工作过程
-
-1. 设备插件采集视觉、雷达、音频或机器人状态。
-2. AstrBotEX 汇总现场信息，形成可供推理模型理解的世界状态、可用动作与观测时效性标记。
-3. 推理模型根据用户意图、现场上下文和机体能力进行任务规划，输出动作提案。
-4. AstrBotEX 校验动作提案（上下文有效性、动作契约、参数合法性、观测时效性、运行状态约束），将通过校验的动作交给对应运行时或插件。
-5. 控制插件和底层控制器完成实际执行，并把执行进度、失败原因和新状态持续反馈到系统中。
-6. 当环境变化、技能失败或需要重新规划时，AstrBotEX 将执行反馈转化为推理上下文，按需重新调用推理模型进行计划调整，形成调度闭环。
-
-## 快速开始
+## 安装
 
 ### 环境要求
 
-- Windows，或能够运行 Python/Docker 的 Linux 环境。
-- Python 3.12 或更高版本。
-- 若接入真实机器人，需要准备相应的 EXplugin、设备驱动，以及 ROS2、CAN 或音频运行环境。
-- 若需要自然语言与语音能力，需要准备 AstrBot 及 AstrBotEX 交互桥接插件。
+| 项         | 要求                                                      |
+| --------- | ------------------------------------------------------- |
+| Python    | 3.10 及以上                                                |
+| 操作系统      | Windows 10/11、Ubuntu 22.04 / 24.04                      |
+| ROS 2（可选） | Humble（Python 3.10）或 Jazzy（Python 3.12），解释器需与 ROS 二进制匹配 |
+| 容器（可选）    | Docker + Compose                                        |
+| 对话与语音（可选） | AstrBot 与 A.E.B 桥接插件                                    |
 
-### 本地运行
+### 从源码安装
 
-在 PowerShell 中执行：
-
-```powershell
-cd D:\Code\AstrBotEX
+```bash
+cd /path/to/AstrEX
 python -m pip install -e .
+```
+
+Python 包名与环境变量前缀分别是 `astrbot_ex` 和 `ASTRBOTEX_`，与项目名 AstrEX 不同。
+
+### Docker
+
+```bash
+docker compose up --build                                                      # 普通模式
+docker compose -f compose.yml -f compose.ros2.yml up -d --no-deps astrbotex    # ROS 2 模式
+```
+
+## 快速开始
+
+### 1. 启动服务
+
+```bash
 python -m astrbot_ex.core.api_server --host 127.0.0.1 --port 8765 --tick-hz 20
 ```
 
-也可以使用项目自带的启动脚本：
+Windows 也可使用 `.\scripts\run_api_server.ps1`。
 
-```powershell
-.\scripts\run_api_server.ps1
-```
-
-服务启动后，在浏览器中打开：
+### 2. 打开 Dashboard
 
 ```text
 http://127.0.0.1:8765/
 ```
 
-### Docker 运行
+Dashboard 与 HTTP 服务共用端口，管理接口默认只监听 loopback，需要管理凭据。
 
-```powershell
-cd D:\Code\AstrBotEX
-docker compose up --build
+### 3. 启用插件
+
+在插件页确认目标插件已被发现并启用。启用状态不代表可运行：插件目录、manifest、Python 依赖、设备权限与外部服务需同时满足。
+
+### 4. 接入 ROS 2（可选）
+
+在 Dashboard 的“06 环境”切换到 ROS 2 模式。普通模式只预加载搜索路径，不创建 ROS Context、不建节点、不占用 DDS 资源。
+
+Linux 原生部署：
+
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/python -m pip install -r requirements.txt
+source /opt/ros/humble/setup.bash
+cd ros_interfaces && colcon build --merge-install && cd ..
+bash scripts/run_ros2.sh
 ```
 
-容器编排文件包含 AstrBotEX 及其协作服务的部署示例。接入真实设备前，应根据目标机器检查容器网络、设备映射和外部服务是否可达。
+切换后先查看环境页的预检报告，确认 `rclpy`、RMW、overlay 与接口包状态，再进入下一步。
 
-### 首次启动检查
+### 5. 启动 runtime
 
-1. 确认 Dashboard 可以访问，运行状态和事件区域正常显示。
-2. 确认任务需要的插件已被发现并启用。
-3. 测试视觉源，确认能够获得符合预期的现场数据。
-4. 确认 AstrBot 交互链路以及文字、音频、视觉能力处于就绪状态。
-5. 确认麦克风、扬声器、雷达和控制插件与实际部署环境一致。
-6. 完成上述检查后再启动任务运行时，并优先在仿真或无动力环境验证行为。
+环境就绪不等于任务开跑。ROS 2 模式保存后会在下次启动时恢复，但 runtime 不会自动启动，需手动开始。首次验证建议在仿真或无动力环境完成。
 
-## 目录结构
+## 插件开发
 
-```text
-D:\Code\AstrBotEX
-|-- astrbot_ex\
-|   |-- core\                 # 核心运行服务与组件
-|   |   |-- providers\        # AstrBot STT/TTS 代理服务
-|   |   `-- backup.py         # 实例快照导出导入
-|   |-- interfaces\           # 插件能力边界定义
-|   `-- profiles\             # 随包提供的任务场景资料
-|-- dashboard\                # Web 运维界面
-|-- plugins\                  # 本地插件分类目录
-|   |-- control\              # 控制插件
-|   |-- decision\             # 决策插件  
-|   |-- interaction\          # 交互插件
-|   |-- perception\           # 感知插件
-|   |-- special\              # 特殊功能插件
-|   `-- vision\               # 视觉插件（内置 YOLO 插件）
-|-- profiles\default\        # 默认运行配置
-|-- scripts\                  # 启动、检查和辅助脚本
-|-- tests\                    # 自动化测试
-|-- compose.yml               # 容器编排示例
-|-- pyproject.toml            # Python 项目与依赖声明
-`-- README.md                 # 项目总体介绍与入门说明
+插件是适配不同机体的唯一入口。目录按职责分类，不按硬件分类：
+
+| 目录             | 职责                         | 典型能力                                         |
+| -------------- | -------------------------- | -------------------------------------------- |
+| `vision/`      | 相机、视觉模型桥接、检测结果标准化          | `vision_provider`                            |
+| `perception/`  | 雷达、定位、位姿、里程计、前向距离          | `telemetry_provider`                         |
+| `control/`     | 运动意图下发、协议编解码、CAN / 串口 / 总线 | `motion_bridge`、`transport`、`protocol_codec` |
+| `decision/`    | 规则、策略、技能、状态机               | `rule_plugin`、`policy_plugin`、`skill_plugin` |
+| `interaction/` | 麦克风、扬声器、语音链路               | `mic_input`、`speaker_output`                 |
+| `special/`     | 调试、追踪、诊断                   | `trace_plugin`                               |
+
+一个插件由目录加 `plugin.json` 构成。框架只承认清单中声明的能力与动作，仅实现 Python 方法不会自动注册为可用动作。
+
+```json
+{
+  "id": "ros2_echo",
+  "name": "ROS 2 通信示例",
+  "version": "0.1.0",
+  "entry": "main.py",
+  "provides": ["trace_plugin"],
+  "enabled_default": false,
+  "ros2": {
+    "schema_version": 1,
+    "ports": [
+      {"id": "text_in", "direction": "subscribe",
+       "message_types": ["std_msgs/msg/String"],
+       "default_topic": "/ex_demo/input",
+       "qos_preset": "reliable_volatile",
+       "queue": {"capacity": 8, "overflow": "reject_new"}},
+      {"id": "text_out", "direction": "publish",
+       "message_types": ["std_msgs/msg/String"],
+       "default_topic": "/ex_demo/output",
+       "qos_preset": "reliable_volatile"}
+    ]
+  }
+}
 ```
 
-### 插件说明
+对应实现（`examples/ros2_echo/main.py`）：
+
+```python
+class Plugin:
+    def __init__(self, context):
+        self.context = context
+
+    def on_load(self):
+        self.input = self.context.ros.subscribe("text_in")
+        self.output = self.context.ros.publisher("text_out")
+
+    def on_worker_step(self):
+        packet = self.input.get_nowait()
+        if packet is None:
+            time.sleep(0.01)
+            return
+        text = packet.message.data
+        self.context.topic_bus.publish_payload(
+            "ros2_echo.received", timestamp=time.time(),
+            source="ros2_echo", payload={"text": text})
+        if self.output.status()["resource_created"]:
+            message = self.output.new_message()
+            message.data = text
+            self.output.publish(message)
+```
+
+约束：
+
+- 每个插件由独立 actor 线程串行执行，默认单次调用超时 2 秒，慢设备不影响 runtime tick。
+- 高频 `on_tick` 会合并，避免邮箱堆积。
+- 插件发布事实，动作由 runtime 裁决，不允许多个插件同时下发运动指令。
+- 插件是受信代码，不是安全沙箱。
+- 有控制输出的插件需实现 `on_environment_deactivating` 并调用 `publish_stop()`；钩子失败标记 `quiesce_failed`，普通发送保持关闭。
+
+可参考的实现有两个：`examples/ros2_echo`（ROS 2 端口收发，默认禁用）与 `plugins/vision/astrbotex_embedded_yolo_vision_plugin`（YOLO 视觉，默认禁用）。旧硬件插件已归档。
+
+### 动作插件与接入
 
 移动抓取模拟插件仅用于自动化测试，不属于运行时自动发现的内置插件。协议说明见 [移动抓取测试夹具](tests/fixtures/mobile_manipulation/guide.md)。
 
@@ -249,6 +248,72 @@ A.E.B 手动同步目录时，在 `upper.capabilities.get` 中显式传入 `incl
 
 插件可通过 `create_primitive_provider(observations, registry)` 提供 `catalog`、`bind_structured(action)` 和 `execution_params(binding)`，并可选提供 `tool_definitions()`。绑定函数返回状态为 `ready` 的对象时必须给出该插件声明的 `action_id`；执行参数仍经 EX 原有动作准入检查。
 
+
+## 通信
+
+框架使用四条独立链路，职责不重叠：
+
+| 链路         | 范围             | 用途              | 关键约束                                                   |
+| ---------- | -------------- | --------------- | ------------------------------------------------------ |
+| TopicBus   | 进程内            | 插件发布观测、状态、事实    | 带 `seq` 与 `ttl_ms`，每主题保留最近 50 条                        |
+| ZeroMQ     | A.E.B ↔ AstrEX | 文字、音频、视觉三通道     | A.E.B 侧 ROUTER，EX 侧 DEALER，envelope `astrbotex-zmq` v1 |
+| HTTP + SSE | 本机管理面          | 状态、插件、环境、备份、事件流 | `/api/v1/ex`，默认监听 `127.0.0.1`，需 Bearer                 |
+| ROS 2 DDS  | 机器人网络          | 传感器输入、控制输出      | 插件声明端口，QoS 预设，队列上限，control lane 要求 runtime 运行中         |
+
+ZeroMQ 三个通道是独立背压域，不是单连接上的三个 topic：
+
+| 通道       | 默认端口 | 主要方法                                                                                                          |
+| -------- | ---: | ------------------------------------------------------------------------------------------------------------- |
+| `text`   | 8766 | `interaction.message`、`interaction.reply`、`bridge.context.get`、`bridge.proposal.submit`、`vision.json.publish` |
+| `audio`  | 8767 | `providers.status`、`stt.transcribe`、`tts.synthesize`                                                          |
+| `vision` | 8768 | `vision.jpeg.publish`、`vision.status`                                                                         |
+
+视觉数据分两路：检测结果以 JSON 走 8766，JPEG 原始字节走 8768 的二进制帧，各自独立缓冲。默认上限为文字 8 MiB、音频 25 MiB、视觉 64 MiB，部署时以双方较小值为准。
+
+ROS 2 侧不引入私有消息协议。插件在 `ros2.ports` 中声明消息类型、默认 topic、QoS 预设、队列上限与执行通道，框架使用 rclpy 创建标准节点。`execution_lane` 取 `sensor` / `general` / `control`，控制端口默认要求 runtime 处于运行状态。
+
+## 兼容性
+
+核心层不假设机体形态，差异集中在插件中。
+
+| 平台组合                                                | 部署形态                | 记录在案的验收                                             |
+| --------------------------------------------------- | ------------------- | --------------------------------------------------- |
+| Windows x64                                         | 普通模式 + Dashboard 联调 | 2026-11-03 全套 968 项：967 通过、1 项环境跳过                  |
+| JetMax（Ubuntu / Python 3.10 / Humble / Cyclone DDS） | 原生部署，host 网络        | 2026-11-03 全套 968 项全通过；Domain 0/73/74 各 2 轮无旁路观察者验收 |
+| Ubuntu 24.04 / amd64 / Jazzy / Python 3.12          | Docker              | 2026-09-24 131 项通过；QoS 修复后 5 项原生用例复验                |
+| 香橙派（Ubuntu 22.04 / arm64 / Humble）                  | Docker 镜像，host 网络   | 2026-09-24 131 项通过；宿主机节点与容器示例双向收发                   |
+
+两组数字范围不同：131 项是 2026-09-24 的 ROS 2 框架交付轮，968 项是 2026-11-03 的全量验收。不可相加，也不代表当前 HEAD 的测试数量。来源见 [docs/ROS2-ACCEPTANCE.md](docs/ROS2-ACCEPTANCE.md) 与 [acceptance/ros-diagnostics/jetmax-20261103/REPORT.md](acceptance/ros-diagnostics/jetmax-20261103/REPORT.md)。
+
+JetMax 现场另有一组本机通信配置模板 `deploy/ros2/jetmax-local/`（Domain 0 + localhost only + Cyclone），2026-10-30 单机验证，不自动启用，不可跨现场照抄。
+
+部署要点：
+
+- amd64 与 arm64 分别构建，不跨架构复制 `ros_interfaces/install`。
+- ROS 发行版由基础镜像的 `ROS_DISTRO` 决定，接口包与 entrypoint 同步。
+- 现场私有消息包通过 `ASTRBOTEX_ROS_OVERLAY` 只读挂载，网页只做检查，不执行 apt / pip / colcon。
+- 跨机部署时 `ROS_DOMAIN_ID`、网卡、防火墙与 RMW 配置必须与对端一致，且两端 RMW 实现相同。
+
+## 目录结构
+
+```text
+AstrEX/
+  astrbot_ex/
+    core/            运行时、插件管理、感知融合、安全、备份、HTTP 服务
+      decision/      决策后端（mock / jev / laya）、配置、停止证明
+      environments/  ROS 2 环境、端口契约、诊断
+    interfaces/      插件能力边界
+    profiles/        随包任务场景
+  dashboard/         Web 运维界面
+  plugins/           六类插件目录（当前仅内置 YOLO）
+  examples/ros2_echo ROS 2 端口收发示例
+  ros_interfaces/    Target 示例消息包
+  deploy/            部署模板与现场配置
+  docs/              设计、契约、验收记录
+  scripts/           启动与验证脚本
+  tests/             单元测试
+```
+
 ## 开发与测试
 
 ### 运行测试
@@ -271,12 +336,45 @@ python -B run_validation.py ex-offline --ex-checkout ../ex --aeb-checkout ../aeb
 
 详细的 HTTP API 接口、ZeroMQ 协议、插件开发规范、配置参数说明见 `TECHNICAL.md`。该文档与当前代码版本保持同步，包含完整的接口契约和实现机制说明。
 
+
+## 已知限制
+
+- 内置插件仅有 YOLO 与 `ros2_echo` 示例，真实机体插件需自行开发。旧 EXplugin 中的实现已归档，可作参考但不保证可直接部署。
+- 缺少 `rclpy` 与真实 DDS 的环境（Windows、mock）只能得到 `NOT_RUN`，单元测试通过不等于 ROS 通信通过。
+- 感知以同步 provider 读取为主；异步感知主题、稳定 track ID、VLM 快照工具尚未实现。
+- Laya 后端权重固定，训练数据覆盖英文合成业务工作流，机器人任务泛化需自行验证。
+- 实例快照只包含 `profiles` 与 `plugins`，不含源码、ROS 二进制或镜像。
+- 管理 HTTP 默认只监听 loopback。直接使用设备 IP 需显式配置 `ASTRBOTEX_HOST` 与 `ASTRBOTEX_MANAGEMENT_ORIGIN`，不接受 `0.0.0.0`。
+
+
+## 文档
+
+| 主题 | 文档 |
+|---|---|
+| HTTP API、ZeroMQ 契约、配置项、运行循环 | [TECHNICAL.md](TECHNICAL.md) |
+| 插件清单语法、能力槽、pub/sub 约定 | [插件系统规范](README_AstrEX插件系统规范.md) |
+| ROS 2 端口声明、队列、停止钩子、诊断 API | [docs/ROS2-SDK.md](docs/ROS2-SDK.md) |
+| 原生 / Docker 部署、预检、网络与 RMW | [docs/ROS2-DEPLOYMENT.md](docs/ROS2-DEPLOYMENT.md) |
+| 任务时限、停止证明与重规划 | [docs/TASK-ATTEMPT-RECOVERY.md](docs/TASK-ATTEMPT-RECOVERY.md) |
+| 决策契约、候选目录、低置信拒绝 | [docs/DECISION-CONTRACT.md](docs/DECISION-CONTRACT.md) |
+| Laya 后端身份、权重、owned / external | [docs/B07-LAYA-BACKEND.md](docs/B07-LAYA-BACKEND.md) |
+| 决策管理启停、完整停止证明 | [docs/B08-DECISION-MANAGEMENT.md](docs/B08-DECISION-MANAGEMENT.md) |
+| 验收记录与结果等级 | [docs/ROS2-ACCEPTANCE.md](docs/ROS2-ACCEPTANCE.md)、[docs/B02-ACCEPTANCE-MATRIX.md](docs/B02-ACCEPTANCE-MATRIX.md) |
+
 ## 相关项目
 
-AstrBotEX 与以下项目共同构成完整的 VLA/具身交互系统：
+| 仓库 | 角色 |
+|---|---|
+| `AstrBot-latest` | 消息平台、LLM/VLM 接入、工具系统 |
+| `A.E.B` | AstrBot 侧桥接插件，管理 HostTask 与 ZeroMQ 通道 |
+| `EXplugin` | 旧设备插件集合，已归档，仅作实现参考 |
+| `astrex-yolo` | YOLO 分割插件与 A.E.B 标记桥接 |
+| `AstrBotVLA-tests` | 跨仓系统验收 |
 
-- `D:\Code\AstrBot-latest`：AstrBot 主项目，承载消息平台、LLM/VLM 和工具系统。
-- `D:\Code\A.E.B`：AstrBot 侧的 AstrBotEX 交互桥接插件。
-- `D:\Code\EXplugin`：可部署的视觉、感知、语音和控制插件集合。
+## 使用与分发
 
-开发新能力时，应先明确它属于高层语言推理、本地任务执行、设备适配还是硬实时控制，再放入对应项目和职责层，避免跨层直接调用。
+本仓库不开源，未附带开源许可证。使用与分发请联系作者。
+
+---
+
+旧版 README 见 [README.legacy.md](README.legacy.md)。
