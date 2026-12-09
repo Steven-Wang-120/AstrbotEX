@@ -134,7 +134,8 @@ def _decode(raw):
     if data['last_review'] is not None:
         data['last_review'] = SegmentReview(**data['last_review'])
     saved = StoredSegment(**data)
-    if saved.review_state != ('resolved' if saved.outcome in TERMINAL_OUTCOMES else 'pending'):
+    resolved = saved.outcome in TERMINAL_OUTCOMES or saved.recovery_disposition == 'confirmed_not_sent'
+    if saved.review_state != ('resolved' if resolved else 'pending'):
         raise ValueError('inconsistent segment protocol state')
     for name in ('revision','attempt_seq','updated_monotonic_ns'):
         _integer(getattr(saved,name),name)
@@ -170,10 +171,6 @@ class SQLiteSegmentStore:
                         raise ValueError('integrity check failed')
                     if conn.execute('SELECT version FROM metadata').fetchall() != [(SCHEMA_VERSION,)]:
                         raise ValueError('unsupported segment schema')
-                    for parent, segment, goal, raw in conn.execute('SELECT parent_id,segment_id,goal_id,state FROM segments'):
-                        record = _decode(raw).record
-                        if (parent,segment,goal) != (record.parent_command_id,record.segment_id,record.goal_id):
-                            raise ValueError('segment index identity mismatch')
                     conn.execute('SELECT audit_seq,parent_id,segment_id,base_revision,material,review FROM reviews LIMIT 1')
                 finally:
                     conn.close()
@@ -210,7 +207,29 @@ class SQLiteSegmentStore:
             ''')
             if not conn.execute('SELECT 1 FROM metadata').fetchone():
                 conn.execute('INSERT INTO metadata VALUES (?)',(SCHEMA_VERSION,))
-            historical = conn.execute('SELECT count(*) FROM segments').fetchone()[0]
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                columns = {r[1] for r in conn.execute("PRAGMA table_info(segments)")}
+                if "settled" not in columns:
+                    conn.execute("ALTER TABLE segments ADD COLUMN settled INTEGER NOT NULL DEFAULT 0")
+                    # One migration from the old journal. A contradictory result always stays current.
+                    conn.execute("""UPDATE segments SET settled=1 WHERE
+                        (json_extract(state,'$.outcome') IN ('succeeded','aborted','canceled','rejected')
+                         OR json_extract(state,'$.recovery_disposition') IN
+                         ('confirmed_terminal','confirmed_not_sent','confirmed_stopped_without_result'))
+                        AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.parent_id=segments.parent_id
+                          AND r.segment_id=segments.segment_id AND json_extract(r.review,'$.verdict')='conflicting_outcome')""")
+                conn.execute("CREATE INDEX IF NOT EXISTS segments_work ON segments(settled,parent_id,segment_id)")
+                for parent, segment, goal, raw in conn.execute(
+                        "SELECT parent_id,segment_id,goal_id,state FROM segments WHERE settled=0"):
+                    record = _decode(raw).record
+                    if (parent,segment,goal) != (record.parent_command_id,record.segment_id,record.goal_id):
+                        raise ValueError("segment index identity mismatch")
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            historical = conn.execute('SELECT 1 FROM segments WHERE settled=0 LIMIT 1').fetchone()
             if historical:
                 # A diagnostic pending count is never permission to open motion.
                 # Group 2 must perform framework recovery before clearing this barrier.
@@ -317,6 +336,7 @@ class SQLiteSegmentStore:
             sql='SELECT parent_id,segment_id,state FROM segments WHERE insert_seq<=? AND (parent_id,segment_id)>(?,?)'
             args=[upper,*after]
             if parent is not None: sql+=' AND parent_id=?'; args.append(parent)
+            if kind=='current': sql+=" AND settled=0"
             if kind=='pending': sql+=" AND json_extract(state,'$.review_state')='pending'"
             sql+=' ORDER BY parent_id,segment_id LIMIT ?'; args.append(limit+1)
             rows=conn.execute(sql,args).fetchall()
@@ -327,6 +347,7 @@ class SQLiteSegmentStore:
         return self._submit(work)
 
     def list_all(self, *, limit=100, cursor=None): return self._page('all',None,limit,cursor)
+    def list_current(self, *, limit=100, cursor=None): return self._page('current',None,limit,cursor)
     def list_pending(self, *, limit=100, cursor=None): return self._page('pending',None,limit,cursor)
     def list_for_parent(self, *, parent_command_id, limit=100, cursor=None):
         _text(parent_command_id,'parent')
@@ -361,14 +382,24 @@ class SQLiteSegmentStore:
                 conn.execute('UPDATE reviews SET review=? WHERE audit_seq=?',(_encode(review),seq))
                 self._put(conn,replace(old,last_review=review,revision=expected_revision+1,
                                        updated_monotonic_ns=at_monotonic_ns))
+                conn.execute("UPDATE segments SET settled=0 WHERE parent_id=? AND segment_id=?",
+                             (parent_command_id,segment_id))
                 with self._guard: self._health=replace(self._health,blocked=True)
                 return SegmentConflict('contradictory terminal result saved; review required')
             new=replace(old,outcome=outcome,outcome_reason=reason,
                         review_state='resolved' if outcome in TERMINAL_OUTCOMES else 'pending',
                         revision=expected_revision+1,updated_monotonic_ns=at_monotonic_ns)
             self._put(conn,new)
+            if outcome in TERMINAL_OUTCOMES:
+                self._settle(conn, parent_command_id, segment_id)
             return new
         return self._submit(work)
+
+    @staticmethod
+    def _settle(conn, parent, segment):
+        conn.execute("""UPDATE segments SET settled=1 WHERE parent_id=? AND segment_id=? AND NOT EXISTS
+            (SELECT 1 FROM reviews WHERE parent_id=? AND segment_id=? AND
+             json_extract(review,'$.verdict')='conflicting_outcome')""", (parent,segment,parent,segment))
 
     def record_attempt(self, *, parent_command_id, segment_id, kind, expected_revision, at_monotonic_ns):
         if kind not in ('send','cancel'): raise ValueError('invalid attempt kind')
@@ -425,12 +456,18 @@ class SQLiteSegmentStore:
             new=replace(old,recovery_disposition=disposition,disposition_evidence_kind=evidence_kind,
                         disposition_evidence_ref=evidence_ref,last_review=review,revision=expected_revision+1,
                         updated_monotonic_ns=at)
+            if disposition == 'confirmed_not_sent':
+                if old.revision or old.outcome or old.attempt_seq or old.voided or old.recovery_disposition:
+                    raise SegmentConflict('pre-queue receipt requires an untouched original intent')
+                new = replace(new, review_state='resolved')
             if disposition == 'voided_by_operator':
                 new=replace(new,voided=True,void_reason=evidence_ref,
                             recovery_disposition=(old.recovery_disposition or disposition),
                             disposition_evidence_kind=old.disposition_evidence_kind,
                             disposition_evidence_ref=old.disposition_evidence_ref)
             self._put(conn,new)
+            if disposition in ('confirmed_terminal','confirmed_not_sent','confirmed_stopped_without_result'):
+                self._settle(conn, record.parent_command_id, record.segment_id)
             return new
         return self._submit(work)
 
@@ -459,13 +496,49 @@ class SQLiteSegmentStore:
         expected=tuple(sorted(expected_versions))
         def work(conn):
             actual=tuple((parent,segment,_decode(raw).revision) for parent,segment,raw in
-                         conn.execute('SELECT parent_id,segment_id,state FROM segments ORDER BY parent_id,segment_id'))
+                         conn.execute('SELECT parent_id,segment_id,state FROM segments WHERE settled=0 ORDER BY parent_id,segment_id'))
             if actual!=expected: raise SegmentConflict('journal changed during recovery scan; rescan required')
             with self._guard:
                 if self._health.faulted or self._health.closed: raise SegmentStoreFault('unhealthy journal')
                 self._health=replace(self._health,blocked=False)
             return True
         return self._submit(work)
+
+
+    def _record_unsent_creation(self, record, source, reference):
+        """Persist an original pre-queue refusal. A duplicate cannot create this receipt."""
+        if source not in ('intent_wait_timeout', 'reviewed_pre_queue_refusal'):
+            return _failed(ValueError('invalid pre-queue evidence source'))
+        return self._record_disposition(
+            token=self._disposition_token, segment=StoredSegment(record), disposition='confirmed_not_sent',
+            evidence_kind=source, evidence_ref=reference, operator='framework:pre_queue',
+            expected_revision=0)
+
+    def _audited_pre_queue_refusal(self, segment):
+        def work(conn):
+            rec = segment.record
+            rows = conn.execute('SELECT material,review FROM reviews WHERE parent_id=? AND segment_id=? ORDER BY audit_seq',
+                                (rec.parent_command_id, rec.segment_id)).fetchall()
+            if len(rows) != 1 or segment.revision != 1 or segment.attempt_seq or segment.outcome or segment.voided:
+                return False
+            material, raw = rows[0]
+            review = SegmentReview(**json.loads(raw))
+            expected = [rec.goal_id, 'confirmed_not_sent', segment.disposition_evidence_kind,
+                        segment.disposition_evidence_ref, 'framework:pre_queue']
+            return (json.loads(material) == expected and review == segment.last_review
+                    and review.goal_id == rec.goal_id and review.revision == 1
+                    and review.verdict == expected[1] and review.basis == expected[3]
+                    and review.source == 'framework:' + expected[2])
+        return self._submit(work)
+
+    def _refuse_late_intent(self, record, future):
+        # Runs on the writer thread. Queue the audit without waiting on that thread.
+        try:
+            decision = future.result()
+        except Exception:
+            return
+        if decision.outcome == 'created' and decision.record == record:
+            self._record_unsent_creation(record, 'intent_wait_timeout', record.goal_id)
 
     def _verified_terminal_audit(self, record, reference):
         def work(conn):
@@ -592,11 +665,45 @@ class FrameworkRecoveryDispositionService:
                          operator=operator,expected_revision=expected_revision).result(self._timeout)
         return self._submit(work)
 
+
+    def _verify_pre_queue(self, current, binding):
+        rec = current.record
+        parent = self._ledger.get(rec.parent_command_id).result(self._timeout)
+        snap = self._ledger.terminal_snapshot(rec.parent_command_id).result(self._timeout)
+        if (parent.status != 'unknown' or parent.reason_code != 'segment_store_write_failed'
+                or snap is None or snap.status != parent.status or snap.command_id != rec.parent_command_id
+                or snap.event_seq != parent.event_seq or snap.target_refs or snap.schema_version < 2):
+            raise ValueError('parent does not attest a pre-queue refusal')
+        identity = dict(snap.identity)
+        expected = dict(parent_command_id=rec.parent_command_id, owner_id=rec.owner_id,
+                        owner_generation=str(rec.owner_generation), task_id=rec.task_id, operation='start')
+        if any(identity.get(k) != v for k, v in expected.items()):
+            raise ValueError('pre-queue parent identity mismatch')
+        if current.disposition_evidence_kind == 'intent_wait_timeout':
+            if current.disposition_evidence_ref != rec.goal_id:
+                raise ValueError('wrong timed-out creation UUID')
+        elif current.disposition_evidence_kind == 'reviewed_pre_queue_refusal':
+            proof = self._ledger.stop_proof(rec.parent_command_id, binding).result(self._timeout)
+            if (proof is None or proof.stopped is not True or proof.source != 'reviewed_pre_queue_refusal'
+                    or proof.reference != current.disposition_evidence_ref
+                    or not proof.reference.startswith(rec.goal_id + ':sha256:')):
+                raise ValueError('missing independently reviewed original-goal evidence')
+            digest = proof.reference.split(':')[-1]
+            if len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+                raise ValueError('invalid original-goal evidence digest')
+        else:
+            raise ValueError('unknown pre-queue refusal source')
+        if not self._store._audited_pre_queue_refusal(current).result(self._timeout):
+            raise ValueError('pre-queue framework receipt absent or contradicted')
+        return True
+
     def verify_existing(self, *, segment):
         """Revalidate committed disposition after restart without inventing a new proof."""
         def work():
             current,binding=self._load(segment,segment.revision)
             record=current.record
+            if current.recovery_disposition == 'confirmed_not_sent':
+                return self._verify_pre_queue(current, binding)
             kind=current.disposition_evidence_kind
             reference=current.disposition_evidence_ref
             if current.recovery_disposition=='confirmed_terminal' and kind=='control_node_terminal':

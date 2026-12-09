@@ -89,7 +89,7 @@ class ExecutionSnapshotTests(unittest.TestCase):
             release.set()
             pending.result(2)
             rows=reviewed.result(2)
-            self.assertEqual((rows[0].status,rows[0].held_resources),('unknown',()))
+            self.assertEqual(rows, ())  # already settled before the fenced review
             self.assertFalse(dispatcher.blocked)
             self.assertFalse(dispatcher._gate)
         finally:

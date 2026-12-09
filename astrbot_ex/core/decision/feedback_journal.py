@@ -19,13 +19,13 @@ def canonical(value):
 
 
 class FeedbackJournal:
-    def __init__(self, path: Path, ex_session: str, *, retention: int = 1024,
-                 page_size: int = 64, goal_limit: int = 512) -> None:
+    def __init__(self, path: Path, ex_session: str, *, retention: int = 10,
+                 page_size: int = 10, goal_limit: int = 512) -> None:
         if not 1 <= page_size <= retention <= 10000 or not 1 <= goal_limit <= 4096:
             raise ValueError("invalid journal bounds")
         path.parent.mkdir(parents=True, exist_ok=True)
         self.session = ex_session
-        self.retention, self.page_size, self.goal_limit = retention, page_size, goal_limit
+        self.retention, self.page_size, self.goal_limit = min(retention,10), min(page_size,10), goal_limit
         self._lock = threading.RLock()
         self._collector_lock = threading.RLock()
         self._closed = False
@@ -56,7 +56,12 @@ class FeedbackJournal:
                 event TEXT NOT NULL, feedback TEXT NOT NULL, acknowledged INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(session, seq), UNIQUE(session, source_key));
         """)
+        if "ledger_seen" not in {r[1] for r in self._db.execute("PRAGMA table_info(sessions)")}:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN ledger_seen INTEGER NOT NULL DEFAULT 0")
+            self._db.execute("UPDATE sessions SET ledger_seen=ledger_cursor")
         with self._db:
+            for table in ("facts","source_tombstones","drafts","admissions","goals","sessions"):
+                self._db.execute(f"DELETE FROM {table} WHERE session<>?", (ex_session,))
             self._db.execute("INSERT OR IGNORE INTO sessions(session) VALUES (?)", (ex_session,))
 
     def register_goal(self, payload: dict, revision: int) -> None:
@@ -127,6 +132,7 @@ class FeedbackJournal:
         trim = max(0, head - self.retention)
         self._db.execute("UPDATE sessions SET head=?,trimmed=? WHERE session=?", (head, trim, self.session))
         self._db.execute("DELETE FROM facts WHERE session=? AND seq<=?", (self.session, trim))
+        self._db.execute("DELETE FROM source_tombstones WHERE session=? AND seq<=?", (self.session, trim))
         return feedback
 
     def collect(self, ledger, timeout=1) -> None:
@@ -136,7 +142,7 @@ class FeedbackJournal:
 
     def _collect(self, ledger, timeout) -> None:
         with self._lock:
-            cursor = self._db.execute("SELECT ledger_cursor FROM sessions WHERE session=?", (self.session,)).fetchone()[0]
+            cursor = self._db.execute("SELECT MAX(ledger_cursor,ledger_seen) FROM sessions WHERE session=?", (self.session,)).fetchone()[0]
         page = ledger.events(after_seq=cursor, limit=128).result(timeout)
         with self._lock, self._db:
             for event in page:
@@ -154,7 +160,7 @@ class FeedbackJournal:
                         "reason_code": "ledger_" + event.status, "details": details},
                         command_id=event.command_id, owner=event.owner)
                 cursor = event.event_seq
-            self._db.execute("UPDATE sessions SET ledger_cursor=MAX(ledger_cursor,?) WHERE session=?", (cursor, self.session))
+            self._db.execute("UPDATE sessions SET ledger_cursor=MAX(ledger_cursor,?),ledger_seen=MAX(ledger_seen,?) WHERE session=?", (cursor, cursor, self.session))
 
     def prepare_completion(self, goal, epoch, summary, ledger, timeout=1) -> tuple:
         # Flush predecessor facts before the goal summary; polling is idempotent.
@@ -205,6 +211,15 @@ class FeedbackJournal:
                 command_id="goal-summary:" + uuid.uuid5(uuid.NAMESPACE_URL, key).hex, owner="ex-framework")
             self._db.execute("UPDATE goals SET summary=? WHERE session=? AND goal_id=? AND revision=?",
                              (canonical(fact), session, goal_id, revision))
+            self._db.execute("DELETE FROM drafts WHERE session=? AND goal_id=? AND revision=?",
+                             (session, goal_id, revision))
+            old = self._db.execute("""SELECT goal_id,revision FROM goals WHERE session=? AND summary IS NOT NULL
+                ORDER BY json_extract(summary,'$.event_seq') DESC LIMIT -1 OFFSET ?""",
+                (session,self.retention)).fetchall()
+            for gid, rev in old:
+                self._db.execute("DELETE FROM admissions WHERE session=? AND revision=? AND json_extract(payload,'$.goal_id')=?",
+                                 (session, rev, gid))
+                self._db.execute("DELETE FROM goals WHERE session=? AND goal_id=? AND revision=?", (session,gid,rev))
             return fact
 
     def ack(self, feedback: dict) -> bool:

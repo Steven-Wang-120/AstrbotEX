@@ -73,7 +73,7 @@ class ActionService:
         cursor = ""
         while True:
             self._remaining(deadline)
-            future = self.ledger.list_commands(after_id=cursor, limit=500)
+            future = self.ledger.list_commands(after_id=cursor, limit=500, current_only=True)
             page = self._await_read(future, deadline)
             yield from page
             if len(page) < 500:

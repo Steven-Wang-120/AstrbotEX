@@ -204,9 +204,9 @@ class OpenStreamTest(unittest.TestCase):
         stream = self.bus.open_stream()
         self.addCleanup(stream.close)
         frames = stream.recent()
-        self.assertEqual(len(frames), 50)
+        self.assertEqual(len(frames), 10)
         self.assertEqual([frame["event"].data["log"]["sequence"] for frame in frames],
-                         list(range(31, 81)))
+                         list(range(71, 81)))
         self.assertEqual(controls(frames), [])
 
     def test_a_valid_cursor_replays_everything_after_it(self):
@@ -337,7 +337,8 @@ class StreamConcurrencyTest(unittest.TestCase):
         history = [frame["event"].data["log"]["sequence"] for frame in stream.recent()]
         live = sequences(drain(stream, timeout=0.2))
         delivered = history + live
-        self.assertEqual(delivered, list(range(1, head + 1)))
+        self.assertEqual(len(history), 10)
+        self.assertEqual(delivered, list(range(history[-1] - 9, head + 1)))
         self.assertEqual(len(set(delivered)), len(delivered), "no event may be delivered twice")
 
     def test_reverse_order_callbacks_from_many_threads_stay_ordered(self):

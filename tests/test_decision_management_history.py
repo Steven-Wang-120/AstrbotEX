@@ -91,14 +91,14 @@ class DecisionManagementHistoryTests(unittest.TestCase):
             history.consume(prepared(sid))
             history.consume({'kind': 'backend_returned', 'snapshot_id': sid, 'time_ns': time.monotonic_ns(),
                 'record': {'snapshot_id': sid}, 'result': None, 'error_code': 'fixture'})
-        first = history.page(limit=100)
+        first = history.page(limit=6)
         second = history.page(cursor=first['next_cursor'], limit=100)
-        self.assertEqual(first['retained'], 128)
-        self.assertEqual(len(first['items']), 100)
-        self.assertEqual(len(second['items']), 28)
+        self.assertEqual(first['retained'], 10)
+        self.assertEqual(len(first['items']), 6)
+        self.assertEqual(len(second['items']), 4)
         self.assertEqual(first['lost_events'], 0)
         self.assertEqual([row['snapshot_id'] for row in first['items'] + second['items']],
-                         ['sequence-' + str(index) for index in range(2, 130)])
+                         ['sequence-' + str(index) for index in range(120, 130)])
         for limit in (0, 101, True):
             with self.assertRaises(ValueError):
                 history.page(limit=limit)

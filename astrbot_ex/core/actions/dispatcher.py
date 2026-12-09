@@ -80,6 +80,7 @@ class _Live:
     deadline_ns: int
     cancel_deadline_ns: int = 0
     status: str = ActionStatus.ADMITTED
+    settled: bool = False
     delivered: bool = False
     refused_before_delivery: bool = False
     receipt_deadline_ns: int = 0
@@ -130,7 +131,7 @@ class ActionDispatcher:
         self._queue_size = queue_size
         self._priority_size = max(8, min(128, queue_size))
         self._pending: dict[str, list[_PendingStart]] = {}
-        self._faults: deque[str] = deque(maxlen=64)
+        self._faults: deque[str] = deque(maxlen=10)
         self._stop_reasons: queue.Queue[str] = queue.Queue(maxsize=16)
         self._owners: dict[str, _Owner] = {}
         self._context: TrustedContext | None = None
@@ -140,6 +141,7 @@ class ActionDispatcher:
         self._timeout_pending: dict[str, str] = {}
         self._timeout_enqueued: set[str] = set()
         self._segment_store = None
+        self._settled_target_listener = None
         self._gate = False
         self._epoch = 0
         self._blocked = False
@@ -693,7 +695,7 @@ class ActionDispatcher:
         if unchanged:
             return self.ledger.get(command_id).result()
         if terminal:
-            return self.ledger.reconcile_stop(command_id, live.binding, evidence).result()
+            return self._reconcile_live(command_id, live, evidence)
         blocked_before_commit = status in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT)
         if blocked_before_commit:
             # The ledger's COMMIT is independently observable. Revoke global
@@ -733,13 +735,36 @@ class ActionDispatcher:
             self._wake.set()
         for item in deferred:
             _fail_report(item.future, RuntimeError("action became terminal before callback completed"))
+        if snapshot.status in (ActionStatus.SUCCEEDED, ActionStatus.REJECTED, ActionStatus.CANCELED) or stopped_failure:
+            self._mark_settled(command_id, live)
         if uncertain and not blocked_before_commit:
             self._block("uncertain_action")
         return snapshot
 
+    def _mark_settled(self, command_id, expected):
+        with self._lock:
+            live = self._live.get(command_id)
+            if live is not expected or live is None:
+                return
+            live.settled = True
+            # A late actor callback must never act on another use of the same ID.
+            retained = [(cid,item) for cid,item in self._live.items() if item.settled
+                        and (item.actor_future is None or item.callback_finished_ns)]
+            for cid, item in retained[:-10]:
+                self._live.pop(cid)
+        if self._settled_target_listener is not None:
+            self._settled_target_listener(command_id)
+
+    def _reconcile_live(self, command_id, live, evidence):
+        row = self.ledger.reconcile_stop(command_id, live.binding, evidence).result()
+        self._mark_settled(command_id, live)
+        return row
+
     def _actor_done(self, command_id: str, done: Future[Any]) -> None:
         with self._condition:
             live = self._live.get(command_id)
+            if live is None or live.actor_future is not done:
+                return
             if live is not None:
                 live.callback_finished_ns = time.monotonic_ns()
             if self._closed or len(self._priority) >= self._priority_size:
@@ -765,7 +790,7 @@ class ActionDispatcher:
     def _handle_actor(self, command_id: str, done: Future[Any]) -> None:
         with self._lock:
             live = self._live.get(command_id)
-            if live is None or live.status in TERMINAL_STATUSES:
+            if live is None or live.actor_future is not done or live.status in TERMINAL_STATUSES:
                 return
             timeout_reason = self._timeout_reason(live, time.monotonic_ns())
         if timeout_reason:
@@ -896,12 +921,12 @@ class ActionDispatcher:
             return self._enqueue(lambda: self._persist(command_id, ActionStatus.UNKNOWN,
                                                          "cancel_delivery_failed"), priority=True)
         if stop is not False:
-            stop.add_done_callback(lambda done, cid=command_id: self._cancel_done(cid, done))
+            stop.add_done_callback(lambda done, cid=command_id, owner=live: self._cancel_done(cid, done, owner))
         return self._enqueue(lambda: self.ledger.get(command_id).result(), priority=True)
 
-    def _cancel_done(self, command_id: str, done: Future[Any]) -> None:
+    def _cancel_done(self, command_id: str, done: Future[Any], owner) -> None:
         try:
-            self._enqueue(lambda: self._check_cancel_result(command_id, done), priority=True)
+            self._enqueue(lambda: self._check_cancel_result(command_id, done) if self._live.get(command_id) is owner else None, priority=True)
         except (DispatcherBusy, RuntimeError):
             self._block("cancel_result_not_queued")
 
@@ -920,8 +945,7 @@ class ActionDispatcher:
                 raise KeyError(command_id)
             if live.binding != binding or self._owners.get(binding.owner) is not live.owner:
                 reject(ErrorCode.OWNER_MISMATCH, "binding", "unbound stop proof")
-        return self._enqueue(lambda: self.ledger.reconcile_stop(command_id, binding, evidence).result(),
-                             priority=True)
+        return self._enqueue(lambda: self._reconcile_live(command_id, live, evidence), priority=True)
 
     def reconcile_recovered_stop(self, command_id: str, binding: OwnerBinding,
                                  evidence: StopEvidence) -> Future[ActionSnapshot]:
@@ -945,7 +969,7 @@ class ActionDispatcher:
             rows: list[ActionSnapshot] = []
             cursor = ""
             while True:
-                page = self.ledger.list_commands(after_id=cursor, limit=500).result()
+                page = self.ledger.list_commands(after_id=cursor, limit=500, current_only=True).result()
                 rows.extend(page)
                 if len(page) < 500:
                     break
@@ -967,7 +991,7 @@ class ActionDispatcher:
             # One ordered authority read keeps the complete review within one
             # queue round trip and observes reservations and proof after the same
             # commit. Historical uncertainty must not multiply the I/O budget.
-            rows, proven = self.ledger.execution_snapshot().result()
+            rows, proven = self.ledger.execution_snapshot(current_only=True).result()
             for row in rows:
                 if row.status in (ActionStatus.ADMITTED, ActionStatus.ACCEPTED, ActionStatus.RUNNING):
                     raise RuntimeError("live action remains")

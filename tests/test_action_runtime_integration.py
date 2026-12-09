@@ -128,7 +128,7 @@ class ActionRuntimeIntegrationTest(unittest.TestCase):
         self.ledger.reconcile_stop("test-command", binding,
                                    StopEvidence("test-command", True, "mock-controller", "stopped-1")).result(timeout=1)
         self.assertTrue(self.service.stop_actions("review"))
-        self.assertEqual(self.service.status()["unresolved"][0]["status"], "unknown")
+        self.assertEqual(self.service.status()["unresolved"], [])
         self.assertFalse(self.service.status()["blocked"])
 
     def test_accepted_cancel_request_is_not_stop_proof(self):

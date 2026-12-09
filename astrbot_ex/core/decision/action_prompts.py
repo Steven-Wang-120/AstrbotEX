@@ -32,6 +32,7 @@ class ActionPrompts:
     def __init__(self, catalog, data_root):
         self.catalog = catalog
         self.legacy = None
+        self.preflight = None  # Optional device adapter, installed before serving requests.
         self.path = Path(data_root) / "profiles" / "default" / "action_prompts.json"
         self._lock = threading.RLock()
         self.reload()
@@ -179,7 +180,14 @@ class ActionPrompts:
             return {"state": "needs_input", "reason": "no_available_actions"}
         choices = [{key: row[key] for key in ("action_id", "description", "schema", "prompt", "dispatch_only")}
                    for row in eligible.values()]
-        output = backend.bind_actions(instruction, choices) if selected is None else selected
+        adapter = self.preflight
+        context = adapter.prepare(choices) if adapter is not None else None
+        if selected is not None:
+            output = selected
+        elif adapter is not None and context and hasattr(backend, "bind_planned_actions"):
+            output = backend.bind_planned_actions(instruction, choices, adapter.planning_rules)
+        else:
+            output = backend.bind_actions(instruction, choices)
         if not isinstance(output, list) or len(output) > MAX_ACTIONS or measure_json_budget(output) is not None:
             raise BindingError("invalid_model_action")
         if not output:
@@ -200,6 +208,8 @@ class ActionPrompts:
                             "owner": row["owner"], "catalog_revision": snapshot["catalog_revision"],
                             "dispatch_only": row["dispatch_only"], "action_key": row["action_key"],
                             "action_version": row["action_version"]})
+        if adapter is not None:
+            adapter.bind(actions, context)
         self.validate_binding(actions[-1])
         return {"state": "ready", "actions": actions, "model": backend.config.model if backend is not None else "task_planner"}
 
@@ -213,8 +223,10 @@ class ActionPrompts:
 
     def execution_params(self, binding):
         self.validate_binding(binding)
+        if self.preflight is not None:
+            self.preflight.check(binding)
         return binding["params"]
 
     def prepare_terminal_topic(self, binding):
-        self.validate_binding(binding)
+        self.execution_params(binding)
         return self.legacy.prepare_terminal_topic(binding)

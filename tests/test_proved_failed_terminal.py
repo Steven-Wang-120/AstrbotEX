@@ -231,7 +231,7 @@ class FailedGoalTests(WiringFixture):
         self.bind()
         return cid
 
-    def fail(self, cid, *, proof=True):
+    def report_failure(self, cid, *, proof=True):
         return self.server.action_dispatcher.report(cid, OwnerBinding("arm", 1), "failed",
             stop_evidence=StopEvidence(cid, True, "arm", "atomic-parked") if proof else None).result(1)
 
@@ -247,7 +247,7 @@ class FailedGoalTests(WiringFixture):
 
     def test_real_failed_one_goal_summary_idempotent_and_never_completed_public(self):
         cid = self.active()
-        self.fail(cid)
+        self.report_failure(cid)
         self.assertTrue(wait_for(lambda: self.c.journal.snapshot()["feedback"] is not None))
         fact = self.c.journal.snapshot()["feedback"]
         self.assertEqual(fact["status"], "failed")
@@ -284,7 +284,7 @@ class FailedGoalTests(WiringFixture):
             self.server.action_ledger.report(command.command_id, BINDING, "accepted").result(1)
             self.server.action_ledger.report(command.command_id, BINDING, "succeeded").result(1)
         first = self.active()
-        self.fail(first)
+        self.report_failure(first)
         self.assertTrue(wait_for(lambda: self.c.journal.snapshot()["feedback"] is not None))
         failed = self.c.journal.snapshot()["feedback"]
         self.assertEqual(failed["status"], "failed")
@@ -313,7 +313,7 @@ class FailedGoalTests(WiringFixture):
         self.assertEqual(self.server.action_ledger.get(first).result(1).status, "failed")
         self.assertEqual(self.server.action_ledger.get(second).result(1).status, "canceled")
         self.assertEqual([command.command_id for command in self.owners["arm"].commands], [first, second])
-        self.assertEqual(self.owners["arm"].cancels, [first, second])
+        self.assertEqual(self.owners["arm"].cancels, [second])
         self.assertIsNone(self.s.goals.active)
         self.assertIsNone(self.s.goals.pending_replace)
         self.assertFalse(self.server.action_dispatcher._gate)
@@ -349,7 +349,7 @@ class FailedGoalTests(WiringFixture):
             return token
         try:
             with patch.object(self.c.journal, "prepare_completion", side_effect=prepare):
-                self.fail(cid)
+                self.report_failure(cid)
                 self.assertTrue(entered.wait(1))
                 self.server.action_dispatcher._block("review_between_draft_and_CAS")
                 release.set()
@@ -367,7 +367,7 @@ class FailedGoalTests(WiringFixture):
         other = self.owners["camera"].commands[-1].command_id
         self.assertTrue(wait_for(lambda: self.server.action_ledger.get(other).result(1).status == "accepted"))
         self.server.action_service.stop_timeout = 0.1
-        self.fail(cid)
+        self.report_failure(cid)
         self.assertTrue(wait_for(lambda: self.s.goals.phase == "blocked"))
         self.assertIsNotNone(self.s.goals.active)
         self.assertEqual(self.c.journal.snapshot()["goal_summaries"], [])
@@ -381,7 +381,7 @@ class FailedGoalTests(WiringFixture):
     def test_failed_no_proof_and_late_reconcile_remain_blocked_without_summary(self):
         cid = self.active(stop_proof=False)
         self.server.action_service.stop_timeout = 0.1
-        self.fail(cid, proof=False)
+        self.report_failure(cid, proof=False)
         self.assertTrue(wait_for(lambda: self.s.goals.phase == "blocked"))
         self.assertIsNotNone(self.s.goals.active)
         self.assertEqual(self.c.journal.snapshot()["goal_summaries"], [])
@@ -404,7 +404,7 @@ class FailedGoalTests(WiringFixture):
             return token
         try:
             with patch.object(self.c.journal, "prepare_completion", side_effect=prepare):
-                self.fail(cid)
+                self.report_failure(cid)
                 self.assertTrue(entered.wait(1))
                 self.assertTrue(self.submit(2)["ok"])
                 self.assertEqual(self.s.goals.pending_replace.payload()["goal_id"], "goal-2")
@@ -427,7 +427,7 @@ class FailedGoalTests(WiringFixture):
             return token
         try:
             with patch.object(self.c.journal, "prepare_completion", side_effect=prepare):
-                self.fail(cid)
+                self.report_failure(cid)
                 self.assertTrue(entered.wait(1))
                 self.s.request_stop("superseding explicit stop")
                 release.set()
@@ -450,7 +450,7 @@ class FailedGoalTests(WiringFixture):
                     "BEGIN SELECT RAISE(ABORT, 'failed SQL injected'); END")
             return original(*args, **kwargs)
         with patch.object(journal, method, side_effect=failure):
-            self.fail(cid)
+            self.report_failure(cid)
             self.assertTrue(wait_for(lambda: self.c._fault))
         self.assertEqual(self.c._bindings, {})
         self.assertFalse(self.server.action_dispatcher._gate)

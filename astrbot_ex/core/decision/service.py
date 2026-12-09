@@ -64,6 +64,7 @@ class DecisionService:
         self._condition = threading.Condition(self._lock)
         self._closed = False
         self.mode = "disabled"
+        self.mode_checkpoint = None
         self.config_revision = 0
         self.goals = GoalManager(self.catalog, revoke=self._revoke_goal, clock_ns=clock_ns)
         if self.actions.dispatcher.blocked:
@@ -105,12 +106,12 @@ class DecisionService:
         self._last_catalog_revision = -1
         self._last_framework_versions = None
         self._last_error = ""
-        self._decisions = deque(maxlen=128)
+        self._decisions = deque(maxlen=10)
         self._last_snapshot = None
         self._management_trace = None
         self._management_trace_dropped = 0
         self._dispatch_snapshot = None
-        self._batches = deque(maxlen=64)
+        self._batches = []  # Current admission batches only; receipts live in the bounded ledger.
         self._last_poll_ns = 0
         self._last_stop_epoch = -1
         self.completion_hook = None
@@ -255,10 +256,14 @@ class DecisionService:
                 raise RuntimeError("backend_execute_not_allowed")
             if mode != self.mode:
                 self.request_stop("decision_mode_changed")
+                if self.mode_checkpoint is not None and mode != "disabled":
+                    self.mode_checkpoint.write(mode)
                 self.mode = mode
                 self.config_revision += 1
                 self._dirty = True
                 self._condition.notify_all()
+                if self.mode_checkpoint is not None and mode == "disabled":
+                    self.mode_checkpoint.write(mode)
 
     def configuration_changed(self) -> None:
         with self._condition:
@@ -352,6 +357,8 @@ class DecisionService:
                 self.config_revision += 1
             receipt = self.request_stop(reason)
             self._dirty = True
+            if self.mode_checkpoint is not None and reason != "management_shutdown":
+                self.mode_checkpoint.write("disabled")
             return receipt
 
     def cancel_backend_wait(self, operation_id) -> dict:
@@ -430,7 +437,7 @@ class DecisionService:
             return result
         cursor = ""
         for _ in range(20):
-            page = read(self.actions.ledger.list_commands(after_id=cursor, limit=500))
+            page = read(self.actions.ledger.list_commands(after_id=cursor, limit=500, current_only=True))
             for row in page:
                 if row.status not in TERMINAL_STATUSES or row.held_resources:
                     raise RuntimeError("backend_switch_actions_not_stopped")
@@ -685,7 +692,8 @@ class DecisionService:
                 raise RuntimeError("primitive_dispatch_changed")
             if pipeline.text_input:
                 pipeline.provider.validate_binding(pipeline.binding)
-                if pipeline is self._task_primitive and pipeline.provider.execution_params(pipeline.binding) != snapshot.goal["parameters"][pipeline.binding["action_id"]]:
+                if (pipeline is self._task_primitive or pipeline is self._text_primitives) and (
+                        pipeline.provider.execution_params(pipeline.binding) != snapshot.goal["parameters"][pipeline.binding["action_id"]]):
                     raise RuntimeError("task_binding_changed")
             candidates = [option for owner in snapshot.owners for option in owner["candidates"]
                           if option["kind"] == "start" and option["eligible"]
@@ -857,7 +865,8 @@ class DecisionService:
                     self._record(snapshot, "partial_execution", "partial_dispatch_failure",
                                  commands=[item[0] for item in admitted])
                     raise
-            batch = {"snapshot_id": snapshot.snapshot_id, "commands": [item[0] for item in admitted], "rolled_back": False}
+            batch = {"snapshot_id": snapshot.snapshot_id, "goal_id": snapshot.goal["goal_id"],
+                     "revision": goal.revision, "commands": [item[0] for item in admitted], "rolled_back": False}
             self._dispatch_snapshot = snapshot
             self._batches.append(batch)
         # Await the admissions outside every state/runtime lock. An admitted
@@ -909,6 +918,13 @@ class DecisionService:
             if not self._owns_control():
                 return
             rows = {r.command_id: r for r in self._rows}
+            active = self.goals.active
+            current_id = active.payload()["goal_id"] if active else None
+            self._batches[:] = [batch for batch in self._batches if active
+                                and batch["goal_id"] == current_id and batch["revision"] == active.revision
+                                and not batch["rolled_back"] and any(
+                                    cid in rows and rows[cid].status not in {ActionStatus.SUCCEEDED, ActionStatus.CANCELED}
+                                    for cid in batch["commands"])]
             for batch in self._batches:
                 if not batch["rolled_back"] and any(rows.get(cid) and rows[cid].status in {
                         ActionStatus.REJECTED, ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED}
@@ -1612,7 +1628,8 @@ class DecisionService:
                 gate = self.actions.dispatcher._gate
             commands = [{"command_id": r.command_id, "owner": r.owner, "generation": r.generation,
                          "status": r.status, "held_resources": list(r.held_resources)}
-                        for r in self._rows if r.status not in {ActionStatus.SUCCEEDED, ActionStatus.REJECTED}]
+                        for r in self._rows if r.status not in {ActionStatus.SUCCEEDED, ActionStatus.REJECTED, ActionStatus.CANCELED}
+                        and r.command_id not in self._proven_uncertain]
             return {"mode": self.mode, "execution_allowed": getattr(self.backend, "execution_allowed", False) is True,
                     "goals": self.goals.status(), "gate_open": gate,
                     "blocked": self.goals.phase == "blocked" or self.actions.dispatcher.blocked,

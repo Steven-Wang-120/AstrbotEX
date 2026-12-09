@@ -200,61 +200,68 @@ class StepReceipt:
 
 
 class StepInputLog:
-    """Append-only JSONL ledger.  One writer under a lock; last line wins."""
+    """Ten recent batch receipts, with in-flight work tracked until settlement."""
 
-    def __init__(self, path: Path, *, max_entries: int = 512) -> None:
+    def __init__(self, path: Path, *, max_entries: int = 10, start_session: bool = False) -> None:
         self.path = Path(path)
-        self.max_entries = max(1, int(max_entries))
+        self.max_entries = min(10, max(1, int(max_entries)))
+        self._session = start_session
         self._lock = threading.RLock()
         self._receipts: dict[str, StepReceipt] = {}
         self._order: list[str] = []
-        self._load()
+        if start_session:
+            self.path.unlink(missing_ok=True)
+            self.path.with_suffix(self.path.suffix + ".tmp").unlink(missing_ok=True)
+        else:
+            self._load()
 
     def _load(self) -> None:
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            handle = self.path.open(encoding="utf-8")
         except FileNotFoundError:
             return
         except OSError:
             return
-        for line in lines:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                value = json.loads(line)
-            except ValueError:
-                continue  # a torn write is ignored, never replayed
-            if not isinstance(value, dict):
-                continue
-            batch_id = value.get("batch_id")
-            if not isinstance(batch_id, str) or not batch_id:
-                continue
-            existing = self._receipts.get(batch_id)
-            phase = value.get("phase")
-            if phase not in PHASES:
-                phase = "unknown"
-            if existing is None:
-                receipt = StepReceipt(
-                    batch_id=batch_id,
-                    request_id=str(value.get("request_id") or ""),
-                    payload_hash=str(value.get("payload_hash") or ""),
-                    phase=phase,
-                    connection_id=str(value.get("connection_id") or ""),
-                    route_ref=str(value.get("route_ref") or ""),
-                    ex_session=str(value.get("ex_session") or ""),
-                    robot_id=str(value.get("robot_id") or ""),
-                    segment_ids=tuple(value.get("segment_ids") or ()),
-                    received_at=float(value.get("received_at") or 0.0),
-                    reason=str(value.get("reason") or ""),
-                    settled_at=value.get("settled_at"),
-                )
-                self._receipts[batch_id] = receipt
-                self._order.append(batch_id)
-            else:
-                existing.phase = phase
-                existing.reason = str(value.get("reason") or "")
-                existing.settled_at = value.get("settled_at")
+        with handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    value = json.loads(line)
+                except ValueError:
+                    continue  # a torn write is ignored, never replayed
+                if not isinstance(value, dict):
+                    continue
+                batch_id = value.get("batch_id")
+                if not isinstance(batch_id, str) or not batch_id:
+                    continue
+                existing = self._receipts.get(batch_id)
+                phase = value.get("phase")
+                if phase not in PHASES:
+                    phase = "unknown"
+                if existing is None:
+                    receipt = StepReceipt(
+                        batch_id=batch_id,
+                        request_id=str(value.get("request_id") or ""),
+                        payload_hash=str(value.get("payload_hash") or ""),
+                        phase=phase,
+                        connection_id=str(value.get("connection_id") or ""),
+                        route_ref=str(value.get("route_ref") or ""),
+                        ex_session=str(value.get("ex_session") or ""),
+                        robot_id=str(value.get("robot_id") or ""),
+                        segment_ids=tuple(value.get("segment_ids") or ()),
+                        received_at=float(value.get("received_at") or 0.0),
+                        reason=str(value.get("reason") or ""),
+                        settled_at=value.get("settled_at"),
+                    )
+                    self._receipts[batch_id] = receipt
+                    self._order.append(batch_id)
+                else:
+                    existing.phase = phase
+                    existing.reason = str(value.get("reason") or "")
+                    existing.settled_at = value.get("settled_at")
+                self._trim()
         # Anything that was mid-flight when the process died has an unknown
         # outcome.  It is never re-injected automatically.
         changed = False
@@ -267,34 +274,32 @@ class StepInputLog:
         if changed:
             self._rewrite()
 
-    def _append(self, receipt: StepReceipt) -> None:
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(receipt.to_dict(), ensure_ascii=False) + "\n")
-                handle.flush()
-        except OSError:
-            # The ledger is evidence, not a lock: a disk error must not turn a
-            # rejected write into a silent success.
-            raise StepInputError("internal_error", "receipt log unavailable") from None
-
     def _rewrite(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temp = self.path.with_suffix(self.path.suffix + ".tmp")
             with temp.open("w", encoding="utf-8") as handle:
-                for batch_id in self._order:
+                for batch_id in self._order[-self.max_entries:]:
                     receipt = self._receipts.get(batch_id)
                     if receipt is not None:
                         handle.write(json.dumps(receipt.to_dict(), ensure_ascii=False) + "\n")
-            temp.replace(self.path)
-        except OSError:
-            return
+            for attempt in range(4):
+                try:
+                    temp.replace(self.path)
+                    break
+                except PermissionError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(.01)
+        except OSError as exc:
+            raise StepInputError("internal_error", "receipt log unavailable") from exc
 
     def _trim(self) -> None:
-        while len(self._order) > self.max_entries:
-            oldest = self._order.pop(0)
-            self._receipts.pop(oldest, None)
+        expired = self._order[:-self.max_entries]
+        for key in expired:
+            if not self._session or self._receipts[key].phase in _TERMINAL_PHASES or self._receipts[key].phase == "unknown":
+                self._order.remove(key)
+                self._receipts.pop(key)
 
     def get(self, batch_id: str) -> StepReceipt | None:
         with self._lock:
@@ -343,7 +348,12 @@ class StepInputLog:
             )
             self._receipts[batch.batch_id] = receipt
             self._order.append(batch.batch_id)
-            self._append(receipt)
+            try:
+                self._rewrite()
+            except StepInputError:
+                self._order.pop()
+                self._receipts.pop(batch.batch_id)
+                raise
             self._trim()
             return receipt, True
 
@@ -357,7 +367,8 @@ class StepInputLog:
             receipt.phase = phase
             receipt.reason = reason
             receipt.settled_at = time.time()
-            self._append(receipt)
+            self._rewrite()
+            self._trim()
             receipt.event.set()
             return receipt
 

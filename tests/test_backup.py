@@ -282,7 +282,7 @@ class SnapshotActionFactsTest(unittest.TestCase):
         management = self.server.decision_management
         poll_entered, advance_poll, replaced = threading.Event(), threading.Event(), threading.Event()
         captured = {}
-        poll_rows, queue_stop, wait_stop = service._poll_rows, service._queue_stop, management._wait_stop
+        poll_rows, queue_stop, wait_stop = service._observe_progress_rows, service._queue_stop, management._wait_stop
         def synchronized_poll():
             if threading.current_thread() is service._control and not poll_entered.is_set():
                 poll_entered.set()
@@ -305,7 +305,7 @@ class SnapshotActionFactsTest(unittest.TestCase):
             return wait_stop(operation, receipt, **kwargs)
         from astrbot_ex.core.actions.ledger import StopEvidence
         try:
-            with mock.patch.object(service, "_poll_rows", side_effect=synchronized_poll), \
+            with mock.patch.object(service, "_observe_progress_rows", side_effect=synchronized_poll), \
                  mock.patch.object(service, "_queue_stop", side_effect=observe_queue), \
                  mock.patch.object(management, "_wait_stop", side_effect=synchronized_wait), \
                  mock.patch.object(service, "management_review", wraps=service.management_review) as review:

@@ -346,7 +346,7 @@ class RealJournalControllerTests(WiringFixture):
         self.assertTrue(journal.events(0)["resync_required"])
         with journal._lock:
             self.assertEqual(journal._db.execute("SELECT count(*) FROM facts").fetchone()[0], 2)
-            self.assertEqual(journal._db.execute("SELECT count(*) FROM source_tombstones").fetchone()[0], head)
+            self.assertEqual(journal._db.execute("SELECT count(*) FROM source_tombstones").fetchone()[0], journal.retention)
 
     def test_state_idle_is_not_stop_proof_and_gate_epoch_is_rechecked(self):
         self.assertIsNone(self.s.goals.active)

@@ -190,8 +190,8 @@ class OpenAIJsonBackend:
             self._request_slot.release()
         raise BindingError(self._error) from None
 
-    def _request(self, instruction, actions):
-        messages = [{"role": "system", "content": SYSTEM},
+    def _request(self, instruction, actions, *, rules=""):
+        messages = [{"role": "system", "content": SYSTEM + rules},
                     {"role": "user", "content": json.dumps({"instruction": instruction, "actions": actions},
                                                            ensure_ascii=False, allow_nan=False)}]
         output = self._exchange(messages, {"type": "json_object"}, self.epoch, MAX_BYTES)
@@ -202,6 +202,10 @@ class OpenAIJsonBackend:
 
     def bind_actions(self, instruction, actions):
         return self._request(instruction, actions)
+
+    def bind_planned_actions(self, instruction, actions, rules):
+        # Rules are supplied by installed code; never elevate manifest or request text.
+        return self._request(instruction, actions, rules="\n" + rules)
 
     def probe(self):
         # This input is never submitted to the control path.

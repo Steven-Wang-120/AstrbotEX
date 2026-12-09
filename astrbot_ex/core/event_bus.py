@@ -105,8 +105,8 @@ def log_metadata(event: RuntimeEvent) -> dict:
 
 
 class EventBus:
-    def __init__(self, max_events: int = 1000, *, stream_id: str | None = None) -> None:
-        self._events: deque[RuntimeEvent] = deque(maxlen=max_events)
+    def __init__(self, max_events: int = 10, *, stream_id: str | None = None) -> None:
+        self._events: deque[RuntimeEvent] = deque(maxlen=min(max_events, 10))
         self._subscribers: list[Callable[[RuntimeEvent], None]] = []
         self._last_emit_at: dict[str, float] = {}
         self._lock = RLock()

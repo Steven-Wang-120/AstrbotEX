@@ -55,6 +55,18 @@ class SearchArchive:
             if "boot" not in {r[1] for r in db.execute("PRAGMA table_info(scans)")}:
                 db.execute("ALTER TABLE scans ADD COLUMN boot TEXT NOT NULL DEFAULT ''")
 
+    def discard_history(self, executions=None):
+        """Delete session-owned search evidence and unreferenced images atomically."""
+        with closing(self._connect()) as db, db:
+            if executions is None:
+                for table in ("assets", "scans", "executions", "images"):
+                    db.execute(f"DELETE FROM {table}")
+            else:
+                for execution in executions:
+                    for table, column in (("assets","execution"),("scans","execution"),("executions","id")):
+                        db.execute(f"DELETE FROM {table} WHERE {column}=?", (execution,))
+                db.execute("DELETE FROM images WHERE NOT EXISTS (SELECT 1 FROM assets WHERE assets.sha=images.sha)")
+
     def _connect(self):
         db = sqlite3.connect(self.path)
         db.execute("PRAGMA foreign_keys=ON")

@@ -151,6 +151,32 @@ class DecisionManagement:
         self.history = RequestHistory(notify=self._history_notice, redact=self.store.secrets.redact)
         self.service.configure_management_trace(self.history.queue)
 
+    def restore_on_start(self):
+        from .session_mode import SessionMode
+        checkpoint = SessionMode(self.data_root)
+        self.service.mode_checkpoint = checkpoint
+        try:
+            mode = checkpoint.read()
+            if not self.store.path.exists() and mode == "disabled":
+                return
+            def restore(op):
+                self._idle()
+                config = copy.deepcopy(self.store.saved)
+                # Load the selected backend even if the catalog subsequently refuses execution.
+                # An owned Laya service must pass the existing lifecycle start path first.
+                if mode == "disabled" or not self._selected_owned(config):
+                    applied = self._apply(op, config)
+                    if mode == "disabled":
+                        return applied
+                return self._mode(op, mode, config)
+            oid = self._submit("startup_restore", restore, mode=mode)["operation_id"]
+            operation = self._operations[oid]
+            operation["_future"].result()
+            if operation["state"] != "succeeded":
+                self._activation_error = operation.get("error_code", "startup_restore_failed")
+        except ManagementError as exc:
+            self._activation_error = exc.code
+
     def attach_runtime(self, controller, connections):
         # Composition root only; no wire request can supply lifecycle authority.
         self.controller, self.connections = controller, connections
@@ -317,7 +343,7 @@ class DecisionManagement:
         completed = sorted((oid for oid, op in self._operations.items() if op["state"] not in {"pending", "running"}
                             and op["completed_monotonic_ns"] is not None),
                            key=lambda oid: self._operations[oid]["completed_monotonic_ns"] or 0)
-        for oid in completed[:-128]:
+        for oid in completed[:-10]:
             self._operations.pop(oid, None)
 
     def _submit(self, kind, work, *, supersede=True, receipt=None, probe_sequence=None, mode=None):

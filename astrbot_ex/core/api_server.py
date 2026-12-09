@@ -23,6 +23,7 @@ from astrbot_ex.core.actions.ledger import ActionLedger
 from astrbot_ex.core.actions.service import ActionService
 from astrbot_ex.core.actions.segments import SQLiteSegmentStore
 from astrbot_ex.core.actions.storage import prepare_action_ledger
+from astrbot_ex.core.actions.history import claim_session, segment_journal_path
 from astrbot_ex.core.decision.catalog import CapabilityCatalog
 from astrbot_ex.core.decision.service import DecisionService, ShutdownErrors
 from astrbot_ex.core.decision.management import DecisionManagement, ManagementSettings, management_public_address
@@ -1328,6 +1329,10 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
                 super().server_close()
             except Exception as exc:
                 errors.append(exc)
+        resources = getattr(self, "_session_resources", None)
+        if resources is not None:
+            self._session_resources = None
+            resources.close()
         if len(errors) == 1:
             raise errors[0]
         if errors:
@@ -1343,7 +1348,7 @@ def _build_step_input(decision_service: DecisionService, connections: Connection
     always finds a live handler.
     """
 
-    log = StepInputLog(data_root / "execution" / "upper_step_input.jsonl")
+    log = StepInputLog(data_root / "execution" / "upper_step_input.jsonl", start_session=True)
     adapter = DecisionInstructionInput(decision_service)
 
     def catalog_summary() -> dict:
@@ -1383,6 +1388,17 @@ def _build_step_input(decision_service: DecisionService, connections: Connection
 
 def build_server(host: str, port: int, tick_hz: float, *,
                  management_settings: ManagementSettings | None = None) -> AstrBotEXHTTPServer:
+    root = Path(os.environ.get("ASTRBOTEX_DATA_DIR") or Path(__file__).resolve().parents[2]).resolve()
+    guard = claim_session(root)
+    from contextlib import ExitStack
+    with ExitStack() as resources:
+        resources.callback(guard.close)
+        server = _build_session_server(host, port, tick_hz, management_settings, resources, root)
+        server._session_resources = resources.pop_all()
+        return server
+
+
+def _build_session_server(host, port, tick_hz, management_settings, resources, data_root):
     settings = ManagementSettings() if management_settings is None else management_settings
     if not isinstance(settings, ManagementSettings):
         raise ManagementError("invalid_management_settings", 500)
@@ -1390,11 +1406,14 @@ def build_server(host: str, port: int, tick_hz: float, *,
     if host not in {"127.0.0.1", "localhost"} and public_address != (host, port):
         raise ValueError("non-loopback management binding requires an exact configured management origin")
     project_root = Path(__file__).resolve().parents[2]
-    data_dir = os.environ.get("ASTRBOTEX_DATA_DIR")
-    data_root = Path(data_dir).resolve() if data_dir else project_root
     event_bus = EventBus()
     topic_bus = TopicBus()
-    ledger = ActionLedger(prepare_action_ledger(data_root), publish_progress=True)
+    ledger_path = prepare_action_ledger(data_root)
+    segment_path = segment_journal_path(data_root)
+    store = SQLiteSegmentStore(segment_path)
+    resources.callback(store.close)
+    ledger = ActionLedger(ledger_path, publish_progress=True, start_session=True, segment_path=segment_path)
+    resources.callback(ledger.close)
     try:
         dispatcher = ActionDispatcher(ledger)
     except BaseException:
@@ -1409,7 +1428,9 @@ def build_server(host: str, port: int, tick_hz: float, *,
         topic_bus=topic_bus,
     )
     environment_manager.action_service = action_service
-    decision_service = DecisionService(action_service, topic_bus=topic_bus, environment=environment_manager,
+    from .decision.session_mode import PendingBackend
+    deferred = PendingBackend() if (data_root / "profiles/default/decision.json").exists() else None
+    decision_service = DecisionService(action_service, backend=deferred, topic_bus=topic_bus, environment=environment_manager,
                                        observation_timeout=3, admission_timeout=10)
     environment_manager.decision_service = decision_service
     try:
@@ -1507,9 +1528,12 @@ def build_server(host: str, port: int, tick_hz: float, *,
     server.environment_manager = environment_manager
     server.connections = connections
     try:
-        server.segment_store = SQLiteSegmentStore(data_root / "execution" / "segments.sqlite3")
+        server.segment_store = store
         recovery = environment_manager.configure_controlled_recovery(server.segment_store, ledger, dispatcher)
-        recovery.recover_async().result()
+        recovered = recovery.recover_async().result()
+        if not recovered.complete:
+            event_bus.emit("actions", "ROS action recovery pending", severity="error",
+                           scanned=recovered.scanned, reason=recovered.reason)
         server.static_root = (project_root / "dashboard").resolve()
         server.vision_sources = VisionSourceManager(data_root / "profiles" / "default" / "vision_sources.json")
         server.local_plugins = LocalPluginManager(
@@ -1632,6 +1656,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
     if selected_mode != "normal":
         environment_manager.select(selected_mode)
     environment_manager.start_diagnostics()
+    decision_management.restore_on_start()
     return server
 
 

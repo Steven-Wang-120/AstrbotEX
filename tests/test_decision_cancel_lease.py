@@ -291,13 +291,14 @@ class RestartPhysicalStateTests(unittest.TestCase):
             service, controller = server.decision_service, server.decision_controller
             try:
                 self.assertNotEqual(service.goals.ex_session, "old-session")
-                self.assertTrue(wait_for(lambda: any(row.command_id == "old-command" for row in service._rows)))
                 if status == "canceled":
+                    self.assertIsNone(server.action_ledger.get("old-command").result(1))
                     self.assertTrue(server.action_service.await_stop_proof("restart actual proof"))
                     state = controller.state()["execution"]
                     self.assertEqual(state["unresolved"], [])
                     self.assertTrue(state["stop_proven"])
                 else:
+                    self.assertTrue(wait_for(lambda: any(row.command_id == "old-command" for row in service._rows)))
                     state = controller.state()["execution"]
                     self.assertFalse(state["stop_proven"])
                     self.assertTrue(state["blocked"])

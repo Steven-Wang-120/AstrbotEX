@@ -120,7 +120,7 @@ class DecisionManagementOperationsTests(ManagementHTTPFixture, unittest.TestCase
         release.set()
         self.assertTrue(all(self.finished(item)["state"] == "succeeded" for item in accepted))
 
-    def test_completed_retention_keeps_128_without_pruning_an_active_operation(self):
+    def test_completed_retention_keeps_ten_without_pruning_an_active_operation(self):
         release, entered = threading.Event(), threading.Event()
         self.release_events.append(release)
 
@@ -132,13 +132,13 @@ class DecisionManagementOperationsTests(ManagementHTTPFixture, unittest.TestCase
         active = self.management._submit("test", held, supersede=False)
         self.assertTrue(entered.wait(2))
         first_completed = None
-        for _ in range(129):
+        for _ in range(11):
             accepted = self.management._submit("test", lambda operation: {}, supersede=False)
             if first_completed is None:
                 first_completed = accepted
             self.assertEqual(self.finished(accepted)["state"], "succeeded")
         self.assertEqual(self.management.operation(active["operation_id"])["state"], "running")
-        self.assertEqual(self.management.status()["operations"]["succeeded"], 128)
+        self.assertEqual(self.management.status()["operations"]["succeeded"], 10)
         with self.assertRaises(ManagementError) as caught:
             self.management.operation(first_completed["operation_id"])
         self.assertEqual(caught.exception.code, "operation_not_found")

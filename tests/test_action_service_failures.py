@@ -185,11 +185,11 @@ class ActionServiceFailuresTest(unittest.TestCase):
         row = self.running_command(("test-resource",))
         self.ledger.report(row.command_id, self.binding, ActionStatus.UNKNOWN).result(1)
         evidence = StopEvidence(row.command_id, True, "fixture", "parked")
-        self.ledger.reconcile_stop(row.command_id, self.binding, evidence).result(1)
         self.service.stop_timeout = 1
         now = [0.0]
         original = self.ledger.stop_proof
         def proof(*args):
+            self.ledger.reconcile_stop(row.command_id, self.binding, evidence).result(1)
             result = original(*args)
             result.result(1)
             now[0] = 1.0
@@ -214,7 +214,7 @@ class ActionServiceFailuresTest(unittest.TestCase):
                 patch.object(self.ledger, "get") as gets:
             self.assertFalse(self.service.await_stop_proof())
             self.assertEqual(self.service._last_error, "stop proof pending: ledger scan incomplete")
-            lists.assert_called_once_with(after_id="", limit=500)
+            lists.assert_called_once_with(after_id="", limit=500, current_only=True)
             gets.assert_not_called()
 
     def test_unfinished_read_at_total_deadline_preserves_known_pending(self):

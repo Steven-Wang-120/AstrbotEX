@@ -6,6 +6,8 @@ import json
 import math
 import queue
 import sqlite3
+
+from .history import HISTORY_LIMIT, install_command_history, prune_commands
 import threading
 import time
 import uuid
@@ -164,10 +166,13 @@ class ActionLedger:
     obtained from the plugin manager's trusted caller context, not command data.
     """
 
-    def __init__(self, path: str | Path, *, queue_size: int = 128, publish_progress: bool = False) -> None:
+    def __init__(self, path: str | Path, *, queue_size: int = 128, publish_progress: bool = False,
+                 start_session: bool = False, segment_path: Path | None = None) -> None:
         if queue_size < 1:
             raise ValueError("queue_size must be positive")
         self._publish_progress = publish_progress
+        self._start_session = start_session
+        self._segment_path = segment_path
         self._committed_progress: CommittedProgress | None = None
         self._path = str(path)
         self._queue: queue.Queue[tuple[Callable[[sqlite3.Connection], Any], Future[Any]] | None] = queue.Queue(maxsize=queue_size)
@@ -190,7 +195,16 @@ class ActionLedger:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=FULL")
             conn.execute("PRAGMA foreign_keys=ON")
+            if self._segment_path is not None:
+                conn.execute("ATTACH DATABASE ? AS segments_db", (str(self._segment_path),))
             self._initialize(conn)
+            if self._start_session:
+                conn.execute("BEGIN IMMEDIATE")
+                prune_commands(conn, 0, self._segment_path is not None)
+                conn.commit()
+                conn.execute(f"""CREATE TEMP TRIGGER bound_action_events AFTER INSERT ON events
+                    BEGIN DELETE FROM events WHERE event_seq <= (SELECT event_seq FROM events
+                    ORDER BY event_seq DESC LIMIT 1 OFFSET {HISTORY_LIMIT}); END""")
             if self._publish_progress:
                 self._refresh_progress(conn)
             ready.set_result(None)
@@ -321,6 +335,7 @@ class ActionLedger:
         # becomes unknown and cannot be automatically dispatched after restart.
         conn.execute("BEGIN IMMEDIATE")
         try:
+            install_command_history(conn)
             for (command_id,) in conn.execute(
                 "SELECT command_id FROM commands WHERE status IN ('admitted','accepted','running') ORDER BY command_id"
             ).fetchall():
@@ -599,7 +614,10 @@ class ActionLedger:
                 # Unproved failure/timeout/unknown still retain reservations.
                 if status in (ActionStatus.REJECTED, ActionStatus.SUCCEEDED, ActionStatus.CANCELED) or proven_failure:
                     conn.execute("DELETE FROM resources WHERE command_id=?", (command_id,))
+                    conn.execute("UPDATE commands SET settled=1 WHERE command_id=?", (command_id,))
                 snapshot = self._snapshot(conn, command_id)
+                if self._start_session:
+                    prune_commands(conn, HISTORY_LIMIT, self._segment_path is not None)
                 conn.commit()
                 return snapshot
             except BaseException:
@@ -639,7 +657,10 @@ class ActionLedger:
                     raise ValueError("conflicting stop evidence")
                 if current.held_resources:
                     conn.execute("DELETE FROM resources WHERE command_id=?", (command_id,))
+                conn.execute("UPDATE commands SET settled=1 WHERE command_id=?", (command_id,))
                 snapshot = self._snapshot(conn, command_id)
+                if self._start_session:
+                    prune_commands(conn, HISTORY_LIMIT, self._segment_path is not None)
                 conn.commit()
                 return snapshot
             except BaseException:
@@ -687,9 +708,9 @@ class ActionLedger:
         """Read the command, its current event and held resources on the ledger thread."""
         def work(conn):
             rows = conn.execute(
-                "SELECT c.command_id,e.event_id,e.status,e.reason_code,e.details_json,e.recorded_ns,e.clock_epoch,s.source,s.reference "
-                "FROM commands c JOIN events e ON e.event_seq=c.event_seq LEFT JOIN stop_evidence s ON s.command_id=c.command_id "
-                "WHERE c.task_id=? AND json_extract(c.canonical,'$.command.goal_id')=? ORDER BY e.event_seq",
+                "SELECT c.command_id,c.latest_event_id,c.status,c.reason_code,c.details_json,c.latest_recorded_ns,c.latest_clock_epoch,s.source,s.reference "
+                "FROM commands c LEFT JOIN stop_evidence s ON s.command_id=c.command_id "
+                "WHERE c.task_id=? AND json_extract(c.canonical,'$.command.goal_id')=? ORDER BY c.event_seq",
                 (task_id, goal_id))
             return [dict(command_id=cid, event_id=eid, status=status, reason=reason, details=json.loads(details),
                          recorded_ns=stamp if epoch == CLOCK_EPOCH else None,
@@ -698,7 +719,7 @@ class ActionLedger:
                     for cid,eid,status,reason,details,stamp,epoch,source,ref in rows]
         return self._submit(work)
 
-    def execution_snapshot(self) -> Future[tuple[tuple[ActionSnapshot, ...], frozenset[str]]]:
+    def execution_snapshot(self, *, current_only: bool = False) -> Future[tuple[tuple[ActionSnapshot, ...], frozenset[str]]]:
         """Ordered authority read of commands, reservations and validated stop proof.
 
         One writer operation and read transaction fence all earlier commits. This
@@ -707,16 +728,17 @@ class ActionLedger:
         def work(conn):
             conn.execute("BEGIN")
             try:
-                rows = self._command_page(conn, "", 10000)
+                rows = self._command_page(conn, "", 10000, current_only=current_only)
                 if len(rows) >= 10000:
                     raise RuntimeError("ledger_scan_capacity: B02 needs terminal retention/tombstones")
                 uncertain = {row.command_id: row for row in rows if row.status in
                              (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED)}
-                proven = set()
+                proven = set() if current_only else set(cid for (cid,) in conn.execute(
+                    "SELECT command_id FROM commands WHERE settled=1 AND status IN ('unknown','timed_out','failed')"))
                 for cid, source, reference, scope in conn.execute(
                         "SELECT s.command_id,s.source,s.reference,s.scope_json FROM stop_evidence s "
                         "JOIN commands c ON c.command_id=s.command_id "
-                        "WHERE c.status IN ('unknown','timed_out','failed')"):
+                        "WHERE c.settled=0 AND c.status IN ('unknown','timed_out','failed')"):
                     proof = StopEvidence(cid, True, source, reference,
                                          None if scope is None else json.loads(scope))
                     self._validate_stop(cid, proof)
@@ -729,19 +751,20 @@ class ActionLedger:
                 raise
         return self._submit(work)
 
-    def list_commands(self, *, after_id: str = "", limit: int = 100) -> Future[tuple[ActionSnapshot, ...]]:
+    def list_commands(self, *, after_id: str = "", limit: int = 100, current_only: bool = False) -> Future[tuple[ActionSnapshot, ...]]:
         self._page(limit)
-        return self._submit(lambda conn: self._command_page(conn, after_id, limit))
+        return self._submit(lambda conn: self._command_page(conn, after_id, limit, current_only=current_only))
 
     @staticmethod
-    def _command_page(conn: sqlite3.Connection, after_id: str, limit: int) -> tuple[ActionSnapshot, ...]:
+    def _command_page(conn: sqlite3.Connection, after_id: str, limit: int, *, current_only: bool = False) -> tuple[ActionSnapshot, ...]:
         # Limit the commands first so a command owning several resources still
         # occupies one pagination slot. One statement takes a consistent snapshot.
-        rows = conn.execute("""
+        restriction = "AND settled=0" if current_only else ""
+        rows = conn.execute(f"""
             SELECT page.*, r.name
               FROM (SELECT command_id, canonical, status, owner, generation,
                            reason_code, details_json, event_seq
-                      FROM commands WHERE command_id > ?
+                      FROM commands WHERE command_id > ? {restriction}
                      ORDER BY command_id LIMIT ?) AS page
               LEFT JOIN resources AS r ON r.command_id = page.command_id
              ORDER BY page.command_id, r.name
@@ -761,19 +784,8 @@ class ActionLedger:
         view = None
         if conn.execute("SELECT 1 FROM commands LIMIT 1 OFFSET ?", (_PROGRESS_LIMIT,)).fetchone() is None:
             rows = self._command_page(conn, "", _PROGRESS_LIMIT)
-            uncertain = {r.command_id for r in rows if not r.held_resources and
-                         r.status in (ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED)}
-            proven = set()
-            if uncertain:
-                for cid, source, reference, scope in conn.execute(
-                        "SELECT command_id,source,reference,scope_json FROM stop_evidence"):
-                    if cid in uncertain:
-                        try:
-                            proof = StopEvidence(cid, True, source, reference, None if scope is None else json.loads(scope))
-                            self._validate_stop(cid, proof)
-                        except (ValueError, TypeError, ContractError) as exc:
-                            raise sqlite3.DataError("invalid stored stop evidence") from exc
-                        proven.add(cid)
+            proven = {cid for (cid,) in conn.execute(
+                "SELECT command_id FROM commands WHERE settled=1 AND status IN ('unknown','timed_out','failed')")}
             view = (rows, frozenset(proven))
         with self._guard:
             self._committed_progress = view

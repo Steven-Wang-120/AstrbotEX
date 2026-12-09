@@ -63,6 +63,7 @@ class EnvironmentManager:
             return self.recovery
         dispatcher._segment_store = store
         dispatcher._terminal_target_provider=self.target_registry.snapshot_refs_cached
+        dispatcher._settled_target_listener=self.target_registry.parent_settled
         self.recovery = RecoveryCoordinator(
             self.target_registry, store, ledger, transport_provider=self._recovery_transport,
             close_motion_gate=lambda:dispatcher.set_gate(False),

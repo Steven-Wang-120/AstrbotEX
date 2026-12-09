@@ -1300,6 +1300,9 @@ def _await_segment_intent(segment_store: Any, record: SegmentIntentRecord,
     try:
         decision = future.result(timeout)
     except FutureTimeout:
+        late = getattr(segment_store, "_refuse_late_intent", None)
+        if late is not None:
+            future.add_done_callback(lambda done: late(record, done))
         _reject("segment_store_write_failed", "segment_store",
                 "the segment write did not complete within the wait timeout; it may "
                 "still have been committed, so the same goal id must be reused and no "

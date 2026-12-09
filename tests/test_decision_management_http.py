@@ -88,6 +88,13 @@ class ManagementHTTPFixture:
 
 
 class DecisionManagementHTTPTests(ManagementHTTPFixture, unittest.TestCase):
+    def test_no_manual_stop_review_endpoint(self):
+        with patch.object(self.server.decision_service, "management_review", wraps=self.server.decision_service.management_review) as review:
+            status, result, _ = self.write("/review-stop", {})
+            self.assertEqual((status,result["code"]), (404,"route_not_found"))
+            review.assert_not_called()
+
+
     def test_all_sensitive_old_and_new_reads_require_credential(self):
         paths = ("/api/status", "/api/v1/ex/status", "/api/events", "/api/v1/ex/events",
             "/api/plugins", "/api/v1/ex/plugins", "/api/connections", "/api/v1/ex/connections",

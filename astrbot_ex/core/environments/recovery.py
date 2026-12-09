@@ -184,7 +184,7 @@ class RecoveryCoordinator:
         try:
             while True:
                 if self._closed: return RecoveryStatus(False,scanned,'recovery coordinator is closing')
-                page=self.store.list_all(limit=100,cursor=cursor).result(2)
+                page=self.store.list_current(limit=100,cursor=cursor).result(2)
                 for saved in page.items:
                     if self._closed: return RecoveryStatus(False,scanned,'recovery coordinator is closing')
                     record=saved.record
@@ -199,20 +199,16 @@ class RecoveryCoordinator:
                         if isinstance(raw,list) and raw and all(isinstance(name,str) and name for name in raw):
                             resources=tuple(sorted(set(raw)))
                         else: valid=False
-                    verified=False
-                    if valid:
-                        try: verified=self.dispositions.verify_existing(segment=saved).result(3) is True
-                        except (ValueError,KeyError): verified=False
-                    self.registry.restore(saved,resources,self.store,verified=valid and verified)
+                    self.registry.restore(saved,resources,self.store,verified=False)
                     versions.append((record.parent_command_id,record.segment_id,saved.revision))
                     scanned+=1
-                    if not valid or not verified: unresolved.append(self.registry.key(record))
+                    unresolved.append(self.registry.key(record))
                 cursor=page.next_cursor
                 if cursor is None: break
             if unresolved: return RecoveryStatus(False,scanned,'original targets require scoped evidence')
             self.store._finish_recovery(token=self.store._disposition_token,
                                          expected_versions=versions).result(2)
-            self.registry.finish_recovery()
+            self.registry.finish_recovery(retire_restored=True)
             return RecoveryStatus(True,scanned)
         except Exception as exc:
             return RecoveryStatus(False,scanned,f'{type(exc).__name__}: {exc}')

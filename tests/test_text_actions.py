@@ -196,12 +196,13 @@ class TextActionDispatchTests(unittest.TestCase):
     tearDown = fixtures.DecisionServiceTests.tearDown
     create = fixtures.DecisionServiceTests.create
 
-    def inject(self, actions, *, legacy=None):
+    def inject(self, actions, *, legacy=None, preflight=None):
         backend = OpenAIJsonBackend()
         backend.bind_actions = Mock(return_value=actions)
         service = self.create(owners=("arm", "base"), backend=backend)
         prompts = ActionPrompts(service.catalog, Path(self.tmp.name))
         prompts.legacy = legacy
+        prompts.preflight = preflight
         service.configure_text_actions(prompts)
         raw = upper_batch(["Move the arm 3 meters, then move the base 4 meters"])
         raw["ex_session"] = service.goals.ex_session
@@ -212,6 +213,19 @@ class TextActionDispatchTests(unittest.TestCase):
         command = self.plugins[owner].commands[0].to_dict()
         self.assertTrue(fixtures.wait_for(lambda: self.ledger.get(command["command_id"]).result(1).status == "accepted"))
         return command
+
+    def test_feedback_change_after_binding_rejects_without_sending_to_owner(self):
+        from astrbot_ex.core.decision.backends.openai_json import BindingError
+        adapter = Mock()
+        adapter.prepare.return_value = {}
+        # First read allows goal preparation; the final pre-dispatch read refuses.
+        adapter.check.side_effect = [None, BindingError("joint_start_changed")]
+        self.inject([move("arm", 3)], preflight=adapter)
+        self.assertTrue(fixtures.wait_for(lambda: self.service.primitives.phase == "rejected"),
+                        self.service.primitives.status())
+        self.assertEqual(self.service.primitives.reason, "joint_start_changed")
+        self.assertFalse(self.plugins["arm"].commands)
+        self.assertEqual(self.ledger.list_commands().result(2), ())
 
     def test_runs_across_owners_in_order_after_proven_success(self):
         self.assertEqual(self.inject([move("arm", 3), move("base", 4)])["phase"], "injected")

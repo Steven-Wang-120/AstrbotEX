@@ -49,7 +49,8 @@ class RecoveryCoordinatorTest(unittest.TestCase):
         self.assertTrue(status.complete)
         self.assertFalse(self.gate[0])
         self.assertFalse(self.store.health.blocked)
-        self.assertFalse(self.current().requires_reconciliation)
+        self.assertEqual(self.targets.snapshots(), ())  # settled targets are not restored
+        self.assertEqual(status.scanned,0)
         self.assertEqual(self.fixture.current().review_state,'pending')
 
     def test_manual_void_and_parent_terminal_do_not_finish_recovery(self):
@@ -150,9 +151,10 @@ class RecoveryCoordinatorTest(unittest.TestCase):
         self.fixture.proof(); self.fixture.confirm()
         finish=self.store._finish_recovery
         def change_version(**kwargs):
-            saved=self.fixture.current()
-            self.store.record_attempt(parent_command_id='parent',segment_id='s',kind='cancel',
-                                       expected_revision=saved.revision,at_monotonic_ns=8).result(2)
+            # A conflicting late result can make a settled segment current again during the scan.
+            def contradict(conn):
+                conn.execute("UPDATE segments SET settled=0 WHERE parent_id='parent' AND segment_id='s'")
+            self.store._submit(contradict).result(2)
             return finish(**kwargs)
         self.store._finish_recovery=change_version
         status=self.recover()

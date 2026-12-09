@@ -27,7 +27,7 @@ COMMON = {"schema_version","request_id","caller_ref","ex_session"}
 
 
 class ExecutionAdapter:
-    def __init__(self, root, trusted_context, runtime):
+    def __init__(self, root, trusted_context, runtime, *, start_session=False):
         root.mkdir(parents=True, exist_ok=True)
         self.path = root / "real_steps.sqlite3"
         self.scope_for = trusted_context
@@ -41,7 +41,12 @@ class ExecutionAdapter:
             db.execute("""CREATE TABLE IF NOT EXISTS steps(
                 id TEXT PRIMARY KEY, scope TEXT, rid TEXT, hash TEXT, session TEXT, state TEXT,
                 data TEXT, UNIQUE(scope,rid))""")
-            db.execute("UPDATE steps SET state='recovery_review' WHERE state IN ('binding','admitting','verifying')")
+            if start_session:
+                # Physical ownership lives in the action/segment ledgers, not these UI receipts.
+                db.execute("DELETE FROM steps")
+                self.archive.discard_history()
+            else:
+                db.execute("UPDATE steps SET state='recovery_review' WHERE state IN ('binding','admitting','verifying')")
 
         self.shutdown = threading.Event()
         self.monitor = threading.Thread(target=self.observe_terminals, name="jetmax-ledger-monitor", daemon=True)
@@ -173,11 +178,20 @@ class ExecutionAdapter:
                         missing_fields=[], completed_prefix=[], unexecuted_suffix=steps)
             db.execute("INSERT INTO steps VALUES(?,?,?,?,?,?,?)",(execution,canonical(scope),p["request_id"],
                        fingerprint,identity["ex_session"],state,canonical(info)))
+            self._trim_steps(db)
             db.commit()
             if state == "binding":
                 self.active[execution] = None
                 self.workers.submit(self.bind, execution, cat, identity, steps[0]["text"], step, projection["group"])
         return dict(execution_ref=execution, group=info["group"], state=state, idempotent_replay=False)
+
+    def _trim_steps(self, db):
+        expired = [row[0] for row in db.execute(
+            "SELECT id FROM steps WHERE state IN ('assessed','blocked','rejected','wait_observation','help_replied') "
+            "ORDER BY rowid DESC LIMIT -1 OFFSET 10")]
+        if expired:
+            self.archive.discard_history(expired)
+            db.executemany("DELETE FROM steps WHERE id=?", ((ref,) for ref in expired))
 
     def update(self, execution, state, **fields):
         with self.lock, closing(self.db()) as db, db:
@@ -185,6 +199,7 @@ class ExecutionAdapter:
             info = json.loads(row[0])
             info.update(fields)
             db.execute("UPDATE steps SET state=?,data=? WHERE id=?", (state, canonical(info), execution))
+            self._trim_steps(db)
 
     def bind(self, execution, catalog, identity, text, step, group):
         try:
@@ -374,8 +389,11 @@ class ExecutionAdapter:
 
 
 def install(server, data_root):
+    from astrbot_ex.jetmax_language.joint_preflight import JointPreflight
+    prompts = server.decision_management.action_prompts
+    prompts.preflight = JointPreflight.from_profile(data_root, server.decision_service.observations.snapshot)
     runtime = Runtime(server,data_root)
-    adapter = ExecutionAdapter(data_root/"execution",server.connections.control_trusted_context,runtime)
+    adapter = ExecutionAdapter(data_root/"execution",server.connections.control_trusted_context,runtime,start_session=True)
     server.local_plugins.jetmax_owner_context = adapter.owner_context
     server.connections.set_jetmax_handler(adapter.handle)
     return adapter

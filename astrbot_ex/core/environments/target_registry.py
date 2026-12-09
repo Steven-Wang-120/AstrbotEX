@@ -53,6 +53,7 @@ class _Target:
         self.cancel_requested=False
         self.deadline_reported=False
         self.is_restored=False
+        self.parent_done=False
         self.dirty_fact=None
         self.persist_retries=0
         self.pending_writes=0
@@ -95,7 +96,21 @@ class TargetRegistry:
     def snapshots(self):
         with self._lock: return tuple(self._snapshot(item) for item in self._entries.values())
 
+    def parent_settled(self, parent_id):
+        with self._lock:
+            for target in self._entries.values():
+                if target.record.parent_command_id == parent_id:
+                    target.parent_done = True
+            self._publish_barriers_locked()
+
     def _publish_barriers_locked(self):
+        retired = [key for key,item in self._entries.items()
+                   if item.parent_done and not item.requires_reconciliation
+                   and item.committed_outcome in ('succeeded','aborted','canceled','rejected','not_submitted')
+                   and not (item.pending_writes or item.futures or item.retained_futures or item.dirty_fact
+                            or item.persistence_error)]
+        for key in retired[:-10]:
+            del self._entries[key]
         from ..actions.snapshots import SnapshotTargetRef
         grouped={}
         for entry in self._entries.values():
@@ -164,8 +179,14 @@ class TargetRegistry:
             entry.phase='reconciled' if verified else 'requires_reconciliation'
             self._publish_barriers_locked()
 
-    def finish_recovery(self):
+    def finish_recovery(self, *, retire_restored=False):
         with self._lock:
+            if retire_restored:
+                # The writer's fenced current-work set is empty. Only forget restored targets;
+                # live operations and pending writes remain owned by the current runtime.
+                for key, entry in tuple(self._entries.items()):
+                    if entry.is_restored and entry.operation is None and not entry.pending_writes and not entry.dirty_fact:
+                        del self._entries[key]
             if any(entry.requires_reconciliation for entry in self._entries.values()):
                 raise ValueError('original targets still require reconciliation')
             self._boot_barrier=False
@@ -397,6 +418,7 @@ class TargetRegistry:
                     entry.pending_writes-=1
                     if not entry.pending_writes and entry.dirty_fact is None and not entry.persistence_error:
                         entry.retained_futures.clear()
+                    self._publish_barriers_locked()
                     self._drained.notify_all()
 
     def _persist_cancel(self, item):

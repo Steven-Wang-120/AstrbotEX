@@ -79,7 +79,8 @@ class ActionStorageTest(unittest.TestCase):
         canonical = json.loads(row[1])
         canonical["command"]["command_id"] = "wal-only"
         row[0], row[1], row[7] = "wal-only", json.dumps(canonical), 100
-        connection.execute("INSERT INTO commands VALUES (?,?,?,?,?,?,?,?,?)", row)
+        placeholders = ",".join("?" for _ in row)
+        connection.execute(f"INSERT INTO commands VALUES ({placeholders})", row)
         connection.execute("INSERT INTO events(event_seq,command_id,status,reason_code,details_json,acknowledged,event_id) "
                            "VALUES (100,'wal-only','succeeded','','{}',0,'wal-event')")
         connection.commit()

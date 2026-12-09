@@ -19,9 +19,9 @@ def display(value, *, limit=65536):
 
 
 class RequestHistory:
-    def __init__(self, *, notify=None, redact=lambda value: value, capacity=128):
+    def __init__(self, *, notify=None, redact=lambda value: value, capacity=10):
         self.queue = queue.Queue(maxsize=256)
-        self._notify, self._redact, self.capacity = notify, redact, capacity
+        self._notify, self._redact, self.capacity = notify, redact, min(capacity,10)
         self._lock = threading.RLock()
         self._records = OrderedDict()
         self._by_snapshot = {}

@@ -43,7 +43,7 @@ class PrimitivePipeline:
         if self.batch is not None:
             history = self.service._batch_history
             history[self.batch.batch_id, self.batch.plan_id] = self.status()
-            if len(history) > 32:
+            if len(history) > 10:
                 del history[next(iter(history))]
         self.batch, self.epoch, self.backend = batch, self.service.config_revision, self.service.backend
         self.index, self.phase, self.reason = 0, 'binding', ''
