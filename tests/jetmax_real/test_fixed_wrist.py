@@ -19,11 +19,14 @@ BLOCK = (0.170, 0.002, 0.205)
 RAW = [500, 500, 500]
 
 
-def fixture_profile():
+def fixture_profile(vision_mode="dual_camera"):
     p = json.loads((ROOT / "deploy/fixed_wrist/real.json").read_text())
     f = p["fixed_wrist"]
     f.update(
         mode="commissioned",
+        vision_mode=vision_mode,
+        max_frame_age_ms=1000 if vision_mode == "gemini_only" else 200,
+        require_closing_gap_check=vision_mode == "dual_camera",
         fixture_id="block-start",
         wrist_device="fixture",
         gap_error_mm=2.0,
@@ -108,8 +111,8 @@ def workstation(monkeypatch):
 
 
 class Scene:
-    def __init__(self):
-        self.profile = fixture_profile()
+    def __init__(self, vision_mode="dual_camera"):
+        self.profile = fixture_profile(vision_mode)
         self.p = self.profile["fixed_wrist"]
         self.raw = RAW.copy()
         self.angle = 45.0
@@ -140,6 +143,8 @@ class Scene:
         joint = {}
         stamps = {}
         for cam, epoch in (("camera1", "base"), ("camera2", "wrist")):
+            if cam == "camera2" and self.p["vision_mode"] == "gemini_only":
+                continue
             row = dict(
                 identity=dict(
                     camera_id=cam,
@@ -161,7 +166,10 @@ class Scene:
         rows["camera1"].update(
             target_ref=self.ref, center_m=BLOCK, surface_m=surface, base_gap_mm=gap
         )
-        rows["camera2"].update(wrist={"gap_mm": gap}, error_xy_m=[0.0, 0.0])
+        if "camera2" in rows:
+            rows["camera2"].update(wrist={"gap_mm": gap}, error_xy_m=[0.0, 0.0])
+        else:
+            rows["camera1"].update(base_gap_mm=None, projected_width_m=0.030, exposure_pwm_deg=self.angle)
         if self.fault == "stale":
             rows["camera1"]["captured_ns"] -= 201_000_000
         if self.fault == "ambiguity":
@@ -177,6 +185,7 @@ class Scene:
                 motion_configured=True,
                 estimated_receipt_monotonic_ns=now,
                 position_raw={"value": self.raw[i % 3]},
+                last_written_deg={"value": self.angle if name == "gripper" else None},
             )
         return SimpleNamespace(
             snapshot={"fixed_wrist": rows, "joints": joint}, session="ex", generation=7
@@ -237,7 +246,8 @@ class Scene:
             expires_monotonic_ns=time.monotonic_ns() + 60 * 10**9, session_id="ex"
         )
         initial = self.read()
-        initial.snapshot["fixed_wrist"]["camera2"]["identity"]["source_epoch"] = "wrist"
+        if "camera2" in initial.snapshot["fixed_wrist"]:
+            initial.snapshot["fixed_wrist"]["camera2"]["identity"]["source_epoch"] = "wrist"
         vision = FixedWrist(self.profile, initial, self.handoffs)
         vision.expected_backend = (
             "fake"  # Test-only transport; production requires real.
@@ -297,3 +307,111 @@ def test_zero_goals(fault):
     with pytest.raises((ValueError, KeyError)):
         j.execute()
     assert s.sent == []
+
+
+@pytest.mark.parametrize("fault", [None, "too_wide", "lost", "no_lift", "slip", "unknown_pwm", "changed_pwm"])
+def test_gemini_only_with_unplugged_wrist(monkeypatch, fault):
+    from astrbot_ex.fixed_wrist.plan_link import StationPlans, serve
+
+    scene = Scene("gemini_only")
+    for key in ("T_tcp_wrist", "wrist_intrinsics", "open_deg_mm", "gap_px_mm",
+                "max_wrist_correction_m", "max_camera_skew_ms", "gap_error_mm"):
+        scene.p[key] = None
+    scene.station = StationPlans(scene.p)
+    original = scene.read
+    after_lift = False
+    original_move = FixedWrist.move
+
+    def move(owner, job, phase, xyz):
+        nonlocal after_lift
+        result = original_move(owner, job, phase, xyz)
+        after_lift |= phase == "lift"
+        return result
+
+    def read():
+        reading = original()
+        base = reading.snapshot["fixed_wrist"]["camera1"]
+        assert "camera2" not in reading.snapshot["fixed_wrist"]
+        if fault == "too_wide":
+            base["projected_width_m"] = 0.14
+        if fault == "unknown_pwm":
+            reading.snapshot["joints"]["gripper"]["last_written_deg"]["value"] = None
+        if fault == "changed_pwm":
+            base["exposure_pwm_deg"] = scene.angle + 1
+        if fault == "no_lift" and scene.attached:
+            base["surface_m"][2] = BLOCK[2] + 0.014
+        if fault == "slip" and after_lift:
+            base["surface_m"][2] -= 0.012
+        if fault == "lost" and scene.attached:
+            base["target_ref"] = dict(scene.ref, object_id="replacement")
+        return reading
+
+    monkeypatch.setattr(scene, "read", read)
+    monkeypatch.setattr(FixedWrist, "move", move)
+    with serve(scene.station) as scene.socket_path:
+        if fault in ("too_wide", "unknown_pwm", "changed_pwm"):
+            with pytest.raises(ValueError, match="object_wider|capture_pwm|baseline"):
+                scene.job("approach").execute()
+            assert not scene.sent
+            return
+        scene.job("approach").execute()
+        if fault:
+            reason = {"no_lift":"object_lift_unconfirmed", "slip":"object_slipped", "lost":"target_moved_or_lost"}
+            with pytest.raises(ValueError, match=reason[fault]):
+                scene.job("grasp").execute()
+            assert not scene.handoffs
+            return
+        result = scene.job("grasp").execute()
+        assert result["object_lift_measured"]
+        assert all(len(s["frames"]) == 1 for s in result["segments"])
+        assert max(g["target_deg"] for p,g in scene.sent if p=="gripper_move") <= 83
+        assert scene.job("place").execute()["released"]
+
+
+@pytest.mark.parametrize("initial,auto", [(None,True), (57,True), (57,False)])
+def test_confirmed_preopen_before_first_segment(initial, auto):
+    from astrbot_ex.fixed_wrist.plan_link import StationPlans, serve
+
+    scene = Scene("gemini_only")
+    scene.p["auto_open_before_approach"] = auto
+    scene.p["release_deg"] = 10
+    scene.angle = initial
+    original = scene.read
+    def read():
+        unknown = scene.angle is None
+        if unknown:
+            scene.angle = 10  # Simulate the physical geometry with no PWM history.
+        try:
+            r = original()
+        finally:
+            if unknown:
+                scene.angle = None
+        if unknown:
+            r.snapshot["joints"]["gripper"]["last_written_deg"]["value"] = None
+            r.snapshot["fixed_wrist"]["camera1"].update(exposure_pwm_deg=None, exposure_pwm_unwritten=True)
+        return r
+    scene.read = read
+    scene.station = StationPlans(scene.p)
+    with serve(scene.station) as scene.socket_path:
+        if auto:
+            scene.job("approach").execute()
+            assert scene.sent[0] == ("gripper_move", {"target_deg": 10})
+        else:
+            with pytest.raises(ValueError, match="opening_baseline"):
+                scene.job("approach").execute()
+            assert not scene.sent
+
+
+def test_last_rounding_step_reuses_confirmed_pwm():
+    from astrbot_ex.fixed_wrist.plan_link import StationPlans, serve
+
+    scene = Scene("gemini_only")
+    # 30 mm object, final desired width 28.7 mm maps to 56.3 degrees.
+    scene.p["preload_mm"] = 1.3
+    scene.p["step_mm"] = 11
+    scene.station = StationPlans(scene.p)
+    with serve(scene.station) as scene.socket_path:
+        scene.job("approach").execute()
+        scene.job("grasp").execute()
+    closes = [g["target_deg"] for port,g in scene.sent if port=="gripper_move"]
+    assert closes == [56]

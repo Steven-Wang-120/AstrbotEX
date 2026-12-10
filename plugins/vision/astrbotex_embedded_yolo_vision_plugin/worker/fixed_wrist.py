@@ -8,6 +8,7 @@ import hashlib
 import json
 import sys
 import time
+import uuid
 from collections import OrderedDict
 from pathlib import Path
 
@@ -21,6 +22,9 @@ from packet_builder import normalized_detection
 class StationDetector:
     def __init__(self, config):
         self.cache = OrderedDict()
+        self.single_camera = config.get("vision_mode") == "gemini_only"
+        self.previous_target = None
+        self.max_track_gap_ns = config.get("max_frame_age_ms", 1000) * 1_000_000
         self.device = config["device"]
         self.heads = []
         for name in ("task", "pads"):
@@ -30,6 +34,29 @@ class StationDetector:
             if digest != spec["sha256"]:
                 raise ValueError("weight_hash_mismatch:" + name)
             self.heads.append((name, YOLO(str(path)), digest, spec))
+
+    def associate_target(self, identity, objects, captured_ns):
+        # Detection indices are local to one image. Only continue an unambiguous
+        # track across overlapping boxes in the same optical stream.
+        targets = [o for o in objects if o["class_name"] in ("cube", "sim_block")]
+        previous, self.previous_target = self.previous_target, None
+        if len(targets) != 1:
+            return
+        row = targets[0]
+        box = np.asarray(row["bbox_xyxy"], dtype=float)
+        stream = (identity["source_epoch"], identity["stream_id"], row["class_name"])
+        key = uuid.uuid4().hex
+        if (previous is not None and previous[0] == stream
+                and 0 < captured_ns - previous[3] <= self.max_track_gap_ns):
+            old = previous[1]
+            overlap = np.maximum(0, np.minimum(box[2:], old[2:]) - np.maximum(box[:2], old[:2]))
+            intersection = float(np.prod(overlap))
+            union = np.prod(box[2:] - box[:2]) + np.prod(old[2:] - old[:2]) - intersection
+            if union > 0 and intersection / union >= 0.25:
+                key = previous[2]
+        self.previous_target = stream, box, key, captured_ns
+        row["track_id"] = key
+        row["target_ref"]["object_id"] = key
 
     def detect(self, request):
         identity = request["identity"]
@@ -99,6 +126,8 @@ class StationDetector:
                     mask_png=base64.b64encode(png).decode("ascii"),
                 )
                 objects.append(row)
+        if self.single_camera and camera == "camera1":
+            self.associate_target(identity, objects, request.get("captured_ns", time.monotonic_ns()))
         reply = dict(
             identity=identity,
             sha256=image_hash,

@@ -1,6 +1,10 @@
 """Publish factory-registered Gemini depth and native RGB with a common exposure key."""
 
+from array import array
 from collections import deque
+from queue import Empty, Full, Queue
+import threading
+import time
 import argparse
 
 import numpy as np
@@ -9,7 +13,10 @@ import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 
-from capture_rgbd import calibration, factory_align, raw_depth, video_profiles
+from capture_rgbd import calibration, raw_depth, video_profiles
+
+
+from gemini_registration import FactoryRegistration
 
 
 def main():
@@ -69,35 +76,55 @@ def main():
         raise RuntimeError(
             "Gemini synchronous RGB-D unavailable; camera may already be owned"
         )
-    pending_c, pending_d = deque(maxlen=4), deque(maxlen=4)
-    last_rgb = last_depth = 0
+    # Keep acquiring while CPU registration and ROS serialization process the previous pair.
+    # Bound the handoff to one complete, timestamp-paired exposure.
+    latest = Queue(maxsize=1)
+    stopping = threading.Event()
+
+    def acquire():
+        colors, depths = deque(maxlen=4), deque(maxlen=4)
+        last_rgb = last_depth = 0
+        try:
+            while not stopping.is_set():
+                group = pipe.wait_for_frames(500)
+                if not group or not group.get_color_frame() or not group.get_depth_frame():
+                    continue
+                colors.append(group.get_color_frame())
+                depths.append(group.get_depth_frame())
+                pairs = [(c.get_system_timestamp_us(), d.get_system_timestamp_us(), c, d)
+                         for c in colors for d in depths
+                         if c.get_system_timestamp_us() > last_rgb and d.get_system_timestamp_us() > last_depth
+                         and abs(c.get_system_timestamp_us()-d.get_system_timestamp_us()) <= 20000]
+                if not pairs:
+                    continue
+                pair = max(pairs, key=lambda v: (min(v[0],v[1]), -abs(v[0]-v[1])))
+                last_rgb, last_depth = pair[:2]
+                try:
+                    latest.put_nowait(pair)
+                except Full:
+                    try:
+                        latest.get_nowait()
+                    except Empty:
+                        pass
+                    latest.put_nowait(pair)
+        finally:
+            stopping.set()
+
+    reader = threading.Thread(target=acquire, daemon=True)
+    registration = FactoryRegistration()
+    published = 0
+    reader.start()
     try:
-        while rclpy.ok():
-            g = pipe.wait_for_frames(500)
-            if not g or not g.get_color_frame() or not g.get_depth_frame():
+        while rclpy.ok() and not stopping.is_set():
+            try:
+                last_rgb, last_depth, c, d = latest.get(timeout=.5)
+            except Empty:
                 continue
-            pending_c.append(g.get_color_frame())
-            pending_d.append(g.get_depth_frame())
-            valid = [
-                (abs(a.get_system_timestamp_us() - b.get_system_timestamp_us()), a, b)
-                for a in pending_c
-                for b in pending_d
-                if a.get_system_timestamp_us() > last_rgb
-                and b.get_system_timestamp_us() > last_depth
-            ]
-            if not valid:
-                continue
-            skew, c, d = min(valid, key=lambda item: item[0])
-            if skew > 20000:
-                continue
-            last_rgb, last_depth = (
-                c.get_system_timestamp_us(),
-                d.get_system_timestamp_us(),
-            )
             cp, dp = [x.get_stream_profile().as_video_stream_profile() for x in (c, d)]
             cc, dc = calibration(cp), calibration(dp)
             ext = dp.get_extrinsic_to(cp)
-            z = factory_align(
+            start_registration = time.monotonic()
+            z = registration(
                 raw_depth(d),
                 float(d.get_depth_scale()),
                 dc,
@@ -113,13 +140,13 @@ def main():
                 last_rgb * 1000, 10**9
             )
             msg.format = "jpeg"
-            msg.data = np.frombuffer(c.get_data(), np.uint8).tobytes()
+            msg.data = array("B", np.frombuffer(c.get_data(), np.uint8).tobytes())
             dm = Image()
             dm.header = msg.header
             dm.encoding = "32FC1"
             dm.height, dm.width = z.shape
             dm.step = dm.width * 4
-            dm.data = z.astype("<f4").tobytes()
+            dm.data = array("B", z.astype("<f4", copy=False).tobytes())
             km = CameraInfo()
             km.header = msg.header
             km.width, km.height = cc["width"], cc["height"]
@@ -129,10 +156,20 @@ def main():
             info.publish(km)
             depth.publish(dm)
             rgb.publish(msg)
+            published += 1
+            if published == 1 or published % 100 == 0:
+                node.get_logger().info(
+                    f"Gemini pairs={published} cached_projection={registration.cached} "
+                    f"processing_ms={(time.monotonic()-start_registration)*1000:.1f} "
+                    f"exposure_age_ms={(time.time_ns()-last_rgb*1000)/1e6:.1f}"
+                )
     finally:
+        stopping.set()
+        reader.join(1.5)
         pipe.stop()
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":

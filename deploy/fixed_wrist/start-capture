@@ -2,10 +2,37 @@
 set -eo pipefail
 cd "$(dirname "$0")"
 source /opt/ros/humble/setup.bash
-source /home/jetmax/astrex/jetmax-joints-20261127/install/setup.bash
+# Resolve the interface overlay and YAML from the service that owns the bus.
+unit=astrex-jetmax-joints-readonly.service
+pid=$(systemctl show "$unit" --property=MainPID --value)
+[[ "$pid" =~ ^[1-9][0-9]*$ ]]
+mapfile -d '' -t driver_args < "/proc/$pid/cmdline"
+overlay=
+driver_config=
+for ((i = 0; i < ${#driver_args[@]}; i++)); do
+    case "${driver_args[i]}" in
+        /*/lib/jetmax_joint_nodes/joint_nodes)
+            prefix=${driver_args[i]%/lib/jetmax_joint_nodes/joint_nodes}
+            if [[ -r "$prefix/setup.bash" ]]; then
+                overlay="$prefix"
+            elif [[ -r "${prefix%/*}/setup.bash" ]]; then
+                overlay="${prefix%/*}"
+            fi
+            ;;
+        --config) driver_config=${driver_args[i+1]} ;;
+    esac
+done
+if [[ -z "$overlay" || "$driver_config" != /* || ! -r "$driver_config" ]]; then
+    echo "Cannot identify the active joint driver overlay and configuration" >&2
+    exit 1
+fi
+source "$overlay/setup.bash"
 export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export PYTHONPATH="$PWD:$PYTHONPATH"
 umask 077
 mkdir -p data/fixed_wrist evidence
 run=$(mktemp -d "$PWD/evidence/station.XXXXXXXX")
-exec flock -n data/fixed_wrist/capture.lock "${GEMINI_PYTHON:-$HOME/astrex/vision/yolo11n/.venv/bin/python}" scripts/fixed_wrist/nano_bridge.py --planner-socket "${1:?missing station socket}" --max-frames "${2:-0}" --events "$run/accepted.jsonl" --profile "$PWD/data/profiles/default/jetmax_real.json" --data-root "$PWD/data" --driver-config /home/jetmax/astrex/jetmax-joints-20261127/src/jetmax_joint_nodes/config/real.yaml
+if [[ "${1:-}" == "--empty-route" ]]; then
+    exec flock -n data/fixed_wrist/capture.lock "${GEMINI_PYTHON:-$HOME/astrex/vision/yolo11n/.venv/bin/python}" scripts/fixed_wrist/empty_route.py nano --start-index "${2:-0}" --output "$run/route" --profile "$PWD/data/profiles/default/jetmax_real.json" --driver-config "$driver_config"
+fi
+exec flock -n data/fixed_wrist/capture.lock "${GEMINI_PYTHON:-$HOME/astrex/vision/yolo11n/.venv/bin/python}" scripts/fixed_wrist/nano_bridge.py --planner-socket "${1:?missing station socket}" --max-frames "${2:-0}" --events "$run/accepted.jsonl" --profile "$PWD/data/profiles/default/jetmax_real.json" --data-root "$PWD/data" --driver-config "$driver_config"

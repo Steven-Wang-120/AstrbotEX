@@ -42,7 +42,7 @@ class LiveObservations:
                              raw["session"], raw["generation"], policy or {})
         if getattr(self, "decision_frames", None) is not None:
             from astrbot_ex.fixed_wrist.binding import decorate
-            decorate(sample, self.decision_frames)
+            decorate(sample, self.decision_frames, max_age_ms=self.fixed_wrist_age_ms)
         if not include_images:
             return sample
         for camera, jpeg in raw["images"].items():

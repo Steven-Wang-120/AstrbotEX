@@ -22,6 +22,7 @@ from rclpy.qos import qos_profile_sensor_data
 from jetmax_joint_interfaces.msg import JointState
 from sensor_msgs.msg import CompressedImage, Image, CameraInfo
 
+from astrbot_ex.fixed_wrist import active_cameras
 from astrbot_ex.fixed_wrist.bridge import accept, boot_id
 from astrbot_ex.fixed_wrist.kinematics import JOINT_NAMES
 
@@ -36,26 +37,26 @@ class NanoCapture:
         self.p = profile
         self.boot = boot_id()
         self.joints = {k: deque(maxlen=16) for k in JOINT_NAMES}
+        self.gripper = deque(maxlen=16)
+        self.latest_joint_state = {}
         self.colors = {}
         self.depth = {}
         self.info = {}
         self.lock = threading.Condition()
-        self.epochs = {k: uuid.uuid4().hex for k in ("camera1", "camera2")}
+        self.epochs = {k: uuid.uuid4().hex for k in active_cameras(profile)}
         self.sources = {}
         self.last = {}
         self.driver_config = driver_config
         self.offset = time.time_ns() - time.monotonic_ns()
-        for name in JOINT_NAMES:
+        for name in (*JOINT_NAMES, "gripper"):
             node.create_subscription(
                 JointState,
                 f"/jetmax_hw/{name}/state",
                 self.joint,
                 qos_profile_sensor_data,
             )
-        for cam, topic in (
-            ("camera1", self.p["base_rgb_topic"]),
-            ("camera2", self.p["wrist_rgb_topic"]),
-        ):
+        for cam in self.epochs:
+            topic = self.p["base_rgb_topic" if cam == "camera1" else "wrist_rgb_topic"]
             node.create_subscription(
                 CompressedImage,
                 topic,
@@ -116,6 +117,14 @@ class NanoCapture:
             return
         if msg.step < msg.width * 4 or len(msg.data) != msg.height * msg.step:
             return
+        with self.lock:
+            self.depth[stamp(msg.header.stamp)] = msg
+            while len(self.depth) > 4:
+                self.depth.pop(next(iter(self.depth)))
+            self.lock.notify_all()
+
+    @staticmethod
+    def _encode_depth(msg):
         dtype = ">f4" if msg.is_bigendian else "<f4"
         z = np.ndarray(
             (msg.height, msg.width), dtype=dtype, buffer=msg.data, strides=(msg.step, 4)
@@ -124,14 +133,22 @@ class NanoCapture:
         valid = np.isfinite(z) & (z > 0) & (z < 65.0)
         mm[valid] = np.rint(z[valid] * 1000).astype(np.uint16)
         ok, data = cv2.imencode(".png", mm)
-        if ok:
-            with self.lock:
-                self.depth[stamp(msg.header.stamp)] = base64.b64encode(data).decode()
-                while len(self.depth) > 4:
-                    self.depth.pop(next(iter(self.depth)))
-                self.lock.notify_all()
+        if not ok:
+            raise ValueError("depth_png_encoding_failed")
+        return base64.b64encode(data).decode()
 
     def joint(self, msg):
+        self.latest_joint_state[msg.joint] = msg
+        if msg.joint == "gripper":
+            with self.lock:
+                if (msg.backend != "real" or msg.phase != "idle" or msg.error
+                        or not getattr(msg, "session_id", None)):
+                    self.gripper.clear()
+                else:
+                    self.gripper.append((stamp(msg.published_at), msg.session_id,
+                                         msg.last_written_deg, msg.write_finished_ns))
+                self.lock.notify_all()
+            return
         if msg.joint not in self.joints:
             return
         with self.lock:
@@ -168,6 +185,18 @@ class NanoCapture:
             raw.append(a[1] + (b[1] - a[1]) * weight)
         return (raw, sessions.pop()) if len(sessions) == 1 else (None, None)
 
+    def exposure_pwm(self, wall, session):
+        before = [s for s in self.gripper if s[0] <= wall]
+        after = [s for s in self.gripper if s[0] >= wall]
+        if before and after:
+            a, b = before[-1], after[0]
+            if a[1] == b[1] == session and a[3] == b[3] and b[0] - a[0] <= 200_000_000:
+                if a[3] > 0 and np.isfinite(a[2]) and a[2] == b[2]:
+                    return float(a[2]), False
+                if a[3] == 0 and np.isnan(a[2]) and np.isnan(b[2]):
+                    return None, True
+        return None, False
+
     def image(self, cam, msg, gid):
         now = time.monotonic_ns()
         offset = time.time_ns() - now
@@ -182,6 +211,7 @@ class NanoCapture:
                 self.colors.pop(cam, None)
                 if abs(offset - self.offset) > 5_000_000:
                     self.depth.clear()
+                    self.gripper.clear()
                     for history in self.joints.values():
                         history.clear()
             elif wall == self.last.get(cam):
@@ -200,9 +230,17 @@ class NanoCapture:
             )
             self.lock.notify_all()
 
-    def next_frame(self, seen):
+    def next_frame(self, seen, *, deadline=None, paired_only=False, after_ns=0):
+        frame = self._select_frame(seen, deadline, paired_only, after_ns)
+        depth = frame.pop("_depth_message")
+        frame["depth_png_mm"] = self._encode_depth(depth) if depth is not None else None
+        return frame
+
+    def _select_frame(self, seen, deadline, paired_only, after_ns):
         with self.lock:
             while rclpy.ok():
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise TimeoutError("capture_deadline")
                 candidates = [
                     (cam, val)
                     for cam, history in self.colors.items()
@@ -217,16 +255,20 @@ class NanoCapture:
                         continue
                     age = time.monotonic_ns() - t
                     coded = cam == "camera1"
+                    captured_ns = t - 20_000_000 if coded else t
+                    if captured_ns <= after_ns:
+                        continue
                     pose, session = (
                         self.pose(wall)
                         if self.p.get("settle_raw") is not None
                         else (None, None)
                     )
+                    pwm, unwritten = self.exposure_pwm(wall, session)
                     depth = self.depth.get(wall) if coded else None
                     ready = pose is not None and (
                         not coded or depth and wall in self.info
                     )
-                    if not ready and (age < 100_000_000 or diagnostic is not None):
+                    if not ready and (paired_only or age < 100_000_000 or diagnostic is not None):
                         continue
                     ident = dict(
                         camera_id=cam,
@@ -236,7 +278,8 @@ class NanoCapture:
                     )
                     verified = (
                         self.p.get("capture_timing_verified") is True
-                        and pose is not None
+                        and bool(ready)
+                        and (len(self.epochs) == 2 or pwm is not None or unwritten)
                         and self.driver_config.is_file()
                         and hashlib.sha256(self.driver_config.read_bytes()).hexdigest()
                         == self.p.get("driver_config_sha256")
@@ -251,12 +294,14 @@ class NanoCapture:
                         identity=ident,
                         sha256=hashlib.sha256(raw).hexdigest(),
                         jpeg=base64.b64encode(raw).decode(),
-                        captured_ns=t - 20_000_000 if coded else t,
+                        captured_ns=captured_ns,
                         raw=pose,
                         driver=session,
+                        exposure_pwm_deg=pwm,
+                        exposure_pwm_unwritten=unwritten,
                         validated_exposure=verified,
                         depth_key=ident if depth else None,
-                        depth_png_mm=depth,
+                        _depth_message=depth,
                         intrinsics=self.info.get(wall)
                         if coded
                         else self.p.get("wrist_intrinsics"),

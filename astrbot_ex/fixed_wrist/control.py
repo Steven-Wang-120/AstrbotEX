@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from .bridge import MAX_AGE_NS
+from . import active_cameras, frame_age_ms
 from .kinematics import JOINT_NAMES
 from .planner import Planner, array
 from .plan_link import checked_route
@@ -17,13 +17,17 @@ class FixedWrist:
     def __init__(self, profile, initial, handoffs):
         self.profile = profile
         self.p = profile["fixed_wrist"]
+        self.cameras = active_cameras(self.p)
+        self.single_camera = len(self.cameras) == 1
+        self.check_gap = not self.single_camera or self.p.get("require_closing_gap_check", False)
+        self.max_age_ns = frame_age_ms(self.p) * 1_000_000
         self.initial = initial
         self.handoffs = handoffs
         self.events = []
         self.floor = 0
         self.pressure_end = None
 
-    def sample(self, job, floor=0):
+    def sample(self, job, floor=0, *, preopen=False):
         while True:
             job.check()
             now = time.monotonic_ns()
@@ -37,26 +41,28 @@ class FixedWrist:
             ):
                 raise ValueError("worldstate_generation_changed")
             rows = read.snapshot.get("fixed_wrist", {})
-            if not all(k in rows for k in ("camera1", "camera2")):
+            if not all(k in rows for k in self.cameras):
                 raise ValueError("dual_observation_missing")
-            base, wrist = rows["camera1"], rows["camera2"]
-            for row, epoch in zip((base, wrist), self.epochs):
+            base, wrist = rows["camera1"], rows.get("camera2") if not self.single_camera else None
+            frames = [rows[k] for k in self.cameras]
+            for camera, row, epoch in zip(self.cameras, frames, self.epochs):
                 if (
                     row["identity"]["source_epoch"] != epoch
+                    or row["identity"]["camera_id"] != camera
                     or row["driver"] != self.driver
                 ):
                     raise ValueError("source_epoch_changed")
                 if not row["validated_exposure"] or row["profile_hash"] != self.hash:
                     raise ValueError("frame_profile_unverified")
-                if not 0 <= now - row["captured_ns"] <= MAX_AGE_NS:
+                if not 0 <= now - row["captured_ns"] <= self.max_age_ns:
                     raise ValueError("stale_frame")
                 if row.get("models") != self.p["model_hashes"]:
                     raise ValueError("model_version_changed")
-            stamps = [base["captured_ns"], wrist["captured_ns"]]
+            stamps = [row["captured_ns"] for row in frames]
             if min(stamps) <= floor:
                 job.canceled.wait(0.005)
                 continue
-            if max(stamps) - min(stamps) > self.p["max_camera_skew_ms"] * 1e6:
+            if not self.single_camera and max(stamps) - min(stamps) > self.p["max_camera_skew_ms"] * 1e6:
                 raise ValueError("dual_camera_skew")
             raw = []
             after_feedback = True
@@ -88,11 +94,17 @@ class FixedWrist:
                 .get("last_written_deg", {})
                 .get("value")
             )
+            startup = preopen and self.last_pwm is None and base.get("exposure_pwm_unwritten") is True
+            if self.single_camera and ((self.last_pwm is None and not startup)
+                                       or base.get("exposure_pwm_deg") != self.last_pwm):
+                raise ValueError("capture_pwm_changed")
             if any(
                 np.max(np.abs(array(r["raw"], (3,)) - raw)) > self.p["settle_raw"]
-                for r in (base, wrist)
+                for r in frames
             ):
                 raise ValueError("capture_pose_changed")
+            if self.single_camera and self.target_key(base) != self.target:
+                raise ValueError("target_moved_or_lost")
             point = array(base.get("surface_m"), (3,))
             if np.linalg.norm(point[:2] - self.anchor[:2]) > self.anchor_radius:
                 raise ValueError("target_moved_or_lost")
@@ -103,8 +115,9 @@ class FixedWrist:
         now = time.monotonic_ns()
         if self.pressure_end and now >= self.pressure_end:
             raise ValueError("pressure_deadline")
+        rows = tuple(r for r in rows if r is not None)
         stamps = [r["captured_ns"] for r in rows]
-        if not 0 <= now - min(stamps) <= MAX_AGE_NS:
+        if not 0 <= now - min(stamps) <= self.max_age_ns:
             raise ValueError("stale_frame")
         native = job.client(port).new_goal()
         for key, value in goal.items():
@@ -184,7 +197,7 @@ class FixedWrist:
             if not trajectory:
                 break
             port, goal = trajectory[0]
-            if phase == "descend":
+            if phase == "descend" and not self.single_camera:
                 self.aligned(wrist)
             base, wrist, raw = self.send(job, phase, port, goal, (base, wrist))
             i = JOINT_NAMES.index(port.removesuffix("_move"))
@@ -203,6 +216,10 @@ class FixedWrist:
 
     def gap(self, base, wrist):
         a = base["base_gap_mm"]
+        if self.single_camera:
+            if a is None or not np.isfinite(a) or a < 0:
+                raise ValueError("pad_gap_unconfirmed")
+            return a
         b = wrist["wrist"]["gap_mm"]
         if (
             not np.isfinite([a, b]).all()
@@ -211,6 +228,14 @@ class FixedWrist:
         ):
             raise ValueError("pad_gap_unconfirmed")
         return (a + b) / 2
+
+    @staticmethod
+    def target_key(base):
+        ref = base.get("target_ref") or {}
+        keys = ("camera_id", "source_epoch", "stream_id", "object_id")
+        if not all(ref.get(k) for k in keys):
+            raise ValueError("target_moved_or_lost")
+        return tuple(ref[k] for k in keys)
 
     def execute_fixed_wrist(self, job, name, params):
         if self.p.get("mode") != "commissioned":
@@ -222,9 +247,10 @@ class FixedWrist:
         self.driver = initial["camera1"]["driver"]
         self.hash = digest(self.p)
         self.epochs = [
-            initial[k]["identity"]["source_epoch"] for k in ("camera1", "camera2")
+            initial[k]["identity"]["source_epoch"] for k in self.cameras
         ]
         orig = initial["camera1"]
+        self.target = self.target_key(orig) if self.single_camera else None
         if name not in ("approach", "grasp", "place"):
             raise ValueError("fixed_wrist_action_unavailable")
         if name != "place" and orig.get("target_ref") != params["target_ref"]:
@@ -235,6 +261,7 @@ class FixedWrist:
             if (
                 not ticket
                 or ticket["stage"] != ("approach" if name == "grasp" else "grasp")
+                or (self.single_camera and ticket.get("target") != self.target)
                 or ticket["hash"] != self.hash
                 or ticket["driver"] != self.driver
                 or ticket["epochs"] != self.epochs
@@ -242,21 +269,42 @@ class FixedWrist:
             ):
                 raise ValueError("missing_measured_handoff")
             self.pressure_end = ticket.get("pressure_end")
-        base, wrist, raw = self.sample(job)
+        preopen = self.single_camera and name == "approach" and self.p.get("auto_open_before_approach", True)
+        base, wrist, raw = self.sample(job, preopen=preopen)
+        if preopen and self.last_pwm != self.p["release_deg"]:
+            base, wrist, raw = self.send(job, "preopen", "gripper_move",
+                                         dict(target_deg=self.p["release_deg"]), (base,))
         if name == "approach":
             center = array(base.get("center_m"), (3,))
+            width_mm = self.p["block_size_m"][1] * 1000
+            if self.single_camera:
+                width_mm = float(base["projected_width_m"]) * 1000
+                if self.last_pwm != self.p["release_deg"]:
+                    raise ValueError("opening_baseline_unconfirmed")
+                available = self.planner.command_width(self.last_pwm)
+                if not 0 < width_mm <= available - 2000 * self.p["pad_overlap_margin_m"]:
+                    raise ValueError("object_wider_than_gripper")
             hover = center + [0, 0, params["clearance_m"]]
             base, wrist, raw = self.move(job, "pregrasp", hover)
-            correction = array(wrist.get("error_xy_m"), (2,))
-            if np.linalg.norm(correction) > self.p["max_wrist_correction_m"]:
-                raise ValueError("wrist_target_mismatch")
-            xy = center[:2] + correction
-            self.move(job, "align", np.r_[xy, hover[2]])
-            self.aligned(self.sample(job)[1])
+            xy = center[:2]
+            if self.single_camera:
+                if np.linalg.norm(array(base.get("center_m"), (3,)) - center) > self.p["pad_overlap_margin_m"]:
+                    raise ValueError("target_moved_or_lost")
+            else:
+                correction = array(wrist.get("error_xy_m"), (2,))
+                if np.linalg.norm(correction) > self.p["max_wrist_correction_m"]:
+                    raise ValueError("wrist_target_mismatch")
+                xy = center[:2] + correction
+                self.move(job, "align", np.r_[xy, hover[2]])
+                self.aligned(self.sample(job)[1])
             base, wrist, raw = self.move(job, "descend", np.r_[xy, center[2]])
-            self.aligned(wrist)
+            if not self.single_camera:
+                self.aligned(wrist)
             self.handoffs[key] = dict(
+                vision_mode=self.p.get("vision_mode", "dual_camera"),
                 stage=name,
+                target=self.target,
+                width_mm=width_mm,
                 surface=array(base["surface_m"], (3,)),
                 pose=self.planner.tcp(raw),
                 hash=self.hash,
@@ -286,27 +334,31 @@ class FixedWrist:
             base, wrist, raw = self.send(
                 job, "release", "gripper_move", dict(target_deg=angle), (base, wrist)
             )
-            if (
+            if self.check_gap and (
                 self.gap(base, wrist)
-                <= self.p["block_size_m"][1] * 1000 + self.p["gap_error_mm"]
+                <= ticket["width_mm"] + self.p["gap_error_mm"]
             ):
                 raise ValueError("release_unconfirmed")
             return dict(released=True, segments=self.events)
-        self.aligned(wrist)
+        if not self.single_camera:
+            self.aligned(wrist)
         if (
             np.linalg.norm(self.planner.tcp(raw) - ticket["pose"])
             > self.p["pad_overlap_margin_m"]
         ):
             raise ValueError("approach_pose_changed")
-        last = self.gap(base, wrist)
+        last = self.gap(base, wrist) if self.check_gap else self.planner.command_width(self.last_pwm)
         self.anchor = array(base["surface_m"], (3,))
         self.anchor_radius = 0.035
         self.pressure_end = time.monotonic_ns() + int(
             self.p["pressure_timeout_s"] * 1e9
         )
-        minimum = self.p["block_size_m"][1] * 1000 - self.p["preload_mm"]
-        cap = min(params["target_grip_deg"], self.p["driver_limits"]["gripper"][1])
+        minimum = ticket["width_mm"] - self.p["preload_mm"]
+        cap = min(params["target_grip_deg"], self.p["driver_limits"]["gripper"][1],
+                  self.p.get("max_pwm_close_deg", 83 if self.single_camera else 90))
         previous_angle = self.last_pwm
+        if self.single_camera and previous_angle is None:
+            raise ValueError("starting_pwm_unknown")
         if previous_angle is None:
             # The two measured hysteresis branches bound the starting angle.
             starts = []
@@ -319,12 +371,24 @@ class FixedWrist:
         for _ in range(1 + int(90 / max(0.1, self.p["step_mm"])) + 20):
             width = max(minimum, last - self.p["step_mm"])
             angle = round(self.planner.close_angle(width))
+            if angle == previous_angle:
+                if width <= minimum:
+                    gap_confirmed = not self.check_gap or abs(last - ticket["width_mm"]) <= self.p["gap_error_mm"]
+                    if self.last_pwm == angle and angle <= cap and gap_confirmed:
+                        break
+                else:
+                    angle += 1
             if angle > cap or angle <= previous_angle:
                 raise ValueError("closure_limit_or_no_progress")
             previous_angle = angle
             base, wrist, raw = self.send(
                 job, "close", "gripper_move", dict(target_deg=angle), (base, wrist)
             )
+            if not self.check_gap:
+                last = self.planner.command_width(angle)
+                if width <= minimum:
+                    break
+                continue
             current = self.gap(base, wrist)
             if (
                 current > last + self.p["gap_error_mm"]
@@ -332,7 +396,7 @@ class FixedWrist:
             ):
                 raise ValueError("grip_gap_outside_envelope")
             if (
-                abs(current - self.p["block_size_m"][1] * 1000)
+                abs(current - ticket["width_mm"])
                 <= self.p["gap_error_mm"]
                 and width <= minimum
             ):
@@ -346,23 +410,29 @@ class FixedWrist:
             ("lift", self.p["lift_m"]),
         ):
             base, wrist, raw = self.move(job, phase, ticket["pose"] + [0, 0, height])
-            self.gap(base, wrist)
+            if self.check_gap:
+                self.gap(base, wrist)
             if (
                 abs(base["surface_m"][2] - initial_surface[2] - height)
                 > self.p["holdout_error_m"] + self.p["surface_error_m"]
             ):
                 raise ValueError("object_lift_unconfirmed")
-        held_until = time.monotonic_ns() + int(self.p["hold_s"] * 1e9)
-        while time.monotonic_ns() < held_until:
+        hold_start = base["captured_ns"]
+        held_until = max(time.monotonic_ns(), hold_start) + int(self.p["hold_s"] * 1e9)
+        while base["captured_ns"] < held_until:
+            previous_stamp = base["captured_ns"]
             base, wrist, raw = self.sample(
-                job, min(base["captured_ns"], wrist["captured_ns"])
+                job, min(r["captured_ns"] for r in (base, wrist) if r is not None)
             )
+            if base["captured_ns"] - previous_stamp > self.max_age_ns:
+                raise ValueError("hold_observation_gap")
             if (
                 abs(base["surface_m"][2] - initial_surface[2] - self.p["lift_m"])
                 > self.p["max_slip_m"]
             ):
                 raise ValueError("object_slipped")
-            self.gap(base, wrist)
+            if self.check_gap:
+                self.gap(base, wrist)
         self.handoffs[key] = dict(ticket, stage=name, pressure_end=self.pressure_end)
         return dict(
             same_target_held=True,

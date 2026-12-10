@@ -11,7 +11,7 @@ import threading
 
 import numpy as np
 
-from . import digest
+from . import active_cameras, digest
 from .planner import Planner, array
 
 
@@ -57,12 +57,12 @@ class StationPlans:
         with self.lock:
             sources = [self.frames.get(digest(ident)) for ident in request["frames"]]
         if (
-            len(sources) != 2
+            len(sources) != len(active_cameras(self.p))
             or not all(sources)
-            or [r[2] for r in sources] != ["camera1", "camera2"]
+            or tuple(r[2] for r in sources) != active_cameras(self.p)
         ):
             raise ValueError("workstation_frames_unavailable")
-        if sources[0][1] != sources[1][1] or any(
+        if any(r[1] != sources[0][1] for r in sources) or any(
             np.max(np.abs(raw - r[0])) > self.p["settle_raw"] for r in sources
         ):
             raise ValueError("workstation_pose_changed")
@@ -98,13 +98,13 @@ def serve(plans):
 
 def checked_route(planner, raw, xyz, base, wrist):
     path = base.get("planner_socket")
-    if not path or path != wrist.get("planner_socket"):
+    if not path or (wrist is not None and path != wrist.get("planner_socket")):
         raise ValueError("workstation_planner_unavailable")
     request = dict(
         profile_hash=base["profile_hash"],
         raw=list(raw),
         xyz=list(xyz),
-        frames=[r["identity"] for r in (base, wrist)],
+        frames=[r["identity"] for r in (base, wrist) if r is not None],
     )
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(0.2)

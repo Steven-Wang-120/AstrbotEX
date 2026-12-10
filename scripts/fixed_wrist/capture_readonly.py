@@ -18,7 +18,14 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--seconds", type=float, default=12)
     parser.add_argument("--frames", type=int, default=12)
+    parser.add_argument("--profile", type=Path, help="Use camera topics and mode from the deployed profile")
     args = parser.parse_args()
+    cameras = {"camera1": "/camera/color/image_raw/compressed", "camera2": "/camera2/image_raw/compressed"}
+    if args.profile:
+        from astrbot_ex.fixed_wrist import active_cameras
+        profile = json.loads(args.profile.read_text())["fixed_wrist"]
+        cameras = {cam: profile["base_rgb_topic" if cam == "camera1" else "wrist_rgb_topic"]
+                   for cam in active_cameras(profile)}
     args.output.mkdir(parents=True, exist_ok=False)
     rclpy.init()
     node = rclpy.create_node("fixed_wrist_readonly")
@@ -79,12 +86,12 @@ def main():
 
             node.create_subscription(kind, topic, collect, qos_profile_sensor_data)
 
-        bind("camera1", CompressedImage, "/camera/color/image_raw/compressed")
-        bind("camera2", CompressedImage, "/camera2/image_raw/compressed")
+        for camera, topic in cameras.items():
+            bind(camera, CompressedImage, topic)
         for joint in ("arm_base", "arm_shoulder", "arm_elbow", "gripper"):
             bind(joint, JointState, f"/jetmax_hw/{joint}/state")
         end = time.monotonic() + args.seconds
-        while time.monotonic() < end and sum(counts.values()) < 6 * args.frames:
+        while time.monotonic() < end and sum(counts.values()) < (4 + len(cameras)) * args.frames:
             rclpy.spin_once(node, timeout_sec=0.1)
     node.destroy_node()
     rclpy.shutdown()

@@ -5,11 +5,13 @@ import time
 
 import numpy as np
 
-from .bridge import MAX_AGE_NS
+from . import active_cameras, frame_age_ms
 
 
 class SegmentObservations:
-    def __init__(self, observations, initial, record):
+    def __init__(self, observations, initial, record, profile=None):
+        self.cameras = active_cameras(profile or {})
+        self.max_age_ms = frame_age_ms(profile or {})
         self.source = observations
         self.initial = deepcopy(initial.snapshot["fixed_wrist"])
         self.session = (initial.session, initial.generation)
@@ -26,7 +28,7 @@ class SegmentObservations:
             return current
         rows = current.snapshot.get("fixed_wrist", {})
         stamps, keys = [], []
-        for camera in ("camera1", "camera2"):
+        for camera in self.cameras:
             row = rows.get(camera)
             first = self.initial[camera]
             if not row or not row["validated_exposure"] or not row["driver"]:
@@ -55,7 +57,7 @@ class SegmentObservations:
         if not self.latest or self.latest[0] != [row["identity"] for row in rows]:
             raise ValueError("segment_frame_changed")
         stamp = self.latest[1]
-        if not 0 <= time.monotonic_ns() - stamp <= MAX_AGE_NS:
+        if not 0 <= time.monotonic_ns() - stamp <= self.max_age_ms * 1_000_000:
             raise ValueError("stale_frame")
         self.record(port, stamp)
         self.latest = None

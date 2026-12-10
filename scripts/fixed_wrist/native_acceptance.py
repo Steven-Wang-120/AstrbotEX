@@ -46,6 +46,11 @@ conf["ros2"] = {
     }
 }
 (target / "config.json").write_text(json.dumps(conf))
+if os.environ.get("JETMAX_TEST_VISION_MODE") == "gemini_only":
+    manifest = target / "plugin.json"
+    spec = json.loads(manifest.read_text())
+    spec["observation_sources"]["fixed_wrist_targets"]["max_age_ms"] = 1000
+    manifest.write_text(json.dumps(spec))
 prof = root / "profiles/default"
 prof.mkdir(parents=True)
 (prof / "environments.json").write_text(
@@ -53,7 +58,7 @@ prof.mkdir(parents=True)
 )
 from astrbot_ex.fixed_wrist.plan_link import StationPlans, serve
 
-scene = Scene()
+scene = Scene(os.environ.get("JETMAX_TEST_VISION_MODE", "dual_camera"))
 configs = {}
 for name in ("approach", "grasp", "place"):
     aid = f"jetmax_basic_actions.{name}.v1"
@@ -91,6 +96,10 @@ def fake_driver(connection):
         fake["joints"][name]["limits"] = [300, 700]
     session = SharedSession(hw, fake, control_enabled=True)
     session.start()
+    if scene.p["vision_mode"] == "gemini_only":
+        opening = session.reserve("gripper", scene.p["release_deg"])
+        session.activate(opening)
+        assert opening.done.wait(2) and opening.outcome == "command_written"
     nodes = [JointNode(name, session, context=ctx) for name in JOINT_IDS]
     for node in nodes:
         executor.add_node(node)
@@ -185,6 +194,8 @@ def observation():
             estimated_receipt_monotonic_ns=fresh,
             abi_status="fields_valid",
         )
+        if j == "gripper":
+            snap["joints"][j]["last_written_deg"] = {"value": angle if angle == angle else None}
         src[port] = dict(sensor_origin="real", source_epoch="fixture", status="ok")
         times[port] = stamp
     snap["cameras"] = {
@@ -200,6 +211,8 @@ def observation():
         )
     }
     for port in ("camera", "camera2", "yolo_json", "yolo2_json"):
+        if "2" in port and "camera2" not in snap["fixed_wrist"]:
+            continue
         src[port] = dict(
             sensor_origin="real",
             source_epoch="base" if "2" not in port else "wrist",

@@ -7,7 +7,8 @@ import re
 import numpy as np
 
 from .kinematics import ArmGeometry, ArmLimits, JetMaxKinematics, JOINT_NAMES
-from .validation import matrix
+from . import active_cameras, frame_age_ms
+from .validation import matrix, bounded, integer
 
 
 def array(value, shape):
@@ -20,16 +21,40 @@ def array(value, shape):
 class Planner:
     def __init__(self, p):
         self.p = p
+        if not p:
+            raise ValueError("profile_incomplete")
+        single_camera = len(active_cameras(p)) == 1
+        optional = set()
+        if single_camera:
+            optional.update(("T_tcp_wrist", "wrist_intrinsics", "max_wrist_correction_m",
+                             "max_camera_skew_ms", "wrist_device", "wrist_rgb_topic",
+                             "wrist_header_frame", "gap_px_mm", "open_deg_mm"))
+            if not p.get("require_closing_gap_check", False):
+                optional.add("gap_error_mm")
         if (
-            not p
-            or any(v is None for v in p.values())
+            any(v is None for k, v in p.items() if k not in optional)
             or p.get("mode") not in ("observe", "commissioned")
         ):
             raise ValueError("profile_incomplete")
+        frame_age_ms(p)
+        bounded(p.get("depth_bias_m", 0), -0.02, 0.02, "depth_bias_m")
+        integer(p.get("mask_erode_px", 2), 2, 64, "mask_erode_px")
+        if p.get("target_shape", "box") not in ("box", "cylinder"):
+            raise ValueError("invalid_target_shape")
+        if type(p.get("require_closing_gap_check", True)) is not bool:
+            raise ValueError("invalid_gap_policy")
+        bounded(p.get("max_pwm_close_deg", 83 if single_camera else 90), 1, 83 if single_camera else 90)
         if p["capture_timing_verified"] is not True:
             raise ValueError("exposure_time_unverified")
-        if list(p["driver_limits"]["gripper"]) != [0, 90]:
+        limits = p["driver_limits"]["gripper"]
+        if not isinstance(limits, (list, tuple)) or len(limits) != 2:
             raise ValueError("pwm2_profile_mismatch")
+        low = integer(limits[0], 0, 89, "gripper_min")
+        high = integer(limits[1], low + 1, 90, "gripper_max")
+        integer(p["release_deg"], low, high, "release_deg")
+        bounded(p.get("max_pwm_close_deg", 83 if single_camera else 90), low, high, "max_pwm_close_deg")
+        if type(p.get("auto_open_before_approach", True)) is not bool:
+            raise ValueError("invalid_auto_open_policy")
         for key in ("profile_evidence_sha256", "driver_config_sha256"):
             if not re.fullmatch(r"[a-f0-9]{64}", p[key]):
                 raise ValueError("invalid_profile_digest:" + key)
@@ -38,7 +63,7 @@ class Planner:
         for key in ("block_size_m", "pad_size_m"):
             if np.min(array(p[key], (3,))) <= 0:
                 raise ValueError("invalid_dimension:" + key)
-        if not 0 < p["max_camera_skew_ms"] <= 200 or not 0 <= p["release_deg"] <= 90:
+        if (not single_camera and not 0 < p["max_camera_skew_ms"] <= 200) or not 0 <= p["release_deg"] <= 90:
             raise ValueError("invalid_camera_skew_or_pwm")
         for key in (
             "tool_below_tcp_m",
@@ -48,6 +73,8 @@ class Planner:
             "max_wrist_correction_m",
             "preview_clearance_m",
         ):
+            if key in optional:
+                continue
             if not math.isfinite(p[key]) or p[key] < 0:
                 raise ValueError("invalid_profile:" + key)
         geometry = p["geometry"]
@@ -79,7 +106,8 @@ class Planner:
             ArmGeometry(**geometry), ArmLimits(tuple(rad[:, 0]), tuple(rad[:, 1]))
         )
         for k in ("T_turntable_rgb", "T_tcp_wrist"):
-            matrix(p[k])
+            if k not in optional:
+                matrix(p[k])
         for k in (
             "surface_error_m",
             "clearance_margin_m",
@@ -106,6 +134,8 @@ class Planner:
         if not np.isclose(np.linalg.norm(n[:3]), 1) or n[2] <= 0:
             raise ValueError("invalid_table_plane")
         for key in ("close_deg_mm", "open_deg_mm", "gap_px_mm"):
+            if key in optional:
+                continue
             c = np.asarray(p[key], float)
             if (
                 c.ndim != 2
@@ -120,22 +150,18 @@ class Planner:
             if key == "gap_px_mm":
                 if np.any(np.diff(c[:, 1]) <= 0):
                     raise ValueError("gap_not_monotone")
-            elif np.any(np.diff(c[:, 1]) >= 0) or not 0 <= c[0, 0] < c[-1, 0] <= 90:
+            elif np.any(np.diff(c[:, 1]) >= 0) or not low <= c[0, 0] < c[-1, 0] <= high:
                 raise ValueError("command_gap_not_monotone")
 
     def tcp(self, raw):
         return np.asarray(self.kin.forward((array(raw, (3,)) - self.zero) / self.scale))
 
     def checked(self, raw):
+        raw = array(raw, (3,))
+        if np.any(raw < self.box[:, 0]) or np.any(raw > self.box[:, 1]):
+            raise ValueError("pose_outside_surveyed_corridor")
         tcp = self.tcp(raw)
-        if np.any(tcp < self.workspace[:, 0]) or np.any(tcp > self.workspace[:, 1]):
-            raise ValueError("tcp_outside_surveyed_workspace")
-        plane = self.p["table_plane"]
-        if (
-            tcp @ plane[:3] + plane[3]
-            < self.p["tool_below_tcp_m"] + self.p["clearance_margin_m"]
-        ):
-            raise ValueError("table_clearance")
+        self._check_tcp_bounds(tcp)
         if self.obstacles:
             yaw, shoulder, elbow = (np.asarray(raw) - self.zero) / self.scale
             g = self.kin.geometry
@@ -170,6 +196,36 @@ class Planner:
                         raise ValueError("link_clearance")
         return tcp
 
+    def _check_tcp_bounds(self, tcp):
+        if np.any(tcp < self.workspace[:, 0]) or np.any(tcp > self.workspace[:, 1]):
+            raise ValueError("tcp_outside_surveyed_workspace")
+        plane = self.p["table_plane"]
+        if (
+            np.any(tcp @ plane[:3] + plane[3]
+                   < self.p["tool_below_tcp_m"] + self.p["clearance_margin_m"])
+        ):
+            raise ValueError("table_clearance")
+
+    def check_segment(self, start, joint, target):
+        """Validate the same one-raw samples in both planning and the final write check."""
+        start = array(start, (3,))
+        end = start.copy()
+        end[joint] = target
+        if not np.isfinite(target) or np.any(np.minimum(start,end) < self.box[:,0]) or np.any(np.maximum(start,end) > self.box[:,1]):
+            raise ValueError("pose_outside_surveyed_corridor")
+        ticks = np.linspace(start[joint],target,max(2,math.ceil(abs(target-start[joint]))+1))
+        poses = np.tile(start,(len(ticks),1))
+        poses[:,joint] = ticks
+        if self.obstacles:
+            for pose in poses:
+                self.checked(pose)
+            return
+        angles = (poses-self.zero)/self.scale
+        if np.any(angles < self.kin.limits.lower) or np.any(angles > self.kin.limits.upper):
+            raise ValueError("pose_outside_surveyed_corridor")
+        xyz = self.kin.forward_components(*angles.T,sin=np.sin,cos=np.cos)
+        self._check_tcp_bounds(np.column_stack(xyz))
+
     @staticmethod
     def intersects_box(start, end, lower, upper):
         enter, leave = 0.0, 1.0
@@ -185,7 +241,7 @@ class Planner:
                     return False
         return True
 
-    def route(self, raw, xyz):
+    def route(self, raw, xyz, *, include_stationary=False):
         start = array(raw, (3,))
         self.checked(start)
         goal = np.rint(
@@ -202,14 +258,10 @@ class Planner:
             try:
                 for joint in order:
                     delta = goal[joint] - current[joint]
-                    if not delta:
+                    if not delta and not include_stationary:
                         continue
-                    begin = current[joint]
-                    for tick in np.linspace(
-                        begin, goal[joint], max(2, math.ceil(abs(delta)) + 1)
-                    ):
-                        current[joint] = tick
-                        self.checked(current)
+                    self.check_segment(current, joint, goal[joint])
+                    current[joint] = goal[joint]
                     segments.append(
                         (
                             JOINT_NAMES[joint] + "_move",
@@ -223,6 +275,12 @@ class Planner:
             except ValueError:
                 continue
         raise ValueError("no_clear_serial_path")
+
+    def command_width(self, angle):
+        curve = np.asarray(self.p["close_deg_mm"], float)
+        if angle is None or not curve[0, 0] <= angle <= curve[-1, 0]:
+            raise ValueError("starting_gap_unmeasured")
+        return float(np.interp(angle, curve[:, 0], curve[:, 1]))
 
     def close_angle(self, width_mm):
         curve = np.asarray(self.p["close_deg_mm"], float)[::-1]

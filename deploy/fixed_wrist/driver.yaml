@@ -18,13 +18,13 @@ joints:
     limits:
     - 224
     - 668
-    tolerance_raw: 5
+    tolerance_raw: 7
     settled_ms: 400
   arm_elbow:
     limits:
-    - 499
+    - 472
     - 668
-    tolerance_raw: 5
+    tolerance_raw: 7
     settled_ms: 400
   gripper:
-    limits: [0, 90]
+    limits: [10, 83]

@@ -54,9 +54,10 @@ class Runtime:
         config = self.data_root / "profiles/default/jetmax_real.json"
         if config.is_file() and "fixed_wrist" in read_json(config):
             from astrbot_ex.fixed_wrist.bridge import ReadingSource
-            self.fixed_wrist_source = ReadingSource(self.data_root / "fixed_wrist")
+            self.fixed_wrist_source = ReadingSource(self.data_root / "fixed_wrist", read_json(config)["fixed_wrist"])
         self.observations = LiveObservations(self.read_worldstate)
         if self.fixed_wrist_source:
+            self.observations.fixed_wrist_age_ms = self.fixed_wrist_source.max_age_ms
             self.observations.decision_frames = self.decision.observations
 
     def read_worldstate(self):

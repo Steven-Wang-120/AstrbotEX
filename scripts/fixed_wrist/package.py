@@ -5,13 +5,22 @@ import hashlib
 import json
 import shutil
 import tarfile
+import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from astrbot_ex.fixed_wrist import active_cameras, frame_age_ms
+
 IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", "tests")
 
 
 def assemble(args):
+    driver_source = args.control / "ros2_ws/src"
+    for name in ("jetmax_joint_interfaces", "jetmax_joint_nodes"):
+        if ET.parse(driver_source / name / "package.xml").findtext("version") != "0.3.0":
+            raise ValueError(f"expected {name} 0.3.0")
     dest = args.out
     dest.mkdir(parents=True, exist_ok=False)
     cfg = ROOT / "deploy/fixed_wrist"
@@ -22,12 +31,16 @@ def assemble(args):
         shutil.copytree(ROOT / "resources", role / "resources", ignore=IGNORE)
         shutil.copytree(cfg, role / "deploy/fixed_wrist")
         (role / "scripts/fixed_wrist").mkdir(parents=True)
-    for name in ("nano_bridge", "publish_gemini", "capture_readonly", "probe_ex"):
+    for name in ("nano_bridge", "publish_gemini", "gemini_registration", "capture_readonly", "probe_ex", "empty_route", "calibration_step", "arm_step_guard"):
         shutil.copy2(
             ROOT / f"scripts/fixed_wrist/{name}.py", nano / "scripts/fixed_wrist"
         )
+    shutil.copy2(driver_source / "jetmax_joint_nodes/jetmax_joint_nodes/arm_progress.py",
+                 nano / "scripts/fixed_wrist/arm_progress.py")
     for name in (
         "workstation",
+        "empty_route",
+        "fit_gripper_cad",
         "review_video",
         "calibrate",
         "checkerboard",
@@ -61,7 +74,9 @@ def assemble(args):
     bindings = json.loads((world / "bindings.example.json").read_bytes())
     profile = json.loads((cfg / "real.json").read_bytes())["fixed_wrist"]
     for key, row in bindings.items():
-        if key in ("camera", "camera2"):
+        if key == "camera2" and key not in active_cameras(profile):
+            row["enabled"] = False
+        elif key in ("camera", "camera2"):
             row["topic"] = profile[
                 "base_rgb_topic" if key == "camera" else "wrist_rgb_topic"
             ]
@@ -71,7 +86,11 @@ def assemble(args):
         json.dumps(dict(sensor_origin="real", ros2=dict(bindings=bindings)), indent=2)
     )
     basic = data / "plugins/control/jetmax_basic_actions"
-    ports = json.loads((basic / "plugin.json").read_bytes())["ros2"]["ports"]
+    manifest = basic / "plugin.json"
+    spec = json.loads(manifest.read_bytes())
+    spec["observation_sources"]["fixed_wrist_targets"]["max_age_ms"] = frame_age_ms(profile)
+    manifest.write_text(json.dumps(spec, indent=2) + "\n")
+    ports = spec["ros2"]["ports"]
     basic_cfg = dict(
         enabled=True,
         sensor_origin="real",
@@ -119,6 +138,11 @@ def assemble(args):
         with tarfile.open(dest / (role.name + ".tar.gz"), "w:gz") as archive:
             for path in sorted(role.iterdir()):
                 archive.add(path, arcname=path.name)
+    archives = [dest / f"{role.name}.tar.gz" for role in (nano, station)]
+    (dest / "SHA256SUMS").write_text("".join(
+        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+        for path in archives
+    ))
 
 
 if __name__ == "__main__":

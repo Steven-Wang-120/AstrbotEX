@@ -70,20 +70,24 @@ class JetMaxKinematics:
             if check_limits
             else vector(joints, 3, "joints")
         )
+        return self.forward_components(yaw, shoulder, elbow, sin=math.sin, cos=math.cos)
+
+    def forward_components(self, yaw, shoulder, elbow, *, sin, cos):
+        """Forward geometry for validated angles, scalar or array-valued."""
         g = self.geometry
         radius = (
             g.shoulder_radius
-            + g.upper_arm * math.sin(shoulder)
-            + g.forearm * math.cos(elbow)
+            + g.upper_arm * sin(shoulder)
+            + g.forearm * cos(elbow)
             + g.tcp_radial
         )
         z = (
             g.base_height
-            + g.upper_arm * math.cos(shoulder)
-            - g.forearm * math.sin(elbow)
+            + g.upper_arm * cos(shoulder)
+            - g.forearm * sin(elbow)
             - g.tcp_down
         )
-        return (radius * math.cos(yaw), radius * math.sin(yaw), z)
+        return (radius * cos(yaw), radius * sin(yaw), z)
 
     def inverse_all(self, position):
         """Return all in-limit branches, rejecting inner/outer unreachable points.

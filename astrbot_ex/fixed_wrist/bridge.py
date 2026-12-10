@@ -10,7 +10,7 @@ from pathlib import Path
 
 from astrbot_ex.jetmax_language.posterior import CAMERA_PORTS
 
-MAX_AGE_NS = 200_000_000
+from . import active_cameras, frame_age_ms
 
 
 def boot_id():
@@ -38,6 +38,8 @@ def accept(directory, frame, reply):
         planner_socket=frame.get("planner_socket"),
         raw=frame.get("raw"),
         driver=frame.get("driver"),
+        exposure_pwm_deg=frame.get("exposure_pwm_deg"),
+        exposure_pwm_unwritten=frame.get("exposure_pwm_unwritten") is True,
         boot=frame["boot"],
         jpeg=frame["jpeg"],
         received_ns=time.monotonic_ns(),
@@ -52,7 +54,9 @@ def accept(directory, frame, reply):
 
 
 class ReadingSource:
-    def __init__(self, directory):
+    def __init__(self, directory, profile=None):
+        self.cameras = active_cameras(profile or {})
+        self.max_age_ms = frame_age_ms(profile or {})
         self.directory = Path(directory)
         self.boot = boot_id()
 
@@ -68,6 +72,10 @@ class ReadingSource:
             for port in (rgb, detect):
                 snap["sources"][port] = dict(status="missing", sensor_origin="real")
                 world["received_monotonic_ns"].pop(port, None)
+            if camera not in self.cameras:
+                for port in (rgb, detect):
+                    snap["sources"][port]["status"] = "disabled_by_profile"
+                continue
             try:
                 row = json.loads((self.directory / (camera + ".json")).read_text())
             except FileNotFoundError:
@@ -77,7 +85,7 @@ class ReadingSource:
             if (
                 ident["camera_id"] != camera
                 or row["boot"] != self.boot
-                or not 0 <= now - row["captured_ns"] <= MAX_AGE_NS
+                or not 0 <= now - row["captured_ns"] <= self.max_age_ms * 1_000_000
                 or not row["captured_ns"] <= row["received_ns"] <= now
             ):
                 continue
@@ -109,7 +117,7 @@ class ReadingSource:
                     status="ok",
                     sensor_origin="real",
                     source_epoch=ident["source_epoch"],
-                    fresh_limit_ms=200,
+                    fresh_limit_ms=self.max_age_ms,
                 )
                 world["received_monotonic_ns"][port] = row["captured_ns"]
             world["images"][camera] = jpeg
@@ -126,9 +134,12 @@ class ReadingSource:
             cond.pop(key, None)
         if (
             base.get("validated_exposure")
-            and wrist.get("validated_exposure")
-            and base["profile_hash"] == wrist["profile_hash"]
-            and base["driver"] == wrist["driver"]
+            and base.get("driver")
+            and (len(self.cameras) == 1 or (
+                wrist.get("validated_exposure")
+                and base["profile_hash"] == wrist["profile_hash"]
+                and base["driver"] == wrist["driver"]
+            ))
         ):
             evidence = {"source": "yolo_json", "frame": base["identity"], "value": True}
             if base.get("lift_path_checked") is True:
@@ -141,7 +152,9 @@ class ReadingSource:
                     "source": "yolo2_json",
                     "frame": wrist["identity"],
                 }
-            if base.get("above_support") and wrist.get("held_gap"):
+            if len(self.cameras) == 1 and base.get("alignment_checked") and base.get("target_ref"):
+                cond["same_target_aligned"] = evidence
+            if base.get("above_support") and (len(self.cameras) == 1 or wrist.get("held_gap")):
                 cond["held_object_evidence"] = evidence
         world["snapshot"]["fixed_wrist"] = rows
         return world

@@ -196,7 +196,8 @@ class ExecutionAdapter:
             if ("fixed_wrist" in (catalog.profile or {}) and text.strip() in ("接近基座相机的方块", "抓取基座相机的方块")
                     and getattr(backend, "structured_only", False)):
                 from astrbot_ex.fixed_wrist.binding import decorate
-                decorate(work.reading, self.runtime.decision.observations, publish=True)
+                decorate(work.reading, self.runtime.decision.observations, publish=True,
+                         max_age_ms=self.runtime.fixed_wrist_source.max_age_ms)
             result = work.bind(text)
             with self.lock:
                 if self.closed or execution not in self.active:
@@ -357,8 +358,9 @@ class ExecutionAdapter:
                 dispatcher = self.runtime.server.action_service.dispatcher
                 owner_binding = OwnerBinding(owner, command["plugin_generation"])
                 def pin(port, stamp):
-                    dispatcher.record_segment_frame(command["command_id"], owner_binding, port, stamp)
-                observations = SegmentObservations(observations, work.reading, pin)
+                    dispatcher.record_segment_frame(command["command_id"], owner_binding, port, stamp,
+                                                    max_age_ms=observations.max_age_ms)
+                observations = SegmentObservations(observations, work.reading, pin, work.catalog.profile["fixed_wrist"])
                 vision = FixedWrist(work.catalog.profile, work.reading, self.fixed_wrist_handoffs)
             return dict(catalog=work.catalog,observations=observations,scope=json.loads(row["scope"]),
                         step=info["current_step_ref"],execution=execution,group=info["group"],archive=self.archive,

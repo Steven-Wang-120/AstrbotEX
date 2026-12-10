@@ -5,14 +5,14 @@ import time
 SOURCE = "fixed_wrist_targets"
 
 
-def decorate(reading, registry, *, publish=False):
+def decorate(reading, registry, *, publish=False, max_age_ms=200):
     base = reading.snapshot.get("fixed_wrist", {}).get("camera1")
     if not base or not base.get("validated_exposure") or not base.get("driver"):
         return
     ident = base["identity"]
     stamp = base["captured_ns"]
     age = time.monotonic_ns() - stamp
-    if not 0 <= age <= 200_000_000:
+    if not 0 <= age <= max_age_ms * 1_000_000:
         return
     camera = reading.snapshot["cameras"]["camera1"]
     objects = camera["objects"]

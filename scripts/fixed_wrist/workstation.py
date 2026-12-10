@@ -47,8 +47,10 @@ def main():
         parser.error("--remote-root must be absolute")
     cfg = json.loads(args.config.read_text())
     cfg["weights_dir"] = args.weights
-    detector = StationDetector(cfg)
     profile = json.loads(args.profile.read_text())
+    cfg["vision_mode"] = profile["fixed_wrist"].get("vision_mode", "dual_camera")
+    cfg["max_frame_age_ms"] = profile["fixed_wrist"].get("max_frame_age_ms", 200)
+    detector = StationDetector(cfg)
     args.output.mkdir(parents=True, exist_ok=False)
     plans = StationPlans(profile["fixed_wrist"])
     resources = ExitStack()

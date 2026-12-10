@@ -7,6 +7,8 @@ import numpy as np
 
 from .measure import (
     decode_mask,
+    depth_points,
+    projected_width,
     locate,
     matrix,
     rays,
@@ -15,7 +17,7 @@ from .measure import (
     wrist_geometry,
     yaw_transform,
 )
-from . import digest
+from . import active_cameras, digest
 from .planner import Planner
 
 
@@ -38,16 +40,21 @@ def observe(frame, detection, profile):
         reasons=[],
     )
     try:
-        planner = Planner(p)
-        raw = frame["raw"]
-        tcp = planner.checked(raw)
-        yaw = (raw[0] - planner.zero[0]) / planner.scale[0]
+        camera = frame["identity"]["camera_id"]
+        if camera not in active_cameras(p):
+            raise ValueError("disabled_by_profile")
+        planner = None
+        if p.get("mode") == "commissioned" or camera == "camera2":
+            planner = Planner(p)
+        raw = frame.get("raw")
+        yaw = None if raw is None else (raw[0] - p["raw_at_zero"][0]) / p["raw_per_rad"][0]
         row = single(detection["objects"], {"cube", "sim_block"})
         obs["target_ref"] = row["target_ref"]
         intr = frame["intrinsics"]
         if frame["identity"]["camera_id"] == "camera2":
             if frame["device"] != p["wrist_device"] or intr != p["wrist_intrinsics"]:
                 raise ValueError("wrist_calibration_mismatch")
+            tcp = planner.checked(raw)
             wrist = wrist_geometry(detection, p["gap_px_mm"])
             t = yaw_transform(yaw, tcp) @ matrix(p["T_tcp_wrist"])
             # Measure the projected lateral error on the surveyed block top plane.
@@ -97,11 +104,26 @@ def observe(frame, detection, profile):
             ):
                 raise ValueError("invalid_depth_encoding")
             depth = pixels.astype(float) * 0.001
+            if yaw is None:
+                obs["surface_camera_m"] = surface(detection, depth, intr, np.eye(4), p).tolist()
+                raise ValueError("exposure_joint_feedback_unavailable")
             t = yaw_transform(yaw) @ matrix(p["T_turntable_rgb"])
-            obs["surface_m"] = surface(detection, depth, intr, t).tolist()
+            obs["surface_m"] = surface(detection, depth, intr, t, p).tolist()
             try:
-                obs.update(locate(detection, depth, intr, t, p))
-                obs["above_support"] = bool(
+                geometry_profile = p
+                if p["mode"] == "observe" and p.get("surface_error_m") is None:
+                    geometry_profile = dict(p, surface_error_m=p["observe_surface_error_m"])
+                obs.update(locate(detection, depth, intr, t, geometry_profile))
+                # A fixed wrist rotates with the final base heading. Resolve the
+                # surveyed pad-to-pad direction in that pose.
+                pad_axis = p.get("pad_axis_tcp")
+                if pad_axis is not None:
+                    if np.linalg.norm(pad_axis[:2]) < 0.1:
+                        raise ValueError("invalid_horizontal_pad_axis")
+                    heading = (np.arctan2(obs["center_m"][1], obs["center_m"][0])
+                               + np.arctan2(pad_axis[1], pad_axis[0]) - np.pi / 2)
+                    obs["projected_width_m"] = projected_width(obs, heading, p["block_size_m"])
+                obs["above_support"] = bool(p.get("prelift_m") and
                     np.dot(obs["center_m"], p["table_plane"][:3])
                     + p["table_plane"][3]
                     - p["block_size_m"][2] / 2
@@ -110,6 +132,11 @@ def observe(frame, detection, profile):
                 obs["center_camera_m"] = (
                     t[:3, :3].T @ (np.asarray(obs["center_m"]) - t[:3, 3])
                 ).tolist()
+                if planner is None:
+                    return obs
+                current = planner.checked(raw)
+                obs["alignment_checked"] = bool(np.linalg.norm(
+                    current[:2] - np.asarray(obs["center_m"])[:2]) <= p["pad_overlap_margin_m"])
                 near = np.r_[
                     obs["center_m"][:2], obs["center_m"][2] + p["preview_clearance_m"]
                 ]
@@ -124,15 +151,12 @@ def observe(frame, detection, profile):
                 )
             except ValueError as exc:
                 obs["reasons"].append(str(exc))
+            obs["base_gap_mm"] = None
             axis = yaw_transform(yaw)[:3, :3] @ np.asarray(p["pad_axis_tcp"])
             projection = []
             for pad in ("gripper_left", "gripper_right"):
-                mask = decode_mask(single(detection["objects"], {pad}), depth.shape)
-                v, u = np.nonzero(mask & (depth >= 0.04) & (depth <= 1.0))
-                if len(u) < max(12, 0.25 * mask.sum()):
-                    raise ValueError("pad_depth_insufficient")
-                pts = rays(np.column_stack((u, v)), intr) * depth[v, u, None]
-                projection.append((pts @ t[:3, :3].T + t[:3, 3]) @ axis)
+                points, _ = depth_points(single(detection["objects"], {pad}), depth, intr, t, p)
+                projection.append(points @ axis)
             a, b = sorted(projection, key=np.median)
             obs["base_gap_mm"] = float(
                 (np.quantile(b, 0.05) - np.quantile(a, 0.95)) * 1000

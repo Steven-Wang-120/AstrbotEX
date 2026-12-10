@@ -47,6 +47,13 @@ def main():
                                 "backend",
                                 "control_enabled",
                                 "feedback_seq",
+                                "tolerance_raw",
+                                "write_started_ns",
+                                "write_finished_ns",
+                                "goal_id",
+                                "command_written",
+                                "last_written_deg",
+                                "motion_configured",
                             )
                         }
                         for k, v in snap["joints"].items()

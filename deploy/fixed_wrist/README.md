@@ -1,6 +1,40 @@
-# 固定腕抓取候选部署
+# JetMax 固定腕真机部署
 
-工作站运行两个 YOLO 分割头、RGB-D 几何和固定腕 IK。Nano 保留原始曝光身份和单调时间，运行 EX、关节驱动及串行轨迹复核。夹爪使用 PWM2 绝对指令度，0° 为外开端，90° 为内合端。指令写入和实测开度分别记录。
+## Step 3 空载版本
+
+EX 工作站和 Nano 通过 Gemini 单摄和 ROS 2 Humble 关节驱动执行三个空载航点。EX 和控制仓库都使用 `real/fixed-wrist` 分支。此版 EX 配套的控制提交为 `c100014f4620805f2f260b06c0cb4580a690954d`。[EX 真机分支](https://github.com/sssxy-Mr2p5pi/AstrbotEX/tree/real/fixed-wrist) · [控制端配套提交](https://github.com/sssxy-Mr2p5pi/jetmax_control/commit/c100014f4620805f2f260b06c0cb4580a690954d)
+
+驱动版本为 0.3.0。肘轴可用范围为 472–668 raw，肩肘到位容差为 ±7 raw，底座为 ±5 raw，连续停稳窗口为 400 ms。夹爪使用 PWM2，有效指令范围为 10–83°，预开为 10°。板端回执确认指令已写入。驱动保留关节终态错误，逐轴 `reset_error` 服务用于清除已确认的错误。
+
+2026-12-10 真机按转台坐标 x=200 mm、y=0 依次完成悬停、下探和抬升。前两段完成后通信超时，第三段从当时实读姿态续跑。每个航点均保存了三对新的配准 RGB-D。位移超差或螺钉匹配失败时，执行器记录视觉结果并继续。关节到位、会话、帧龄和写入回执仍由执行器核验。
+
+| 航点高度 | 三帧中最大螺钉位移偏差 | 8 mm 视觉核验 |
+| --- | --- | --- |
+| 悬停 110 mm | 7.16 mm | 通过 |
+| 下探 58 mm | 5.74 mm | 通过 |
+| 抬升 88 mm | 8.48 mm | 超差 |
+
+## 从源码重建交付包
+
+在空目录内运行下列命令。将 `JETMAX_WEIGHTS` 设为已有模型目录的绝对路径。空载航点以螺钉和深度图定位，完整工作站包还包含抓取感知所用的两个模型。打包时按下表校验外部文件。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `office-5cls.pt` | `0e9a3714827d3414fb33322b8a2c23e72f65180470d4585e277d89324d1f7188` |
+| `best.pt` | `5f2bf2b3ec632ef6c9a08693dd0aa6f1bbc5f6b20c4afb14db36bc40b5ae6a1c` |
+
+```bash
+git clone --single-branch --branch real/fixed-wrist https://github.com/sssxy-Mr2p5pi/jetmax_control.git control
+git -C control checkout --detach c100014f4620805f2f260b06c0cb4580a690954d
+git clone --single-branch --branch real/fixed-wrist https://github.com/sssxy-Mr2p5pi/AstrbotEX.git ex
+python3 ex/scripts/fixed_wrist/package.py --control control \
+  --capture-code ex/scripts/fixed_wrist/gemini --weights "${JETMAX_WEIGHTS:?set JETMAX_WEIGHTS}" --out packages
+(cd packages && sha256sum -c SHA256SUMS)
+(cd packages/nano && sha256sum --quiet -c SHA256SUMS)
+(cd packages/station && sha256sum --quiet -c SHA256SUMS)
+```
+
+打包后，EX 的 `driver.yaml` 同时进入 Nano 的驱动包，安装名为 `fixed_wrist.yaml`。交付 profile 默认 `observe`、`gemini_only`、`capture_timing_verified=false`。现场核实当次关节会话与曝光时序后，空载入口读取该次核验过的配置。
 
 ## 在 Nano 检查候选
 
@@ -52,7 +86,7 @@ python scripts/fixed_wrist/calibrate.py survey.json mechanical-fit.json --sectio
 
 ## 受控动作验收
 
-完成只读对位后，先空载验证原生 Action 实际经过的中间姿态、停稳、取消和净空。确认加载的是同一套新接口与 0–90° 配置。工作站和 Nano 对每个新分段一致验算；下发时再次检查最老相关帧是否仍在 200 ms 内。面向 EX 的安装配置样例是 `deploy/fixed_wrist/basic.commissioned.json`。现场审批后启用这个 owner 并配置已量的 `action_defaults`、`action_limits`、`lift_profiles` 和放回区域，使用 StructuredBackend、C 组与既有可信通道。
+完成只读对位后，先空载验证原生 Action 实际经过的中间姿态、停稳、取消和净空。确认加载的是同一套新接口与实测 10–83° 配置。工作站和 Nano 对每个新分段一致验算；下发时再次检查最老相关帧是否仍在该 profile 的帧龄阈值内。面向 EX 的安装配置样例是 `deploy/fixed_wrist/basic.commissioned.json`。现场审批后启用这个 owner 并配置已量的 `action_defaults`、`action_limits`、`lift_profiles` 和放回区域，使用 StructuredBackend、C 组与既有可信通道。
 
 依次用“接近基座相机的方块”、“抓取基座相机的方块”和“放回 <料位>”提交单步命令。保留同一调用方与会话。每一步用 `execution.get` 核对终态事件和实际分段 Goal。标注双垫净距、微抬前后同一目标的表面高度、保持时长及放回后的开度。掉帧、换代、证据不足或重启导致交接失效时，按账本检查占用和原 Goal。夹爪 PWM 无回读，停止发送或程序退出后仍可能维持上次指令，实物阶段需现场监督卸载。
 
