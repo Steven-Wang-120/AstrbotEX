@@ -64,6 +64,8 @@ def _has_error(data: dict) -> bool:
 
 
 def _is_lifecycle(event: RuntimeEvent) -> bool:
+    if event.type == "connection" and event.data.get("code") == "AEB_HANDSHAKE_RECOVERED":
+        return True
     text = f"{event.type} {event.message}".lower()
     return any(keyword in text for keyword in _LIFECYCLE_KEYWORDS)
 

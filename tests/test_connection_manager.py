@@ -175,6 +175,89 @@ class ConnectionManagerZeroMQTest(unittest.TestCase):
             finally:
                 manager.close()
 
+    @patch("astrbot_ex.core.connection_manager.HELLO_INTERVAL_SEC", 0.1)
+    @patch("astrbot_ex.core.connection_manager.HELLO_TIMEOUT_SEC", 0.6)
+    def test_idle_hello_timeout_and_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, zmq.Context.instance().socket(zmq.ROUTER) as router:
+            router.setsockopt(zmq.LINGER, 0)
+            port = router.bind_to_random_port("tcp://127.0.0.1")
+            bus, topics = EventBus(), TopicBus()
+            manager = ConnectionManager(Path(tmp) / "connections.json", event_bus=bus, topic_bus=topics)
+
+            def receive():
+                self.assertTrue(router.poll(2000), "missing periodic hello")
+                peer, body = router.recv_multipart()
+                hello = json.loads(body)
+                self.assertEqual((hello["kind"], hello["method"], hello["channel"]),
+                                 ("request", "system.hello", "control"))
+                self.assertEqual(hello["payload"]["instance_id"], "robot")
+                return peer, hello
+
+            def respond(pair, **overrides):
+                peer, hello = pair
+                reply = {**hello, "kind": "response", "reply_to": hello["id"],
+                         "id": uuid.uuid4().hex, "payload": {"ok": True}, **overrides}
+                router.send_multipart([peer, json.dumps(reply).encode()])
+
+            def history():
+                return [(e.data["log"]["level"], e.data["code"], e.data["channel"])
+                        for e in bus.recent() if e.data.get("code")]
+
+            def status():
+                return manager.business_status()["control"]
+
+            try:
+                manager.create({"id": "robot", "type": "zmq_client", "enabled": True,
+                                "config": {"endpoint": f"tcp://127.0.0.1:{port}",
+                                           "protocol_profile": "astrbotex", "channel": "control"}})
+                first = receive()
+                respond(first)
+                wait_until(lambda: status()["ready"])
+                for _ in range(8):
+                    current = receive()
+                    self.assertNotEqual(current[1]["id"], first[1]["id"])
+                    respond(current)
+                self.assertTrue(status()["ready"])
+                self.assertEqual(history(), [])
+                # Stale, mismatched and rejected replies cannot extend the deadline.
+                respond(first)
+                respond(receive(), channel="audio")
+                respond(receive(), reply_to="unrelated")
+                respond(receive(), payload={"ok": False})
+                wait_until(lambda: bool(history()))
+                self.assertFalse(status()["ready"])
+                self.assertIn("handshake timeout", status()["error"])
+                self.assertEqual(manager.get("robot")["runtime"]["clients"], 0)
+                respond(first)
+                for _ in range(8):
+                    receive()
+                self.assertEqual(history(), [("ERROR", "AEB_HANDSHAKE_TIMEOUT", "control")])
+                self.assertFalse(status()["ready"])
+                respond(receive())
+                wait_until(lambda: len(history()) == 2)
+                self.assertTrue(status()["ready"])
+                self.assertIsNone(status()["error"])
+                self.assertEqual(history()[-1], ("INFO", "AEB_HANDSHAKE_RECOVERED", "control"))
+                self.assertIsNone(topics.get_latest("connections.robot.message"))
+            finally:
+                manager.close()
+
+    @patch("astrbot_ex.core.connection_manager.HELLO_INTERVAL_SEC", 0.05)
+    @patch("astrbot_ex.core.connection_manager.HELLO_TIMEOUT_SEC", 0.25)
+    def test_unanswered_initial_hello_reports_timeout_without_stopping_client(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bus = EventBus()
+            manager = ConnectionManager(Path(tmp) / "connections.json", event_bus=bus, topic_bus=TopicBus())
+            try:
+                manager.create({"id": "voice", "type": "zmq_client", "enabled": True,
+                                "config": {"endpoint": f"tcp://127.0.0.1:{free_tcp_port()}",
+                                           "protocol_profile": "astrbotex", "channel": "audio"}})
+                wait_until(lambda: any(e.data.get("code") == "AEB_HANDSHAKE_TIMEOUT" for e in bus.recent()))
+                self.assertEqual(manager.get("voice")["runtime"]["state"], "running")
+                self.assertFalse(manager.business_status()["audio"]["ready"])
+            finally:
+                manager.close()
+
     def test_astrbotex_profile_matches_response_and_binary_frames(self) -> None:
         port = free_tcp_port()
         context = zmq.Context.instance()

@@ -143,7 +143,7 @@ Envelope 约束：
 - 请求和事件包含 ID、通道、方法、时间戳和 JSON payload。
 - 响应使用 `kind=response`，并以 `reply_to` 关联请求 ID。
 - 音频和视觉消息可附加一个二进制 multipart frame。
-- 每个通道连接后独立发送 `system.hello`。
+- 每条启用的 AstrBotEX ZeroMQ 客户端通道在启动时立即发送 `system.hello`，之后每 5 秒独立握手一次。A.E.B 收到握手后刷新该通道的在线时间。连续 30 秒没有收到匹配的成功应答时，EX 将该通道标记为未就绪，记录一次 `ERROR`（`AEB_HANDSHAKE_TIMEOUT`），并继续握手。恢复后自动就绪并记录一次 `INFO`（`AEB_HANDSHAKE_RECOVERED`）。
 - AstrEX 连接管理器的协议上限为 64 MiB；A.E.B 文档给出的通道默认上限为文字 8 MiB、音频 25 MiB、视觉 64 MiB，部署时以双方较小限制为准。
 
 YOLO 等视觉转发插件应把结构化 JSON 字段通过 `8766` 的 `vision.json.publish` 发送，不附加二进制帧；JPEG 原始字节通过 `8768` 的 `vision.jpeg.publish` 单独发送。A.E.B 默认分别保留最近 8 条 JSON 和 8 张 JPEG，并向 Bot 注册 `get_astrbotex_vision_json_buffer` 与 `get_astrbotex_vision_jpeg_buffer` 两个按需读取工具。JPEG 通道的元数据只用于帧关联，不应重复携带检测对象字段。
