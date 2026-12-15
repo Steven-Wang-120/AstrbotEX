@@ -1972,3 +1972,11 @@ body {
 .voice-legacy > summary::before { content: "▸ "; color: var(--accent); }
 .voice-legacy[open] > summary::before { content: "▾ "; }
 .voice-legacy[open] > summary { margin-bottom: 12px; }
+
+.perception-view :is(.nav-num, .brand-sub, .sidebar-foot, .status-strip, #toast) {display:none}
+#page-worldstate .panel {padding:1.2rem; min-width:0}
+#page-worldstate fieldset {margin:1rem 0; padding:.8rem; border:1px solid var(--border, #aaa)}
+#wsFields label, #wsConsumers label {display:block; margin:.35rem 0}
+#wsResult section {border-top:1px solid var(--border, #aaa); margin-top:1rem}
+#wsResult img {max-width:100%; max-height:20rem; object-fit:contain}
+#wsResult p, #wsNotice {overflow-wrap:anywhere}

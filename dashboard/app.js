@@ -212,13 +212,14 @@ async function applyManagementCredential() {
   setText("managementCredentialStatus", "正在验证凭据；仅保存在本页内存。");
   try {
     await refreshStatus();
+    if (state.activePage === "worldstate") window.WorldstatePage.enter();
     await Promise.allSettled([refreshPlugins(), refreshEnvironment()]);
     if (!managementCredential || epoch !== managementCredentialEpoch) return;
     setText("managementCredentialStatus", "凭据已应用；刷新后需要重新输入。");
     connectEvents();
   } catch (error) {
     if (epoch !== managementCredentialEpoch) return;
-    setText("managementCredentialStatus", error.message);
+    setText("managementCredentialStatus", state.activePage === "worldstate" ? "凭据验证失败，请重新输入。" : error.message);
     throw error;
   }
 }
@@ -259,6 +260,7 @@ function parseHash() {
   }
   if (parts[0] === "connections") return { page: "connections" };
   if (parts[0] === "decision") return { page: "decision" };
+  if (parts[0] === "worldstate") return {page: "worldstate"};
   if (parts[0] === "actions") return { page: "actions" };
   if (parts[0] === "environments") return { page: "environments" };
   if (parts[0] === "archives") return { page: "archives" };
@@ -273,6 +275,7 @@ function writeHash(push = false) {
   if (state.activePage === "plugins") hash = `#/plugins/${state.activePluginTab}`;
   else if (state.activePage === "connections") hash = "#/connections";
   else if (state.activePage === "decision") hash = "#/decision";
+  else if (state.activePage === "worldstate") hash = "#/worldstate";
   else if (state.activePage === "actions") hash = "#/actions";
   else if (state.activePage === "environments") hash = "#/environments";
   else if (state.activePage === "archives") hash = "#/archives";
@@ -298,7 +301,9 @@ function switchPage(page, options = {}) {
     writeHash();
     return;
   }
+  if (state.activePage === "worldstate" && page !== "worldstate") window.WorldstatePage.leave();
   state.activePage = page;
+  document.body.classList.toggle("perception-view", page === "worldstate");
   document.querySelectorAll(".page").forEach((el) => el.classList.toggle("active", el.id === `page-${page}`));
   document.querySelectorAll(".nav-item[data-page]").forEach((el) => {
     const navPage = page === "connection" ? "connections" : page;
@@ -308,6 +313,7 @@ function switchPage(page, options = {}) {
   if (fab) fab.hidden = page !== "plugins";
   if (page === "decision") window.DecisionPage?.enter();
   if (page === "actions") window.ActionsPage?.enter();
+  if (page === "worldstate") window.WorldstatePage.enter();
   if (page === "plugins") renderPluginGrid();
   if (page === "logs") renderEvents();
   if (page === "plugin") renderPluginDashboard();
@@ -1839,6 +1845,7 @@ function bindActions() {
 
 async function applyRoute(route) {
   if (route.page === "decision") { switchPage("decision", { silent: true }); return; }
+  if (route.page === "worldstate") { switchPage("worldstate", {silent:true}); return; }
   if (route.page === "actions") { switchPage("actions", { silent: true }); return; }
   if (route.page === "connection" && route.connectionId) {
     state.activeConnectionId = route.connectionId;
@@ -1997,6 +2004,7 @@ async function testStt() {
 async function boot() {
   window.EXLogs?.mount();
   bindActions();
+  if (parseHash().page === "worldstate") switchPage("worldstate", {silent:true});
   renderEvents();
   renderRuntimeToggleButton();
   const fab = $("pluginUploadFab");
