@@ -59,7 +59,7 @@ class ManagementNetworkHTTPTests(ManagementHTTPFixture,unittest.TestCase):
         self.assertEqual(self.request('/api/v1/ex/environments/diagnostics/refresh',
             {'expected_session':env['session_id'],'expected_revision':env['revision']},headers=self.headers)[0],202)
         self.server.controller.runtime.event_bus.emit('test','remote visible warning',severity='warning')
-        with self.opener.open(Request(self.base+'/api/events',headers={**self.headers,'Authorization':'Bearer '+self.token}),timeout=3) as response:
+        with self.opener.open(Request(self.base+'/api/events',headers={**self.headers,'Cookie':self.cookie}),timeout=3) as response:
             self.assertEqual(response.status,200)
             self.assertIn(b'id:',response.readline())
         self.assert_idle()
@@ -79,10 +79,10 @@ class ManagementNetworkHTTPTests(ManagementHTTPFixture,unittest.TestCase):
         self.assert_idle()
 
     def test_duplicate_security_headers_are_rejected_with_public_host(self):
-        for name,value in [('Host','100.95.122.29:8765'),('Origin',ORIGIN),('Authorization','Bearer '+self.token)]:
+        for name,value in [('Host','100.95.122.29:8765'),('Origin',ORIGIN),('Cookie',self.cookie)]:
             connection=http.client.HTTPConnection('127.0.0.1',self.server.server_address[1],timeout=3)
             connection.putrequest('GET','/api/status',skip_host=True)
-            for key,item in {**self.headers,'Authorization':'Bearer '+self.token}.items():connection.putheader(key,item)
+            for key,item in {**self.headers,'Cookie':self.cookie}.items():connection.putheader(key,item)
             connection.putheader(name,value);connection.endheaders()
             self.assertEqual(connection.getresponse().status,400);connection.close()
         self.assert_idle()

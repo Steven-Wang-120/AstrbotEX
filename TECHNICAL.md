@@ -2,7 +2,7 @@
 
 本文面向 AstrEX 的开发、集成与部署人员，记录当前代码中的接口契约、核心实现机制和配置项。项目定位、功能概览、启动方法与目录说明见 `README.md`，本文不重复这些入门内容。
 
-> 行为依据：源码、测试与跨仓库契约。旧 runtime/profile 章节保留 legacy 技术背景；decision 模式见下文及 [Laya 协议](docs/B07-LAYA-BACKEND.md)、[管理/页面](docs/B08-DECISION-MANAGEMENT.md)。旧无版本接口仅兼容，新集成优先 `/api/v1/ex`；所有 `/api/` 须管理 Bearer、loopback Host/同源 Origin，不能按旧样例推断匿名访问。
+> 行为依据：源码、测试与跨仓库契约。旧 runtime/profile 章节保留 legacy 技术背景；decision 模式见下文及 [Laya 协议](docs/B07-LAYA-BACKEND.md)、[管理/页面](docs/B08-DECISION-MANAGEMENT.md)。旧无版本接口仅兼容，新集成优先 `/api/v1/ex`；除登录相关端点外，所有 `/api/` 须有管理员会话，并校验已允许的 Host 和同源 Origin，不能按旧样例推断匿名访问。
 
 ## API 文档
 
@@ -205,7 +205,7 @@ create 要求 EX decision/execute、runtime running、合法生产 gate、可用
 
 - Jev 的 `service_connection` 固定 `model=jev-1.13.0`、`auth_mode=bearer`，默认 `https://api.typesafe.ai`；未核对 alias 拒绝。
 - Laya 固定 `typed-decisions`；默认 external/deployment=null，不检查本地 Python/cache/CUDA，也不认领或结束外部服务。owned 仅可信 subprocess 部署与 `http://127.0.0.1:<配置端口>`，使用当前 Popen/generation guard，不能凭旧 PID、端口或进程名认领。
-- URL path 前缀追加供应商路径；拒绝嵌入凭据、query/fragment 和重定向；HTTPS 使用正常 TLS 验证，明文 HTTP 仅 loopback。Jev 与 Laya secret 引用各自独立，不混用管理凭据。
+- URL path 前缀追加供应商路径；拒绝嵌入凭据、query/fragment 和重定向；HTTPS 使用正常 TLS 验证，明文 HTTP 仅 loopback。Jev 与 Laya secret 引用各自独立，不混用管理账号密码。
 - key `keep` 不写文件/增版本，`set/clear` 发布新 CAS；空 set 或 keep/clear 携 value 拒绝。配置原子存储采用同目录暂存、文件 fsync、发布与恢复 fence；POSIX 另做目录 fsync。不确定发布保留 marker 并拒绝后续写入/后端映射，清理失败可能发生在 CAS 已提交后，不能盲重试旧 revision。
 - Windows 已有可选 fchmod/正确 fd 关闭及 `.exe` owned preflight，不再笼统称 provider 不支持 Windows；POSIX mode 不证明 Windows ACL，Windows 文件发布也不提供 POSIX 目录 fsync 的同等保证。父句柄退出不证明整个子孙进程树或 GPU 工作停止。
 

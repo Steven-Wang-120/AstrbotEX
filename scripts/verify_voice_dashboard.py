@@ -33,7 +33,6 @@ def main():
         controller = SimpleNamespace(runtime=SimpleNamespace(state=SimpleNamespace(value='idle')))
         server.voice_dashboard = VoiceDashboard(server.local_plugins, controller)
         manager = server.local_plugins
-        token = server.decision_management.store.secrets.credential_path.read_text().strip()
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
 
@@ -57,14 +56,11 @@ def main():
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
 
-                def authenticate():
-                    page.locator('#managementCredential').fill(token)
-                    page.locator('#managementCredentialApply').click()
-                    expect(page.locator('#managementCredentialStatus')).to_contain_text('凭据已应用')
-                    page.evaluate('refreshLiveVoice()')
-
                 page.goto(f'http://127.0.0.1:{server.server_port}/#/voice')
-                authenticate()
+                page.locator('#username').fill('fixture')
+                page.locator('#password').fill('FixtureOnly123')
+                page.locator('#confirmPassword').fill('FixtureOnly123')
+                page.locator('#submit').click()
                 expect(page.locator('#voiceLiveState')).to_contain_text('请选择外部语音插件')
                 expect(page.locator('#voiceLiveStart')).to_be_disabled()
                 checks.append('missing plugin is actionable; no capture starts')
@@ -91,7 +87,8 @@ def main():
                 page.evaluate('refreshLiveVoice()')
                 expect(page.locator('.voice-bubble')).to_have_count(0)
                 page.reload()
-                authenticate()
+                expect(page.locator('#page-voice')).to_be_visible()
+                page.evaluate('refreshLiveVoice()')
                 expect(page.locator('.voice-bubble')).to_have_count(0)
                 plugin.snapshot['events'].append({'id': 4, 'timestamp': time.time(), 'type': 'reply',
                     'payload': {'text': '清空后的新回复', 'partial': False}})

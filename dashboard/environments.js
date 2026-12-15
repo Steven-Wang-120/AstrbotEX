@@ -559,7 +559,7 @@ function renderEnvironmentDiagnosticsUnavailable(error) {
  const status=error&&error.status;
  const message=error&&error.message?error.message:"诊断接口暂不可用";
  setDiagnosticsNote((status===401||status===403)
-  ?"没有权限读取诊断数据（HTTP "+status+"）；请重新输入管理凭据。"
+  ?"没有权限读取诊断数据（HTTP "+status+"）；请重新登录。"
   :"诊断数据读取失败："+message+"。显示的是上一次成功采集的结果，不代表当前健康。");
  if(!envView.diagnostics){
   parts.status.dataset.summary="unknown";parts.status.dataset.current="0";parts.status.dataset.stale="1";

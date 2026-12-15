@@ -1,6 +1,5 @@
 const API_BASE = window.ASTRBOTEX_API_BASE || window.location.origin;
-let managementCredential = "";
-let managementCredentialEpoch = 0;
+let leavingDashboard = false;
 let lastEventId = null;
 let eventLogSeeded = false;
 const seenEventIds = new Set();
@@ -14,15 +13,6 @@ function rememberEventId(id) {
   seenEventIds.add(id); seenEventOrder.push(id);
   while (seenEventOrder.length > 2000) seenEventIds.delete(seenEventOrder.shift());
   return false;
-}
-function resetEventLogState() {
-  lastEventId = null; eventLogSeeded = false;
-  seenEventIds.clear(); seenEventOrder.length = 0;
-  window.EXLogs?.destroy(); window.EXLogs?.mount();
-  if (typeof envView !== 'undefined') {
-    clearTimeout(envView.timer); envView.timer = null;
-    envView.diagnosticsSeq += 1;
-  }
 }
 const PLUGIN_CATEGORIES = ["vision", "perception", "control", "decision", "special", "interaction"];
 
@@ -162,27 +152,22 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+function returnToLogin() {
+  if (leavingDashboard) return;
+  leavingDashboard = true;
+  state.eventSource?.close();
+  // Loading the same URL preserves the requested dashboard section.
+  window.location.reload();
+}
+
 async function managementFetch(path, options = {}) {
-  if (!managementCredential) throw new Error("请输入管理凭据；刷新后需要重新输入。");
-  const target = new URL(path, `${API_BASE}/`);
-  if (target.origin !== window.location.origin || target.protocol !== "http:") {
-    throw new Error("请通过本机或 SSH 隧道的同源 HTTP 页面访问管理服务。");
-  }
-  const epoch = managementCredentialEpoch;
-  const headers = new Headers(options.headers || {});
-  headers.set("Authorization", `Bearer ${managementCredential}`);
-  const response = await fetch(target.href, { ...options, headers, cache: "no-store", redirect: "error" });
-  if (epoch !== managementCredentialEpoch) throw new Error("凭据已变更，已忽略旧请求。");
-  if (response.status === 401) {
-    managementCredential = "";
-    managementCredentialEpoch += 1;
-    resetEventLogState();
-    window.DecisionPage?.credentialChanged();
-    window.ActionsPage?.credentialChanged();
-    if (state.eventSource) state.eventSource.close();
-    setText("managementCredentialStatus", "凭据无效或已失效，请重新输入。");
-    setEventConnection(false, "等待凭据");
-  }
+  if (leavingDashboard) throw new Error("登录已失效。");
+  const target = new URL(path, API_BASE + "/");
+  if (target.origin !== window.location.origin) throw new Error("请通过同源页面访问管理服务。");
+  const response = await fetch(target.href, {
+    ...options, credentials: "same-origin", cache: "no-store", redirect: "error",
+  });
+  if (response.status === 401) returnToLogin();
   return response;
 }
 
@@ -195,32 +180,6 @@ async function apiJson(path, options = {}) {
     throw new Error(data.message || data.error || `${response.status} ${response.statusText}`);
   }
   return data;
-}
-
-async function applyManagementCredential() {
-  const input = $("managementCredential");
-  const value = input.value.trim();
-  if (!value) throw new Error("请输入管理凭据。");
-  managementCredential = value;
-  managementCredentialEpoch += 1;
-  resetEventLogState();
-  const epoch = managementCredentialEpoch;
-  window.DecisionPage?.credentialChanged();
-  window.ActionsPage?.credentialChanged();
-  input.value = "";
-  if (state.eventSource) state.eventSource.close();
-  setText("managementCredentialStatus", "正在验证凭据；仅保存在本页内存。");
-  try {
-    await refreshStatus();
-    await Promise.allSettled([refreshPlugins(), refreshEnvironment()]);
-    if (!managementCredential || epoch !== managementCredentialEpoch) return;
-    setText("managementCredentialStatus", "凭据已应用；刷新后需要重新输入。");
-    connectEvents();
-  } catch (error) {
-    if (epoch !== managementCredentialEpoch) return;
-    setText("managementCredentialStatus", error.message);
-    throw error;
-  }
 }
 
 async function authenticatedBlob(path) {
@@ -823,9 +782,8 @@ function clearLogs() { window.EXLogs?.clear(); }
 
 function connectEvents() {
   if (state.eventSource) state.eventSource.close();
-  if (!managementCredential) { setEventConnection(false, '等待凭据'); return; }
+  if (leavingDashboard) return;
   const controller = new AbortController();
-  const epoch = managementCredentialEpoch;
   let retryTimer = null;
   const source = {
     readyState: 0,
@@ -833,7 +791,7 @@ function connectEvents() {
   };
   state.eventSource = source;
   function receive(name, lines, id) {
-    if (epoch !== managementCredentialEpoch || controller.signal.aborted || !lines.length) return;
+    if (controller.signal.aborted || !lines.length) return;
     const payload = JSON.parse(lines.join('\n'));
     if (name === 'log_control') {
       if (payload.kind === 'reset') {
@@ -870,14 +828,14 @@ function connectEvents() {
       if (lastEventId) headers['Last-Event-ID'] = lastEventId;
       const response = await managementFetch('/api/events', {signal: controller.signal, headers});
       if (!response.ok || !response.body) throw new Error(`SSE ${response.status}`);
-      if (controller.signal.aborted || epoch !== managementCredentialEpoch) return;
+      if (controller.signal.aborted) return;
       source.readyState = 1;
       setEventConnection(true, 'SSE 已连接');
       scheduleEnvironmentRefresh();
       reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '', name = 'message', lines = [], id = null, frameSize = 0;
-      while (!controller.signal.aborted && epoch === managementCredentialEpoch) {
+      while (!controller.signal.aborted) {
         const chunk = await reader.read();
         if (chunk.done) throw new Error('SSE 已断开');
         buffer += decoder.decode(chunk.value, {stream: true});
@@ -897,11 +855,11 @@ function connectEvents() {
         if (buffer.length + frameSize > 131072) throw new Error('SSE 消息超出展示上限');
       }
     } catch {
-      if (controller.signal.aborted || epoch !== managementCredentialEpoch || !managementCredential) return;
+      if (controller.signal.aborted) return;
       source.readyState = 0; setEventConnection(false, 'SSE 重连中'); retry = true;
     } finally {
       if (reader) await reader.cancel().catch(() => {});
-      if (retry && !controller.signal.aborted && epoch === managementCredentialEpoch && managementCredential) {
+      if (retry && !controller.signal.aborted) {
         retryTimer = setTimeout(readEvents, 1000);
       }
     }
@@ -1656,8 +1614,16 @@ function setPluginDashboardTitle(text) {
   updateDirtyUI();
 }
 
+function hasDashboardDrafts() {
+  return state.configDirty || state.pubsubDirty || state.connectionDirty || environmentHasDrafts() || window.DecisionPage?.hasDraft() || window.ActionsPage?.hasDraft();
+}
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) window.location.reload();
+});
+
 window.addEventListener("beforeunload", (event) => {
-  if (state.configDirty || state.pubsubDirty || state.connectionDirty || environmentHasDrafts() || window.DecisionPage?.hasDraft() || window.ActionsPage?.hasDraft()) {
+  if (!leavingDashboard && hasDashboardDrafts()) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -1669,11 +1635,12 @@ function bindActions() {
   window.DecisionPage?.init();
   window.ActionsPage?.init();
   setText("apiBaseLabel", API_BASE.replace(/^https?:\/\//, ""));
-  $("managementCredentialApply").addEventListener("click", (event) =>
-    runAction(event.currentTarget, "验证中", applyManagementCredential)
-  );
-  $("managementCredential").addEventListener("keydown", (event) => {
-    if (event.key === "Enter") { event.preventDefault(); $("managementCredentialApply").click(); }
+  $("logoutButton").addEventListener("click", (event) => {
+    if (hasDashboardDrafts() && !window.confirm("退出后将丢弃未保存的修改，确定退出登录吗？")) return;
+    runAction(event.currentTarget, "正在退出", async () => {
+      await apiJson("/api/auth/logout", { method: "POST", body: "{}" });
+      returnToLogin();
+    });
   });
 
   document.querySelectorAll(".nav-item[data-page]").forEach((button) => {

@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+from tests.dashboard_session import register_admin
 from astrbot_ex.core.backup import SnapshotError, SnapshotService
 from astrbot_ex.core.api_server import build_server
 
@@ -137,13 +138,13 @@ class SnapshotHttpApiTest(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             base_url = f"http://127.0.0.1:{server.server_address[1]}"
-            authorization = "Bearer " + server.decision_management.credential_path.read_text().strip()
+            cookie = register_admin(server)
             perception_path = Path(temp_dir) / "profiles" / "default" / "perception.json"
             try:
                 create_request = urllib.request.Request(
                     f"{base_url}/api/v1/ex/backups",
                     data=b"{}",
-                    headers={"Content-Type": "application/json", "Authorization": authorization},
+                    headers={"Content-Type": "application/json", "Cookie": cookie},
                     method="POST",
                 )
                 with urllib.request.urlopen(create_request, timeout=5) as response:
@@ -151,7 +152,7 @@ class SnapshotHttpApiTest(unittest.TestCase):
                 self.assertTrue(created["ok"])
 
                 download_request = urllib.request.Request(f"{base_url}{created['backup']['download_url']}",
-                                                          headers={"Authorization": authorization})
+                                                          headers={"Cookie": cookie})
                 with urllib.request.urlopen(download_request, timeout=5) as response:
                     archive_bytes = response.read()
                     self.assertEqual(response.headers.get_content_type(), "application/zip")
@@ -171,7 +172,7 @@ class SnapshotHttpApiTest(unittest.TestCase):
                 upload_request = urllib.request.Request(
                     f"{base_url}/api/v1/ex/backups/upload",
                     data=body,
-                    headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Authorization": authorization},
+                    headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Cookie": cookie},
                     method="POST",
                 )
                 with urllib.request.urlopen(upload_request, timeout=10) as response:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-import hmac
 import json
 import os
 import re
@@ -151,28 +150,8 @@ class SecretStore:
         if self.directory.resolve() != self.directory:
             raise ManagementError("unsafe_secret_directory", 500)
         os.chmod(self.directory, 0o700)
-        self.credential_path = self.directory / "admin.token"
         self._lock = threading.RLock()
         self._redactions = set()
-        if self.credential_path.is_symlink():
-            raise ManagementError("unsafe_secret_path", 500)
-        if not self.credential_path.exists():
-            descriptor = os.open(self.credential_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            try:
-                stream = os.fdopen(descriptor, "w")
-                descriptor = None
-                with stream:
-                    stream.write(secrets.token_urlsafe(32) + "\n")
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            finally:
-                if descriptor is not None:
-                    os.close(descriptor)
-        os.chmod(self.credential_path, 0o600)
-        self._credential = self.credential_path.read_text(encoding="utf-8").strip()
-        if not self._credential.isascii() or len(self._credential) < 32 or len(self._credential) > 256:
-            raise ManagementError("invalid_management_credential", 500)
-        self._redactions.add(self._credential)
         for path in (*self.directory.glob("jev-*.secret"), *self.directory.glob("laya-*.secret")):
             if path.is_symlink() or not path.is_file():
                 raise ManagementError("unsafe_secret_path", 500)
@@ -180,12 +159,6 @@ class SecretStore:
             value = path.read_text(encoding="utf-8")
             if value:
                 self._redactions.add(value)
-
-    def authorized(self, header):
-        if not isinstance(header, str) or not header.startswith("Bearer "):
-            return False
-        candidate = header[7:]
-        return len(candidate) <= 256 and hmac.compare_digest(candidate.encode("utf-8"), self._credential.encode("ascii"))
 
     def _path(self, reference):
         if not isinstance(reference, str) or not re.fullmatch(r"(?:jev|laya|openai_json)-[0-9a-f]{32}", reference):

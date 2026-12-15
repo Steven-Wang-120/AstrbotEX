@@ -736,6 +736,19 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
 
+    def _discard_small_body(self) -> None:
+        # Closing a socket with unread POST bytes can reset an otherwise valid
+        # error response on Windows. Never buffer uploads or wait on Expect.
+        size = self.headers.get("Content-Length", "")
+        if (not size.isdecimal() or len(size) > 5 or not 0 < int(size) <= 65536
+                or self.headers.get("Transfer-Encoding") or self.headers.get("Expect")):
+            return
+        self.connection.settimeout(1)
+        try:
+            self.rfile.read(int(size))
+        except OSError:
+            self.close_connection = True
+
     def _authorize_http(self) -> bool:
         management = getattr(self.server, "decision_management", None)
         if management is None:
@@ -893,7 +906,7 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
-    def _send_json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
+    def _send_json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK, *, cookie: str | None = None) -> None:
         management = getattr(self.server, "decision_management", None)
         if management is not None:
             payload = to_jsonable(payload)
@@ -910,6 +923,8 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
             payload = management.sanitize(payload)
         body = json.dumps(to_jsonable(payload), ensure_ascii=False).encode("utf-8")
         self.send_response(status)
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -1079,7 +1094,7 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
 
     def _try_send_static(self) -> bool:
         path = self.path.split("?", 1)[0]
-        if path == "/":
+        if path in {"/", "/login", "/dashboard/"}:
             relative = "index.html"
         elif path.startswith("/dashboard/"):
             relative = path.removeprefix("/dashboard/")
@@ -1093,6 +1108,9 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         if static_root not in target.parents and target != static_root:
             self._send_json({"error": "invalid static path"}, HTTPStatus.BAD_REQUEST)
             return True
+        if target in (static_root / "index.html", static_root / "login.html"):
+            auth = self.server.decision_management.auth
+            target = static_root / ("index.html" if auth.valid(auth.session_key(self.headers)) else "login.html")
         if not target.is_file():
             self._send_json({"error": "static file not found"}, HTTPStatus.NOT_FOUND)
             return True
@@ -1104,6 +1122,7 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         }
         body = target.read_bytes()
         self.send_response(HTTPStatus.OK)
+        self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Type", content_types.get(target.suffix, "application/octet-stream"))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -1125,12 +1144,19 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         except ValueError:
             self._send_json({'ok': False, 'code': 'invalid_event_cursor', 'message': 'invalid Last-Event-ID'}, HTTPStatus.BAD_REQUEST)
             return
+        auth = self.server.decision_management.auth
+        session = auth.session_key(self.headers)
         with self.server._event_streams_lock:
             if self.server._closing:
                 stream.close()
                 self._send_json({'ok': False, 'code': 'service_closing'}, HTTPStatus.SERVICE_UNAVAILABLE)
                 return
-            self.server._event_streams.add(stream)
+            # A logout may have completed between HTTP authorization and subscription.
+            if not auth.valid(session):
+                stream.close()
+                self._send_json({"ok": False, "code": "unauthorized"}, HTTPStatus.UNAUTHORIZED)
+                return
+            self.server._event_streams[stream] = session
         try:
             self.send_response(HTTPStatus.OK)
             self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
@@ -1138,7 +1164,11 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
             self.send_header('Connection', 'close')
             self.end_headers()
             self.close_connection = True
+
             def send(frame):
+                if stream.closed or not auth.valid(session):
+                    stream.close()
+                    return
                 if frame['kind'] == 'control':
                     self._write_sse('log_control', frame['control'])
                 else:
@@ -1168,14 +1198,16 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
                 frame = stream.get(timeout=10.0)
                 if frame is not None:
                     send(frame)
-                elif not stream.closed:
+                elif stream.closed or not auth.valid(session):
+                    break
+                else:
                     self._write_raw(': keepalive\n\n')
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
             pass
         finally:
             stream.close()
             with self.server._event_streams_lock:
-                self.server._event_streams.discard(stream)
+                self.server._event_streams.pop(stream, None)
 
     def _parse_multipart_form_data(self) -> dict[str, dict[str, Any]]:
         length = int(self.headers.get("Content-Length", "0"))
@@ -1243,6 +1275,13 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
     action_service: ActionService
     decision_management: DecisionManagement
     step_input_ingress: "StepInputIngress | None"
+
+    def close_session_streams(self, session: bytes) -> None:
+        """Wake idle event subscriptions immediately when their session is revoked."""
+        with self._event_streams_lock:
+            streams = [stream for stream, owner in self._event_streams.items() if owner == session]
+        for stream in streams:
+            stream.close()
 
     def _close_step_input(self, errors: list) -> None:
         """Stop accepting upper steps before anything else is torn down.
@@ -1493,7 +1532,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
     controller = RuntimeController(runtime=runtime, tick_hz=tick_hz)
     server = AstrBotEXHTTPServer((host, port), AstrBotEXRequestHandler)
     server._closing = False
-    server._event_streams = set()
+    server._event_streams = {}
     server._event_streams_lock = threading.Lock()
     server.controller = controller
     decision_management.attach_runtime(controller, connections)
@@ -1641,12 +1680,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("ASTRBOTEX_PORT", "8765")))
     parser.add_argument("--tick-hz", type=float, default=float(os.environ.get("ASTRBOTEX_TICK_HZ", "20")))
     parser.add_argument("--management-origin", default=os.environ.get("ASTRBOTEX_MANAGEMENT_ORIGIN"),
-                        help="Exact http://IP:port origin for an explicitly configured remote Web UI; keeps bearer authentication.")
+                        help="Exact http://IP:port origin for an explicitly configured remote Web UI; requires a Dashboard login.")
     args = parser.parse_args()
 
     server = build_server(args.host, args.port, args.tick_hz,
                           management_settings=ManagementSettings(public_origin=args.management_origin))
-    print(f"Management credential file: {server.decision_management.credential_path}")
     print(f"AstrBotEX API listening on http://{args.host}:{args.port}")
     print(f"Dashboard: http://{args.host}:{args.port}/")
     print("Core endpoints: /api/status, /api/events, /api/runtime/start, /api/runtime/stop")

@@ -346,7 +346,7 @@ class ProviderConfigTests(unittest.TestCase):
         self.store.update_secret("set", "permissions-laya-fixture-key", 1, "session", provider="laya")
         if os.name != "nt":
             self.assertEqual(self.store.secrets.directory.stat().st_mode & 0o777, 0o700)
-            for path in (self.store.path, self.store.secrets.credential_path,
+            for path in (self.store.path,
                          *self.store.secrets.directory.glob("*.secret")):
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         restored = DecisionConfigStore(self.root, "restart")

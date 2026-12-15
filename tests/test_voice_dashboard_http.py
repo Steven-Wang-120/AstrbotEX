@@ -7,6 +7,7 @@ import urllib.request
 
 import pytest
 
+from tests.dashboard_session import register_admin
 from astrbot_ex.core.api_server import build_server
 from tests.test_voice_dashboard import voice
 
@@ -17,15 +18,15 @@ def http_voice(voice, tmp_path, monkeypatch):
     monkeypatch.setenv('ASTRBOTEX_DATA_DIR', str(tmp_path / 'http-data'))
     server = build_server('127.0.0.1', 0, 20)
     server.voice_dashboard = dashboard
-    token = server.decision_management.store.secrets.credential_path.read_text().strip()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    cookie = register_admin(server)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def request(path='status', body=None, authorized=True, origin=None):
         headers = {'Content-Type': 'application/json'}
         if authorized:
-            headers['Authorization'] = 'Bearer ' + token
+            headers['Cookie'] = cookie
         if origin:
             headers['Origin'] = origin
         req = urllib.request.Request(f'http://127.0.0.1:{server.server_port}/api/v1/ex/voice/{path}',

@@ -84,9 +84,9 @@ class NativeVerifierTests(unittest.TestCase):
         self.assertEqual(verifier.port_health(snapshot, 'image', plugin_id='yolo'), 'receiving')
         self.assertEqual(verifier.find_port(snapshot, 'image', plugin_id='missing'), {})
 
-    def test_dry_run_never_reads_token_or_imports_ros(self):
+    def test_dry_run_never_reads_password_or_imports_ros(self):
         import sys
-        with tempfile.TemporaryDirectory() as root, patch.object(verifier, 'load_token', side_effect=AssertionError('secret read')), \
+        with tempfile.TemporaryDirectory() as root, patch.object(verifier, 'read_password', side_effect=AssertionError('secret read')), \
                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(verifier.main(['--dry-run', '--output', root]), 0)
             self.assertTrue((Path(root) / 'plan.json').exists())
@@ -94,11 +94,11 @@ class NativeVerifierTests(unittest.TestCase):
 
     def test_non_linux_is_not_run_before_secret_or_network(self):
         with tempfile.TemporaryDirectory() as root, patch.object(verifier.sys, 'platform', 'win32'), \
-                patch.object(verifier, 'load_token', side_effect=AssertionError('secret read')), \
+                patch.object(verifier, 'read_password', side_effect=AssertionError('secret read')), \
                 redirect_stderr(io.StringIO()):
-            token_path = Path(root) / 'dummy.token'
-            token_path.write_text('test-only', encoding='utf-8')
-            self.assertEqual(verifier.main(['--token-file', str(token_path), '--output', root]), 3)
+            password_path = Path(root) / 'dummy.txt'
+            password_path.write_text('test-only', encoding='utf-8')
+            self.assertEqual(verifier.main(['--username', 'fixture', '--password-file', str(password_path), '--output', root]), 3)
 
     def test_endpoints_are_the_counter_source(self):
         self.assertEqual(verifier.find_port({'received': [{'port_id': 'image', 'rx_received': 7}]}, 'image')['rx_received'], 7)

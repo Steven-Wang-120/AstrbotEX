@@ -1,0 +1,138 @@
+.login {
+  --gutter: clamp(24px, 5.1vw, 100px);
+  background: #f5faf7;
+  min-height: 100svh;
+  position: relative;
+  isolation: isolate;
+}
+.login [hidden] { display: none !important; }
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 76%, #c7f1dc 0%, transparent 56%),
+    linear-gradient(115deg, #e3f6eb, #f5faf7 70%, #eff7f2);
+}
+.sky canvas { position: absolute; image-rendering: pixelated; }
+#stars { inset: 0; width: 100%; height: 100%; }
+#moon {
+  --size: min(73vw, 120vh);
+  width: var(--size);
+  height: var(--size);
+  left: calc(19vw - var(--size) * .5);
+  top: max(22vh, calc(100vh - var(--size) * .68));
+  filter: drop-shadow(0 -10px 45px #f1fff2a6);
+}
+.wordmark {
+  position: absolute;
+  left: var(--gutter);
+  top: clamp(28px, 6vh, 74px);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--accent-hot);
+  font: 700 29px/1 "Inter", "Segoe UI", var(--font-sans);
+  letter-spacing: -.045em;
+}
+.access {
+  min-height: 100vh;
+  min-height: 100svh;
+  margin-left: 47%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 54px 32px;
+}
+.login-card {
+  width: min(100%, 420px);
+  min-width: 0;
+  padding: 42px 40px 40px;
+  border-radius: 22px;
+  border: 1px solid #dcece2;
+  background: #fffffffa;
+  box-shadow: 0 24px 70px #1e644315, 0 3px 12px #20462f06;
+}
+.login h1 { font-size: 27px; font-weight: 650; line-height: 1.35; letter-spacing: .01em; }
+#intro { margin-top: 9px; color: var(--ink-2); font-size: 14px; }
+#authForm { margin-top: 30px; }
+.login label { display: block; font-size: 14px; font-weight: 600; margin: 21px 0 8px; }
+.input-line {
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  background: #fbfdfc;
+  border: 1px solid #d5e3db;
+  border-radius: 10px;
+  color: #6a8879;
+  transition: border-color .15s, box-shadow .15s;
+}
+.input-line:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #217e5617; }
+.login input {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  padding: 0 11px;
+  background: transparent;
+  outline: none;
+  border: 0;
+  color: var(--ink);
+  font-size: 15px;
+}
+.login input::placeholder { color: #85998f; font-size: 14px; }
+.login svg:not(.wordmark svg) {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.login button { display: grid; place-items: center; }
+.login button:focus-visible { outline: 3px solid #5fb991; outline-offset: 3px; }
+.login .reveal { width: 44px; height: 44px; border-radius: 9px; }
+.reveal:hover { color: var(--accent); }
+.reveal[aria-pressed="false"] .slash { display: none; }
+#passwordHint { font-size: 12px; margin-top: 7px; color: var(--ink-2); }
+#authError:not(:empty) { margin-top: 16px; color: #b63636; font-size: 13px; }
+.login .submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 48px;
+  border-radius: 10px;
+  margin-top: 30px;
+  font-size: 15px;
+  font-weight: 600;
+  background: var(--accent);
+  color: white;
+  transition: background .15s;
+  box-shadow: 0 4px 10px #176b4f18;
+}
+.login .submit:hover { background: var(--accent-hot); }
+.login .submit:disabled { opacity: .72; cursor: wait; }
+@media (max-width: 940px) {
+  .access { margin-left: 40%; }
+  .login-card { padding: 34px 30px; }
+}
+@media (max-width: 720px) {
+  .access { margin-left: 0; padding: 101px 20px 98px; }
+  .wordmark { top: 29px; font-size: 25px; gap: 8px; }
+  .wordmark svg { width: 30px; height: 30px; }
+  .login-card { padding: 30px 25px; border-radius: 18px; }
+  .login h1 { font-size: 24px; }
+  .login input { font-size: 16px; }
+  #authForm { margin-top: 24px; }
+  #moon { --size: min(148vw, 92vh); top: auto; bottom: calc(var(--size) * -.63); }
+}
+@media (max-height: 640px) and (min-width: 721px) {
+  .access { padding-block: 22px; }
+  .login-card { padding-block: 26px; }
+  #authForm, .login label { margin-top: 15px; }
+}

@@ -779,8 +779,8 @@ def main(argv=None) -> int:
             page.evaluate("patch => Object.assign(window.__mock, patch)", {"refreshStatus": 202})
             page.evaluate("patch => Object.assign(window.__mock, patch)", {"diagnosticsFail": 401})
             refresh(page)
-            report.check("诊断 401 提示重新输入凭据",
-                         "重新输入管理凭据" in text_of(page, "#environmentDiagnosticsNote"),
+            report.check("诊断 401 提示重新登录",
+                         "重新登录" in text_of(page, "#environmentDiagnosticsNote"),
                          text_of(page, "#environmentDiagnosticsNote"))
             page.evaluate("patch => Object.assign(window.__mock, patch)", {"diagnosticsFail": 0})
             refresh(page)

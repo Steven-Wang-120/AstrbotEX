@@ -1,7 +1,7 @@
 # ROS 2 部署
 
 本期只交付新框架和 `ros2_echo` 示例，旧插件已归档。
-本分支加入 B08 后，管理 HTTP 只监听 `127.0.0.1:8765`。远程访问使用 `ssh -L 8765:127.0.0.1:8765 用户@主机`，再打开本机地址并输入管理凭据。原香橙派部署记录属于上游历史，不代表本轮已部署。
+管理 HTTP 默认监听 `127.0.0.1:8765`。远程访问使用 `ssh -L 8765:127.0.0.1:8765 用户@主机`，再打开本机地址创建管理员或登录。原香橙派部署记录属于上游历史，不代表本轮已部署。
 AstrBot 的 6185 和 Napcat 的 6099 保持原用途；`~/astrbotex-test` 留作源码及验收目录，不另开 EX 网页。
 
 ## 原生部署（Ubuntu 22.04 / ROS 2 Humble）
@@ -113,11 +113,13 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 
 ## 验证与恢复
 
+先将环境变量 ASTREX_USERNAME 设为你已注册的管理员用户名。省略密码文件参数时，脚本会在终端提示输入密码。
+
 ```bash
 source /opt/ros/humble/setup.bash
 source ros_interfaces/install/setup.bash
 .venv/bin/python scripts/verify_ros2_deployment.py \
-  --url http://127.0.0.1:8765 --token-file /实际数据目录/secrets/admin.token
+  --url http://127.0.0.1:8765 --username "$ASTREX_USERNAME"
 ```
 
 真实 ROS 测试使用独立 Domain 73 和唯一 Topic 前缀。无 ROS 时明确 skip，不能视为真实 ROS 通过。
@@ -130,24 +132,24 @@ source ros_interfaces/install/setup.bash
 无观察节点的入口验收用 `scripts/verify_ros2_diagnostics.py`：
 
 ```bash
-# 只描述动作，不读 token、不写配置、不 import ROS
+# 只描述动作，不读密码、不写配置、不 import ROS
 python3 scripts/verify_ros2_diagnostics.py --scenario synthetic --domain 73 \
   --duration 30 --repeat 2 --dry-run --output acceptance/ros-diagnostics/B07/dry-run
 
 # 原生 synthetic：脚本自己建唯一 publisher，不建 subscriber
 python3 scripts/verify_ros2_diagnostics.py --url http://127.0.0.1:8765 \
-  --token-file /private/ex-management-token --scenario synthetic --domain 73 \
+  --username "$ASTREX_USERNAME" --password-file /private/ex-password --scenario synthetic --domain 73 \
   --duration 30 --repeat 2 --output acceptance/ros-diagnostics/B07/synthetic
 
 # 原生 entry：调用现场真实 run-yolo 入口，Domain 用现场值
 python3 scripts/verify_ros2_diagnostics.py --url http://127.0.0.1:8765 \
-  --token-file /private/ex-management-token --scenario entry \
+  --username "$ASTREX_USERNAME" --password-file /private/ex-password --scenario entry \
   --entry /home/jetmax/astrex/bin/run-yolo --domain 0 \
   --duration 30 --repeat 2 --output acceptance/ros-diagnostics/B07/entry
 ```
 
 `--url` 只接受 loopback（`127.0.0.1 / localhost / ::1`）且不得携带凭据；
-token 只从文件读取、只走 header，异常和日志都不回显。
+脚本使用已有账号登录，默认交互输入密码。可用 `--password-file` 指定私有的 UTF-8 密码文件。API 和 SSE 复用同一登录会话。
 `--duration` 必须 >= 30 秒，`--repeat` 必须 >= 2 轮；
 `synthetic` 不允许使用 Domain 0（那是现场实际域，不是测试域）。
 `--entry` 必须是绝对路径的已存在可执行文件，以参数数组调用，不做 shell 拼接；
@@ -166,7 +168,7 @@ token 只从文件读取、只走 header，异常和日志都不回显。
 
 启用模板前先备份：EX/插件 commit、服务与 drop-in 和环境文件内容的脱敏副本及其 SHA256、
 当前选择的环境 / 配置 revision / 绑定 / 启用插件 / runtime 状态。
-管理凭据和私有数据库不进入证据目录。
+账号密码、会话和私有数据库不进入证据目录。
 
 推荐顺序：停止视觉会话并确认 idle 且动作 gate 关闭 → 备份 → 放模板并显式启用 →
 `daemon-reload` → 启动 EX → 预检 → 无观察节点真实入口测试 → 检查退出与残留。
@@ -199,8 +201,8 @@ ASTRBOTEX_MANAGEMENT_ORIGIN=http://100.95.122.29:8765
 也可使用 CLI 的 `--host`、`--port`、`--management-origin`。
 此时浏览器直接打开上述 origin；不需要 SSH 端口转发。监听地址和 origin 必须完全匹配，
 不接受 `0.0.0.0`，管理 origin 只允许部署配置提供，不能通过网页/API 修改。
-API 和 SSE 继续要求管理凭据；Host 只增加这个精确 IP/端口，Origin 仍须同源，重复安全头仍拒绝。
-管理凭据保留在数据目录的 `secrets/admin.token`，不放 URL、镜像、日志或截图。
+业务 API 和 SSE 要求登录会话；Host 只增加这个精确 IP/端口，Origin 仍须同源，重复安全头仍拒绝。
+远程地址也允许首次注册，请在可信网络中先创建唯一管理员。账号和会话的摘要保存在数据目录的 `secrets/dashboard.sqlite3`。登录状态最多保留 30 天。
 
 这是用户在设备更新阶段明确要求的 C00 loopback 部署边界调整；默认本地行为和动作门禁保持原语义。
 ROS 验收脚本继续只连接本机 loopback 的专用实例，不能用远程开放配置代替隔离域验证。

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from ..dashboard_auth import AUTH_PREFIX, DashboardAuth
 from ..serialization import to_jsonable
 from ..contracts import require_id, require_sequence
 from ..actions.ledger import OwnerBinding
@@ -125,7 +126,7 @@ class DecisionManagement:
         self.store = DecisionConfigStore(self.data_root, self.service.goals.ex_session, port=deployment.port)
         self.action_prompts = ActionPrompts(self.service.catalog, self.data_root)
         self.service.configure_text_actions(self.action_prompts)
-        self.credential_path = self.store.secrets.credential_path
+        self.auth = DashboardAuth(self.store.secrets.directory)
         self._deployment = deployment
         self._laya = None
         self._laya_credential = None
@@ -223,7 +224,9 @@ class DecisionManagement:
         return {"ok": True, **self.versions(), **values}
 
     def authorize(self, handler):
-        if any(len(handler.headers.get_all(name, [])) > 1 for name in ("Host", "Origin", "Authorization", "Content-Length", "Transfer-Encoding")):
+        unique_headers = ("Host", "Origin", "Authorization", "Cookie", "Content-Type",
+                          "Content-Length", "Transfer-Encoding")
+        if any(len(handler.headers.get_all(name, [])) > 1 for name in unique_headers):
             handler._send_json({"ok": False, "code": "duplicate_security_header", "message": "duplicate header rejected"}, 400)
             return False
         if len(handler.path) > 4096 or "#" in handler.path:
@@ -243,10 +246,16 @@ class DecisionManagement:
         origin = handler.headers.get("Origin")
         valid_origin = origin is None or origin == "http://" + host
         if not valid_host or not valid_origin:
+            handler._discard_small_body()
             handler._send_json({"ok": False, "code": "invalid_host_or_origin", "message": "configured same-origin access required"}, 403)
             return False
-        if handler._path().startswith("/api/") and not self.store.secrets.authorized(handler.headers.get("Authorization")):
-            handler._send_json({"ok": False, "code": "unauthorized", "message": "management credential required"}, 401)
+        path = handler._path()
+        if path.startswith(AUTH_PREFIX):
+            self.auth.handle(handler, self._read_body)
+            return False
+        if path.startswith("/api/") and not self.auth.valid(self.auth.session_key(handler.headers)):
+            handler._discard_small_body()
+            handler._send_json({"ok": False, "code": "unauthorized", "message": "请先登录。"}, 401)
             return False
         return True
 
@@ -1060,7 +1069,7 @@ class DecisionManagement:
 
     def _read_body(self, handler):
         length = handler.headers.get("Content-Length", "")
-        if not length.isdecimal() or not 0 < int(length) <= 65536 or handler.headers.get("Transfer-Encoding"):
+        if len(length) > 5 or not length.isdecimal() or not 0 < int(length) <= 65536 or handler.headers.get("Transfer-Encoding"):
             raise ManagementError("invalid_body_size", 400)
         if handler.headers.get("Content-Type", "").split(";", 1)[0] != "application/json":
             raise ManagementError("json_content_type_required", 400)
@@ -1278,3 +1287,4 @@ class DecisionManagement:
             self._executor.shutdown(wait=True, cancel_futures=True)
             self.service.configure_management_trace(None)
             self.history.close()
+            self.auth.close()

@@ -20,13 +20,12 @@ Two scenarios:
     the inference process. The script starts it, watches EX, and never adds a
     publisher or a subscriber of its own.
 
-``--dry-run`` prints the plan without reading the token, touching configuration
+``--dry-run`` prints the plan without reading the password, touching configuration
 or importing ROS. Everything that would change the machine is described first.
 
 Evidence is written to ``--output``: ``report.json`` plus ``timeline.jsonl``.
-The token is only ever read from ``--token-file`` and only ever sent in an
-Authorization header; it is never printed, logged, written to the report or
-placed in a URL.
+A Dashboard login establishes a private cookie jar for API and SSE requests.
+Passwords and cookies are never included in the report.
 """
 from __future__ import annotations
 
@@ -43,7 +42,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import Request
+
+if __package__ or __name__ != "__main__":
+    from scripts.dashboard_login import add_login_arguments, login_opener, read_password
+else:
+    from dashboard_login import add_login_arguments, login_opener, read_password
 
 SCHEMA = "astrex.ros2_diagnostics_acceptance.v1"
 DEFAULT_DOMAIN = 73
@@ -69,7 +73,7 @@ TINY_JPEG_B64 = (
 
 
 class AcceptanceError(RuntimeError):
-    """A condition the run cannot continue past. Message never contains a token."""
+    """A condition the run cannot continue past. Message never contains a password."""
 
 
 def utc_now() -> str:
@@ -85,13 +89,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Acceptance for ROS 2 receive diagnostics without a bypass observer.",
         epilog=(
             "Exit codes: 0 PASS, 1 FAIL, 2 usage error, 3 NOT_RUN/BLOCKED. "
-            "A dry run never reads the token file and never imports ROS."
+            "A dry run never reads a password and never imports ROS."
         ),
     )
     parser.add_argument("--url", default="http://127.0.0.1:8765",
                         help="EX management origin; must be a loopback HTTP origin")
-    parser.add_argument("--token-file", type=Path,
-                        help="file holding the management credential; required unless --dry-run")
+    add_login_arguments(parser, required=False)
     parser.add_argument("--scenario", choices=SCENARIOS, default="synthetic")
     parser.add_argument("--domain", type=int, default=DEFAULT_DOMAIN,
                         help=f"ROS domain for this run (default {DEFAULT_DOMAIN}; the JetMax "
@@ -151,24 +154,11 @@ def validate_args(args) -> list:
                         "site domain, not a test domain")
 
     if not args.dry_run:
-        if args.token_file is None:
-            problems.append("--token-file is required unless --dry-run")
-        elif not args.token_file.is_file():
-            problems.append("--token-file does not exist")
+        if not args.username:
+            problems.append("--username is required unless --dry-run")
+        if args.password_file and not args.password_file.is_file():
+            problems.append("--password-file does not exist")
     return problems
-
-
-def load_token(path: Path) -> str:
-    """Read the credential from a file. Never log or echo the value."""
-    try:
-        token = path.read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        raise AcceptanceError(f"cannot read --token-file ({exc.__class__.__name__})") from None
-    if not token:
-        raise AcceptanceError("--token-file is empty")
-    if any(char.isspace() for char in token):
-        raise AcceptanceError("--token-file contains whitespace; expected a single token")
-    return token
 
 
 # --------------------------------------------------------------------------- #
@@ -223,12 +213,12 @@ def build_plan(args) -> dict:
         "repeat": args.repeat,
         "with_observer": bool(args.with_observer),
         "entry": args.entry,
-        "reads_token": False,
+        "reads_password": False,
         "imports_ros": False,
         "changes": [],
         "steps": steps,
         "notes": [
-            "dry-run does not read --token-file, does not write configuration and does not "
+            "dry-run does not read a password, does not write configuration and does not "
             "import ROS",
             "each round must run at least 30 seconds and at least 2 rounds must be executed",
             "a round with --with-observer is reported separately and cannot replace a failed "
@@ -243,12 +233,11 @@ def build_plan(args) -> dict:
 # management API
 # --------------------------------------------------------------------------- #
 class Api:
-    """Minimal authenticated client. Never puts the token anywhere but the header."""
+    """API and SSE share the cookie jar created by the login request."""
 
-    def __init__(self, base_url: str, token: str):
+    def __init__(self, base_url: str, opener):
         self.base = base_url.rstrip("/")
-        self._token = token
-        self._opener = build_opener(ProxyHandler({}))
+        self._opener = opener
 
     def _request(self, method: str, path: str, payload=None, timeout: float = 10.0):
         body = None if payload is None else json.dumps(payload).encode("utf-8")
@@ -256,8 +245,7 @@ class Api:
             f"{self.base}/api/v1/ex/{path.lstrip('/')}",
             data=body,
             method=method,
-            headers={"Content-Type": "application/json",
-                     "Authorization": "Bearer " + self._token},
+            headers={"Content-Type": "application/json"},
         )
         try:
             with self._opener.open(request, timeout=timeout) as response:
@@ -303,8 +291,7 @@ class SseReader:
         request = Request(
             f"{self.api.base}/api/v1/ex/{self.path}",
             headers={"Accept": "text/event-stream",
-                     "Cache-Control": "no-cache",
-                     "Authorization": "Bearer " + self.api._token},
+                     "Cache-Control": "no-cache"},
         )
         try:
             with self.api._opener.open(request, timeout=30) as response:
@@ -718,8 +705,7 @@ def main(argv=None) -> int:
             recorder.write_report(report)
             print(f"NOT_RUN: {report['reason']}", file=sys.stderr)
             return EXIT_NOT_RUN
-        token = load_token(args.token_file)
-        api = Api(args.url, token)
+        api = Api(args.url, login_opener(args.url, args.username, read_password(args.password_file)))
         if args.scenario == "synthetic":
             report.update(run_synthetic(api, args, recorder))
         else:
