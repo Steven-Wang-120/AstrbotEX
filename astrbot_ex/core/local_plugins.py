@@ -31,13 +31,14 @@ from astrbot_ex.core.environments.contracts import parse_ports, normalize_bindin
 from astrbot_ex.core.environments.models import EnvironmentRevisionConflict
 from astrbot_ex.core.event_bus import EventBus
 from astrbot_ex.core.plugin_registry import PluginRegistry
-from astrbot_ex.core.topic_bus import TopicBus, TopicInbox
+from astrbot_ex.core.topic_bus import PluginTopicBus, TopicBus, TopicInbox
 
 
 ALLOWED_PLUGIN_TYPES = {
     ACTION_OWNER_CAPABILITY,
     "motion_bridge",
     "vision_provider",
+    "scan_provider",
     "transport",
     "protocol_codec",
     "telemetry_provider",
@@ -56,6 +57,7 @@ PLUGIN_CATEGORIES = ("vision", "perception", "control", "decision", "special", "
 DEFAULT_CATEGORY_BY_CAPABILITY = {
     ACTION_OWNER_CAPABILITY: ACTION_OWNER_CATEGORY,
     "vision_provider": "vision",
+    "scan_provider": "perception",
     "motion_bridge": "control",
     "transport": "control",
     "protocol_codec": "control",
@@ -73,6 +75,7 @@ DEFAULT_CATEGORY_BY_CAPABILITY = {
 RUNTIME_KIND_BY_CAPABILITY = {
     ACTION_OWNER_CAPABILITY: ACTION_OWNER_RUNTIME_KIND,
     "motion_bridge": "motion",
+    "scan_provider": "scan",
     "vision_provider": "vision",
     "rule_plugin": "rule",
     "policy_plugin": "policy",
@@ -134,6 +137,7 @@ class TopicDeclaration:
     topic: str
     label: str = ""
     schema: str = ""
+    fields: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -169,6 +173,7 @@ class PluginManifest:
     ros2_ports: list[dict[str, Any]] = field(default_factory=list)
     action_manifest_v2: ActionManifestV2 | None = None
     v2_optional_topics: dict[str, str] = field(default_factory=dict)
+    worldstate: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -206,8 +211,8 @@ class PluginContext:
         self.plugin_root = plugin_root
         self.config = config
         self.event_bus = event_bus
-        self.topic_bus = topic_bus
         self.ros = ros or PluginRosFacade(plugin_id=plugin_id, topic_bus=topic_bus)
+        self.topic_bus = PluginTopicBus(topic_bus, plugin_id, self.ros.owner_id)
         self.actions = PluginActionAPI()
 
     def subscribe(self, topic: str, *, max_messages: int = 1) -> TopicInbox:
@@ -401,6 +406,15 @@ class LocalPluginManager:
                 reason = "multiple_primitive_providers" if owners else "primitive_provider_unavailable"
                 self.on_primitive_owner(None, self.registry, reason=reason)
         return catalog
+
+    def installed_names(self) -> dict[str, str]:
+        with self._config_lock:
+            return {pid: record.manifest.name for pid, record in self.records.items()}
+
+    def view_metadata(self) -> dict[str, dict[str, Any]]:
+        with self._config_lock:
+            return {pid: record.manifest.worldstate for pid, record in self.records.items()
+                    if record.manifest.worldstate}
 
     def list_plugins(self) -> list[dict[str, Any]]:
         return [self._serialize(record) for record in self.records.values()]
@@ -931,6 +945,7 @@ class LocalPluginManager:
                     optional_topics[item.get("action_id", "")] = item["topic"]
                 projected_actions.append({key: value for key, value in item.items() if key != "topic"})
             action_projection["actions"] = projected_actions
+        from astrbot_ex.worldstate.projection import parse_view_metadata
         usable_ports = action_projection["ros2_ports"] = parse_ports(data.get("ros2"))
         return PluginManifest(
             id=str(data.get("id", "")).strip(),
@@ -950,6 +965,7 @@ class LocalPluginManager:
             cover=str(data["cover"]).strip() if data.get("cover") else None,
             dashboard=str(data["dashboard"]).strip() if data.get("dashboard") else None,
             voice_dashboard=data.get("voice_dashboard", False),
+            worldstate=parse_view_metadata(data.get("worldstate", {}), data.get("id")),
             publishes=self._parse_topics(data.get("publishes", [])),
             subscribes=self._parse_topics(data.get("subscribes", [])),
             actions=(self._parse_actions(data.get("actions", [])) if "action_api_version" not in data else []),
@@ -1087,6 +1103,8 @@ class LocalPluginManager:
             "actions": [self._action_dict(item) for item in manifest.actions],
             "ros2": {"schema_version": 1, "ports": manifest.ros2_ports},
         }
+        if manifest.worldstate:
+            result["worldstate"] = manifest.worldstate
         if manifest.action_manifest_v2 is not None:
             result["action_manifest_v2"] = manifest.action_manifest_v2.to_dict()
             result["v2_optional_topics"] = dict(manifest.v2_optional_topics)
@@ -1123,7 +1141,12 @@ class LocalPluginManager:
                 continue
             label = str(raw.get("label", "")).strip() or topic
             schema = str(raw.get("schema", "")).strip()
-            items.append(TopicDeclaration(topic=topic, label=label, schema=schema))
+            fields = raw.get("fields", [])
+            from astrbot_ex.worldstate.projection import FIELD
+            if (not isinstance(fields, list) or len(fields) > 512 or
+                    any(not isinstance(path, str) or len(path) > 256 or not FIELD.fullmatch(path) for path in fields)):
+                raise ValueError("invalid topic field declarations")
+            items.append(TopicDeclaration(topic=topic, label=label, schema=schema, fields=tuple(fields)))
         return items
 
     def _parse_actions(self, raw_items: Any) -> list[ActionDeclaration]:
@@ -1181,11 +1204,12 @@ class LocalPluginManager:
             if item.schema.get("type", "object") != "object":
                 raise ValueError(f"action schema must be an object schema: {item.action_id}")
 
-    def _topic_dict(self, item: TopicDeclaration) -> dict[str, str]:
+    def _topic_dict(self, item: TopicDeclaration) -> dict[str, Any]:
         return {
             "topic": item.topic,
             "label": item.label or item.topic,
             "schema": item.schema,
+            **({"fields": list(item.fields)} if item.fields else {}),
         }
 
     def _action_dict(self, item: ActionDeclaration) -> dict[str, Any]:

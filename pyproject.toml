@@ -16,6 +16,9 @@ include = ["astrbot_ex*", "resources.jetmax_control"]
 [tool.setuptools.package-data]
 "resources.jetmax_control" = ["*.json", "*.md", "actions/*/*.json", "skills/*/*.md", "success_policies/*.json", "manifests/*.json"]
 
+[tool.setuptools.data-files]
+"share/astrbotex/dashboard" = ["dashboard/*.css", "dashboard/*.html", "dashboard/*.js"]
+
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"

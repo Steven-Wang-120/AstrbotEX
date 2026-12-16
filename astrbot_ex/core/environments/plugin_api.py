@@ -101,6 +101,8 @@ class _Port:
         # restart below a value a closed incarnation already handed out.
         self.binding_generation = facade._binding_counts.get(declaration["id"], 0)
         self.queue_bytes = 0
+        self.mirrors = 0
+        self.mirrored_sample = None
         self.in_flight = 0
         self.graph_peers = 0
         self.binding_received = 0
@@ -289,6 +291,7 @@ class _Port:
     def unavailable(self, reason="waiting_environment"):
         with self.lock:
             self.native = self.message_type = None
+            self.mirrored_sample = None
             self.discard_queue()
             self.renew_binding_generation()
             self.matched = None
@@ -317,8 +320,9 @@ class _Port:
             self.last_receive_monotonic_ns = now_ns
             self.last_message_at = time.time()
             size = message_size(message, self.declaration['queue']['max_message_bytes'])
-            self._enqueue(RosReceivedMessage(message, now_ns, generation, self.binding_generation,
-                                            size, source_id=source_id))
+            item = RosReceivedMessage(message, now_ns, generation, self.binding_generation, size, source_id=source_id)
+            if self._enqueue(item) and self.mirrors:
+                self.mirrored_sample = item
 
     def discard_queue(self):
         with self.lock:
