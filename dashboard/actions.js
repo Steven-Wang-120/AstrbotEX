@@ -29,7 +29,7 @@ window.ActionsPage = (() => {
   function notice(id, value) { $(id).textContent = value; }
   function buttons() {
     const row = selected(), busy = Boolean(state.request);
-    $('actionRefresh').disabled = busy || !managementCredential;
+    $('actionRefresh').disabled = busy;
     $('actionSave').disabled = busy || !hasDraft();
     $('actionReset').disabled = busy || !row || (row.override_prompt === null && !hasDraft());
     $('actionPrompt').readOnly = busy;
@@ -96,7 +96,7 @@ window.ActionsPage = (() => {
     return data;
   }
   async function run(statusId, work) {
-    if (!state.active || state.request || !managementCredential) return;
+    if (!state.active || state.request) return;
     const controller = new AbortController();
     state.request = controller;
     const timer = setTimeout(() => controller.abort(), 30000);
@@ -186,15 +186,12 @@ window.ActionsPage = (() => {
     showEditor();
     clearPreview();
   }
-  function credentialChanged() {
-    clear();
-    notice('actionMessage', managementCredential ? '' : '请输入管理凭据后查看动作。');
-    if (state.active) refresh();
-  }
   function enter() {
     if (state.active) return;
     state.active = true;
-    credentialChanged();
+    clear();
+    notice('actionMessage', '');
+    refresh();
   }
   function leave() {
     if (!discardAllowed()) return false;
@@ -225,5 +222,5 @@ window.ActionsPage = (() => {
     $('actionPreview').addEventListener('click', preview);
     buttons();
   }
-  return { init, enter, leave, hasDraft, credentialChanged };
+  return { init, enter, leave, hasDraft };
 })();

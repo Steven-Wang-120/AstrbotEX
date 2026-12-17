@@ -4,15 +4,27 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline/promises';
+import {Writable} from 'node:stream';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, source) => {
   if (value.startsWith('--')) pairs.push([value.slice(2), source[index + 1]]);
   return pairs;
 }, []));
-if (!args.base || !args['token-file'] || !args.output) throw new Error('--base --token-file --output required');
+if (!args.base || !args.username || !args.output) throw new Error('--base --username --output required');
 const output = path.resolve(args.output);
 await fs.mkdir(output, {recursive: true, mode: 0o700});
-const token = (await fs.readFile(args['token-file'], 'utf8')).trim();
+async function readPassword() {
+  if (args['password-file']) return (await fs.readFile(args['password-file'], 'utf8')).replace(/[\r\n]+$/, '');
+  if (!process.stdin.isTTY) throw new Error('Use --password-file for non-interactive runs');
+  const output = new Writable({write(chunk, encoding, done) { done(); }});
+  const prompt = createInterface({input:process.stdin, output, terminal:true, historySize:0});
+  process.stderr.write('AstrEX password: ');
+  try {return await prompt.question('');}
+  finally {prompt.close();process.stderr.write('\n');}
+}
+const password = await readPassword();
+if (!password) throw new Error('A password is required');
 const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'b08-owned-chrome-'));
 const downloads = path.join(output, 'downloads');
 await fs.mkdir(downloads, {recursive: true});
@@ -69,8 +81,7 @@ function listen(event) {
     const authorization = Object.entries(value.request.headers).find(([key]) => key.toLowerCase() === 'authorization')?.[1];
     requests.set(value.requestId, {request_id: value.requestId, path: url.pathname,
       method: value.request.method, is_api: api, has_authorization: Boolean(authorization),
-      uses_expected_authorization: authorization === 'Bearer ' + token,
-      credential_in_url: value.request.url.includes(token), status: null});
+      credential_in_url: value.request.url.includes(password), status: null});
   }
   if (event.method === 'Network.responseReceived') {
     const row = requests.get(event.params.requestId);
@@ -79,18 +90,19 @@ function listen(event) {
   if (event.method.startsWith('Browser.download')) downloadEvents.push({method: event.method, params: event.params});
 }
 const rows = () => [...requests.values()];
-const writes = () => rows().filter(row => row.is_api && !['GET', 'OPTIONS', 'HEAD'].includes(row.method));
-async function enterCredential(value) {
-  await evaluate(`(() => {const input=document.getElementById('managementCredential');
-    input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));
-    document.getElementById('managementCredentialApply').click();return true;})()`);
+const writes = () => rows().filter(row => row.is_api && !row.path.startsWith('/api/auth/') && !['GET', 'OPTIONS', 'HEAD'].includes(row.method));
+async function login(value) {
+  await evaluate(`(() => {
+    document.getElementById('username').value=${JSON.stringify(args.username)};
+    document.getElementById('password').value=${JSON.stringify(value)};
+    document.getElementById('submit').click();return true;})()`);
 }
 async function browserStatus() {
   return evaluate(`(async()=>{const response=await managementFetch('/api/v1/ex/decision/status');
     return {status:response.status,value:await response.json()};})()`);
 }
 function scrub(value) {
-  if (typeof value === 'string') return value.split(token).join('[management credential redacted]');
+  if (typeof value === 'string') return value.split(password).join('[redacted]');
   if (Array.isArray(value)) return value.map(scrub);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,scrub(item)]));
   return value;
@@ -111,34 +123,32 @@ try {
   await call('Network.enable');
   await call('Browser.setDownloadBehavior', {behavior:'allow',downloadPath:downloads,eventsEnabled:true});
   await call('Page.navigate', {url:args.base});
-  await until(()=>evaluate(`document.readyState==='complete' && Boolean(document.getElementById('managementCredentialApply'))`), 'credential controls missing');
+  await until(()=>evaluate("document.getElementById('authForm')?.hidden === false"), 'login form missing');
+  assert(await evaluate("document.getElementById('confirmation').hidden"), 'configure the administrator before running');
   assert(writes().length === 0, 'page load caused a write request');
-  evidence.checks.push('page load and missing credential caused no execution write');
+  evidence.checks.push('unauthenticated page load caused no execution write');
 
-  const beforeWrong = rows().length;
-  await enterCredential('wrong-browser-test-credential');
-  await until(()=>rows().slice(beforeWrong).some(row=>row.status === 401), 'wrong credential did not yield 401');
-  assert(await evaluate(`document.getElementById('managementCredentialStatus').textContent.length>0`), 'credential error status missing');
-  assert(writes().length === 0, 'credential entry caused a write');
-  evidence.checks.push('wrong credential shows 401 without execution');
+  await login('wrong-browser-test-password');
+  await until(()=>evaluate("Boolean(document.getElementById('authError')?.textContent)"), 'missing login error');
+  assert(rows().some(row=>row.path === '/api/auth/login' && row.status === 401), 'wrong password did not yield 401');
+  assert(writes().length === 0, 'failed login caused a write');
+  evidence.checks.push('wrong password shows 401 without execution');
 
-  const beforeValid = rows().length;
-  await enterCredential(token);
-  await until(()=>rows().some(row=>row.path === '/api/status' && row.status === 200 && row.uses_expected_authorization), 'authenticated dashboard status not read');
+  await login(password);
+  await until(()=>rows().some(row=>row.path === '/api/status' && row.status === 200), 'dashboard status not read');
   const status = await browserStatus();
   assert(status.status === 200, 'authenticated management status unavailable');
-  assert(await evaluate(`document.getElementById('managementCredential').value===''`), 'credential input was not cleared');
-  assert(writes().length === 0, 'credential apply triggered execution');
-  evidence.checks.push('credential remains in page memory and authenticated reads succeed');
+  assert(await evaluate("!document.cookie.includes('astrex_session')"), 'session is readable by JavaScript');
+  assert(writes().length === 0, 'login triggered execution');
+  evidence.checks.push('HttpOnly session authorizes reads');
 
-  await until(()=>rows().some(row=>row.path === '/api/events' && row.status === 200 && row.uses_expected_authorization), 'fetch SSE is not authenticated');
+  await until(()=>rows().some(row=>row.path === '/api/events' && row.status === 200), 'SSE is not authenticated');
   const eventCount = rows().filter(row=>row.path === '/api/events').length;
   await evaluate('connectEvents();true');
-  await until(()=>rows().filter(row=>row.path === '/api/events').length > eventCount, 'SSE reconnect did not make a fresh request');
-  assert(rows().slice(beforeValid).filter(row=>row.path === '/api/events').every(row=>row.uses_expected_authorization), 'SSE credential was omitted');
-  evidence.checks.push('SSE reconnect uses Authorization and no token URL');
+  await until(()=>rows().filter(row=>row.path === '/api/events' && row.status === 200).length > eventCount, 'SSE reconnect failed');
+  evidence.checks.push('SSE reconnect uses the login session');
 
-  await evaluate(`location.hash='#environments';true`);
+  await evaluate(`location.hash='#/environments';true`);
   await evaluate(`refreshEnvironment()`);
   await evaluate(`(() => {const input=document.getElementById('ros2DiscoveryInterval');input.value='2.37';
     input.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
@@ -147,6 +157,7 @@ try {
   assert(await evaluate(`document.getElementById('ros2DiscoveryInterval').value==='2.37'`), 'authenticated refresh overwrote the draft');
   evidence.checks.push('authenticated refresh preserves existing environment draft');
 
+  await evaluate("document.getElementById('ros2ConfigResetButton').click();true");
   await evaluate('createArchive()');
   await until(()=>downloadEvents.some(event=>event.method==='Browser.downloadProgress' && event.params.state==='completed'), 'authenticated backup blob download did not complete');
   const files = await fs.readdir(downloads);
@@ -156,24 +167,24 @@ try {
   // Upload the just-exported empty test instance through the existing page code.
   await evaluate(`(async()=>{const bytes=Uint8Array.from(atob(${JSON.stringify(archive.toString('base64'))}),c=>c.charCodeAt(0));
     await uploadArchive(new File([bytes],'browser-test-snapshot.zip',{type:'application/zip'}));return true;})()`);
-  assert(rows().filter(row=>row.path.startsWith('/api/v1/ex/backups')).every(row=>row.uses_expected_authorization), 'backup JSON/upload/download omitted credential');
+  assert(rows().filter(row=>row.path.startsWith('/api/v1/ex/backups')).every(row=>row.status === 200), 'backup JSON/upload/download failed');
   evidence.checks.push('existing ZIP download and upload use the shared authentication');
 
   const forbidden = row => row.is_api && row.method !== 'GET' &&
     (/\/runtime\/(start|stop|control-mode)$/.test(row.path) || /\/decision\/(mode|stop|service\/)/.test(row.path) || /\/environments\/select$/.test(row.path));
   assert(!rows().some(forbidden), 'page flow triggered a runtime, model or mode operation');
   const storage = await evaluate(`({local:Object.values(localStorage),session:Object.values(sessionStorage)})`);
-  assert(!JSON.stringify(storage).includes(token), 'credential persisted in browser storage');
+  assert(!JSON.stringify(storage).includes(password), 'credential persisted in browser storage');
   assert(!rows().some(row=>row.credential_in_url), 'credential appeared in request URL');
   const beforeReloadWrites = writes().length;
+  const beforeReload = rows().length;
   await call('Page.reload', {ignoreCache:true});
-  await until(()=>evaluate(`document.readyState==='complete' && Boolean(document.getElementById('managementCredential'))`), 'page reload did not complete');
-  assert(await evaluate(`document.getElementById('managementCredential').value===''`), 'reload restored credential input');
-  const afterReload = await evaluate(`(async()=>{try{const response=await managementFetch('/api/v1/ex/decision/status');
-    return response.status;}catch{return 401;}})()`);
-  assert(afterReload === 401, 'page reload reused a management credential');
+  await until(()=>rows().slice(beforeReload).some(row=>row.path === '/api/status' && row.status === 200), 'reload lost session');
   assert(writes().length === beforeReloadWrites, 'page reload caused a write');
-  evidence.checks.push('reload clears credential and causes zero execution');
+  assert(!rows().some(row=>row.has_authorization), 'legacy Authorization header still present');
+  await evaluate("document.getElementById('logoutButton').click();true");
+  await until(()=>evaluate("document.getElementById('authForm')?.hidden === false"), 'logout failed');
+  evidence.checks.push('reload preserves session and logout returns to sign-in');
   evidence.pass = true;
 } catch (error) {
   evidence.pass = false;

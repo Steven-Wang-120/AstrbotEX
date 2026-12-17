@@ -10,9 +10,22 @@
 python -B -m astrbot_ex.core.api_server --host 127.0.0.1 --port 8765
 ```
 
-打开 `http://127.0.0.1:8765/#/decision`，使用启动输出所指本机凭据文件，在现有凭据栏输入。管理 HTTP 只绑定回环，远程经 SSH 隧道。所有 `/api/`（含旧别名、runtime/插件/环境/备份入口）需要管理 Bearer；Host 须合法 loopback，带 Origin 时须同源，无 Origin 的脚本也须鉴权。敏感响应 no-store，无通配 CORS。
+打开 `http://127.0.0.1:8765/#/decision`，首次创建唯一的管理员账号并确认密码。后续登录会回到原来的页面。默认仅绑定回环地址，远程可使用 SSH 隧道。配置了精确的远程管理地址时，该地址也可首次注册。请在把服务开放给其他人之前完成初始化。
 
-admin token、Jev key、Laya key 分离。GET 只返回引用/存在状态，不返回 key 值；页面凭据仅内存，不放 URL、localStorage、日志或导出。secrets/execution 不随 profiles/plugins 配置快照备份，任务 DB/反馈/账本不是可清理的验收垃圾。
+| 接口 | 说明 |
+| --- | --- |
+| `GET /api/auth/status` | 返回 `setup_required` 和 `authenticated`，不返回用户名、密码或会话值。 |
+| `POST /api/auth/setup` | 仅在未注册时接受 `username`、`password`、`confirm_password`，成功后直接建立会话。 |
+| `POST /api/auth/login` | 接受 `username`、`password`，成功后以 `Set-Cookie` 返回会话。 |
+| `POST /api/auth/logout` | 发送空 JSON 对象 `{}`，注销当前会话并清除 Cookie。 |
+
+POST 请求使用 `application/json`。用户名去除首尾空格后为 1 至 64 个可打印字符。密码长度为 8 至 256 位，须含大小写英文字母和数字。连续登录失败会触发短暂限流。注册冲突返回 409，登录失败或会话失效返回 401。
+
+其他管理 API、旧别名和 SSE 均要求登录。脚本需保留登录响应的 Cookie，后续用同一客户端发送请求。浏览器使用同源请求，服务端继续校验 Host 和 Origin，敏感响应禁止缓存。Cookie 采用 `HttpOnly` 和 `SameSite=Strict`，自登录起最长有效 30 天，访问不会延长有效期。服务重启后仍可使用。仅通过可信网络或 SSH 隧道访问 HTTP 服务。
+
+验收脚本用 `--username` 指定已注册的管理员，默认交互输入密码。自动化可加 `--password-file` 并指定仅本人可读的 UTF-8 文件。禁止把密码写在命令行、URL、日志或报告里。脚本只登录已有账号。可用 `python scripts/verify_dashboard_login.py --output <预览目录>` 在独立的临时实例上验证首次注册和登录。
+
+`secrets/dashboard.sqlite3` 保存加盐的 PBKDF2-SHA256 密码摘要和随机会话标识的摘要。旧版 `admin.token` 不再生成或读取。Jev、Laya 等供应商密钥与管理员账号相互独立。配置快照不包含 `secrets` 或 `execution` 目录。
 
 Jev `secret_ref` 与 Laya `laya_secret_ref` 各自独立。set 需合法非空 value；keep/clear 不带 value，keep 不写入/增 CAS，set/clear 增 CAS。原子存储采用同目录暂存、文件 fsync、immutable secret no-clobber、回滚/恢复 marker，POSIX 另做目录 fsync。Windows 使用可选 fchmod、明确 fd 关闭和 owned `.exe` preflight；POSIX mode 不证明 Windows ACL，Windows 发布不承诺同等目录崩溃持久性。
 
@@ -70,7 +83,7 @@ GET `/view` v1：`schema_version/ex_session/revision/effective_revision/provider
 - task：`available/phase/title/current_goal/completed/total/can_cancel:false/updated_at/message`；updated_at 是 epoch seconds，缺投影就 unavailable，不能用旧 Goal 补造 idle/当前任务。
 - error：null 或 `{code,message}`；不返回 raw JSON、完整计划、用户身份、参数或 tool trace。
 
-任务经独立 text `task.projection.get` 查询，请求严格为 `{schema_version:1,ex_session:...}`。Host routes 限定 peer/robot/session，歧义或旧会话未决不假报 idle。内部关联 robot/task/generation/turn；管理侧核验响应形状、session、当前 intent/连接身份与请求代次，迟到或范围不明返回 unavailable。task phase 是 Host TaskStore 状态，不是 EX Goal phase。管理 Bearer 不授用户取消权，页面 can_cancel=false。
+任务经独立 text `task.projection.get` 查询，请求严格为 `{schema_version:1,ex_session:...}`。Host routes 限定 peer/robot/session，歧义或旧会话未决不假报 idle。内部关联 robot/task/generation/turn；管理侧核验响应形状、session、当前 intent/连接身份与请求代次，迟到或范围不明返回 unavailable。task phase 是 Host TaskStore 状态，不是 EX Goal phase。管理会话不授用户取消权，页面 can_cancel=false。
 
 普通聊天以只读 `decision.capabilities.get` 获取 bounded 声明动作，同一 LLM 选择直接回复/澄清/请求局部 `manage_astrbotex_task`；不新增 router、admin-only 或逐任务审批。Host 从可信 event/routes 提供身份，模型只传业务意图。create 要求 execution-ready 与规划 provider；本人已有任务 update/cancel/review 不因 disabled/provider 不可用而被禁止，但仍校验归属和会话。受理/公开回复回执与 buffered Host 支持边界见 [TECHNICAL](../TECHNICAL.md#host-工具与公开回复边界)。
 
@@ -80,7 +93,7 @@ GET `/view` v1：`schema_version/ex_session/revision/effective_revision/provider
 
 202 只表示受理，须查询 operation 终态；pending/running/succeeded/failed/blocked/superseded 不混用。匹配的 request_stop operation_id 与 stop.state=proven 才是框架停止事实；HTTP、cancel、连接关闭或 GUI 暂停不是证明。session/revision/gate/generation fencing 阻止迟到重新授权。
 
-稳定 code 配合短 message，不回显供应商异常/凭据：400 修正输入；401 重填管理凭据（供应商 inference401 是独立失败）；403 检查 loopback/Origin；404 查当前记录；409 核对 session/revision/backend gate/归属/停止；429 等已有操作；500 保留脱敏存储诊断。不从错误文本猜已停，不自动重试写。
+稳定 code 配合短 message，不回显供应商异常/凭据：400 修正输入；401 重新登录（供应商 inference401 是独立失败）；403 检查 loopback/Origin；404 查当前记录；409 核对 session/revision/backend gate/归属/停止；429 等已有操作；500 保留脱敏存储诊断。不从错误文本猜已停，不自动重试写。
 
 恢复须停止/旧请求结束、新版本、保持 disabled，不恢复活动 Goal、不回滚 Ledger、不清服务隔离；旧 PID 是审计信息，不能按端口或名称认领/扫杀。
 

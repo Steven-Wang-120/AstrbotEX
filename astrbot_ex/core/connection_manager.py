@@ -34,6 +34,8 @@ MAX_ASTRBOTEX_MESSAGE_BYTES = 64 * 1024 * 1024
 MAX_RECENT_MESSAGES = 40
 ASTRBOTEX_PROTOCOL = "astrbotex-zmq"
 ASTRBOTEX_PROTOCOL_VERSION = 1
+HELLO_INTERVAL_SEC = 5.0
+HELLO_TIMEOUT_SEC = 30.0
 ASTRBOTEX_CHANNELS = frozenset({"text", "audio", "vision", "control"})
 #: The upper-step channel is the only one allowed to carry ``upper.*`` methods.
 CONTROL_CHANNEL = "control"
@@ -252,6 +254,11 @@ class _ZmqAdapter(_Adapter):
         self._outbound: queue.Queue[tuple[Any, bytes | None, str | None, threading.Event, dict[str, Any]]] = queue.Queue(maxsize=100)
         self._pending: dict[str, tuple[str, str, str, threading.Event, dict[str, Any]]] = {}
         self._protocol_ready = False
+        # Owned by the socket thread. Never wait on request() from this thread.
+        self._hello_pending: dict[str, float] = {}
+        self._hello_deadline = 0.0
+        self._next_hello = 0.0
+        self._hello_timed_out = False
 
     def _endpoint(self) -> str:
         config = self.record.config
@@ -298,16 +305,66 @@ class _ZmqAdapter(_Adapter):
             socket.setsockopt(zmq.IDENTITY, identity)
             socket.connect(self._endpoint())
         if kind == zmq.DEALER and self.record.config.get("protocol_profile") == "astrbotex":
-            channel = str(self.record.config.get("channel") or "text")
-            self._send_now(socket, self._envelope("request", "system.hello", {"client": "AstrBotEX", "instance_id": self.record.id}), peer=None)
+            now = time.monotonic()
+            self._hello_pending.clear()
+            self._hello_timed_out = False
+            self._hello_deadline = now + HELLO_TIMEOUT_SEC
+            self._next_hello = now
+            self._tick_hello(socket, now)
         self._poller = zmq.Poller()
         self._poller.register(socket, zmq.POLLIN)
+
+    def _tick_hello(self, socket: Any, now: float) -> None:
+        if now >= self._hello_deadline and not self._hello_timed_out:
+            self._hello_timed_out = True
+            self._hello_pending.clear()
+            channel = self.record.config["channel"]
+            message = f"AEB handshake timeout on {channel} ({self.record.id}): no valid reply for {HELLO_TIMEOUT_SEC:g}s"
+            with self._lock:
+                self._protocol_ready = False
+                self._clients = 0
+                self._error = message
+            self.manager._emit(message, severity="error", code="AEB_HANDSHAKE_TIMEOUT",
+                               connection=self.record.id, channel=channel, timeout_sec=HELLO_TIMEOUT_SEC)
+
+        if now < self._next_hello:
+            return
+        self._next_hello = now + HELLO_INTERVAL_SEC
+        self._hello_pending = {key: expiry for key, expiry in self._hello_pending.items() if expiry > now}
+        hello = self._envelope("request", "system.hello", {"client": "AstrBotEX", "instance_id": self.record.id})
+        try:
+            # Never block the socket loop on a full pipe or fill the business history with heartbeats.
+            socket.send(self._encode(hello), flags=zmq.DONTWAIT)
+        except zmq.Again:
+            return
+        self._hello_pending[hello["id"]] = now + HELLO_TIMEOUT_SEC
+
+    def _accept_hello(self, reply_to: str, payload: Any) -> None:
+        now = time.monotonic()
+        if self._hello_pending.pop(reply_to, 0.0) <= now:
+            return
+        if not isinstance(payload, dict) or payload.get("ok") is not True:
+            return
+        self._hello_pending.clear()
+        self._hello_deadline = now + HELLO_TIMEOUT_SEC
+        with self._lock:
+            self._protocol_ready = True
+            self._clients = 1
+            self._error = None
+        if self._hello_timed_out:
+            self._hello_timed_out = False
+            channel = self.record.config["channel"]
+            self.manager._emit(f"AEB handshake recovered on {channel} ({self.record.id})",
+                               code="AEB_HANDSHAKE_RECOVERED", connection=self.record.id, channel=channel)
 
     def _run(self) -> None:
         socket, poller = self._socket, self._poller
         kind = zmq.ROUTER if self.record.type == "zmq_server" else zmq.DEALER
         message_limit = MAX_ASTRBOTEX_MESSAGE_BYTES if self.record.config.get("protocol_profile") == "astrbotex" else MAX_MESSAGE_BYTES
+        heartbeat = kind == zmq.DEALER and self.record.config.get("protocol_profile") == "astrbotex"
         while not self.stop_event.is_set():
+            if heartbeat:
+                self._tick_hello(socket, time.monotonic())
             self._flush_outbound(socket)
             events = dict(poller.poll(50))
             if socket not in events:
@@ -328,6 +385,12 @@ class _ZmqAdapter(_Adapter):
                 continue
             peer_text = peer.decode("utf-8", "replace") if peer else None
             decoded = self._decode_protocol(body) if self.record.config.get("protocol_profile") == "astrbotex" else self._decode(body)
+            if (heartbeat and isinstance(decoded, dict) and decoded.get("kind") == "response"
+                    and decoded.get("method") == "system.hello"):
+                # Keep the latest application message on TopicBus intact.
+                if len(body) == 1:
+                    self._handle_protocol(socket, decoded, None, peer=None)
+                continue
             self._received_message(decoded, peer=peer_text, binary_bytes=total)
             if self.record.config.get("protocol_profile") == "astrbotex" and isinstance(decoded, dict):
                 self._handle_protocol(socket, decoded, body[1] if len(body) > 1 else None, peer=peer_text)
@@ -434,11 +497,10 @@ class _ZmqAdapter(_Adapter):
             return
         kind = envelope.get("kind")
         if kind == "response":
-            if envelope.get("method") == "system.hello":
-                with self._lock:
-                    self._protocol_ready = bool(envelope.get("payload", {}).get("ok", True))
-                    self._clients = 1 if self._protocol_ready else 0
             reply_to = str(envelope.get("reply_to") or "")
+            if envelope.get("method") == "system.hello" and reply_to in self._hello_pending:
+                self._accept_hello(reply_to, envelope.get("payload"))
+                return
             with self._lock:
                 pending = self._pending.get(reply_to)
             if (pending is not None and peer is None and self.record.type == "zmq_client"
@@ -485,6 +547,8 @@ class _ZmqAdapter(_Adapter):
     def _close(self) -> None:
         with self._socket_lock:
             socket, self._socket = self._socket, None
+        with self._lock:
+            self._protocol_ready = False
         if socket is not None:
             socket.close(linger=0)
 

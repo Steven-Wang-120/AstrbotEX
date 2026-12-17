@@ -14,6 +14,68 @@ from .models import ENVIRONMENT_MODES, EnvironmentBusyError, EnvironmentRevision
 from .normal import NormalEnvironmentAdapter
 from .ros2.adapter import Ros2EnvironmentAdapter
 
+
+class _SubscriptionMirror:
+    """Borrow a plugin's latest sample, or own a subscription while none matches."""
+
+    def __init__(self, manager, message_type, topic):
+        self._manager = manager
+        self._message_type = message_type
+        self._topic = topic
+        self._port = self._facade = self._handle = None
+        self._closed = False
+
+    def _release(self):
+        if self._port is not None:
+            with self._port.lock:
+                self._port.mirrors -= 1
+                if not self._port.mirrors:
+                    self._port.mirrored_sample = None
+            self._port = None
+        if self._facade is not None:
+            self._facade.close()
+            self._facade = self._handle = None
+
+    def _bind(self):
+        from .plugin_api import PluginRosFacade
+
+        port = self._manager._mirror_source(self._message_type, self._topic)
+        if port is self._port and (port is not None or self._facade and not self._facade.closed):
+            return
+        self._release()
+        if port is not None:
+            with port.lock:
+                port.mirrors += 1
+            self._port = port
+            return
+        declaration = dict(id="input", direction="subscribe", message_types=[self._message_type],
+                           default_topic=self._topic)
+        facade = PluginRosFacade(plugin_id="worldstate_inputs", environment_manager=self._manager,
+                                 ports=[declaration])
+        try:
+            self._handle = facade.subscribe("input")
+        except Exception:
+            facade.close()
+            raise
+        self._facade = facade
+
+    def read(self):
+        # Recheck after plugin unload, topic rebinding and environment changes.
+        with self._manager.resources_lock:
+            if self._closed or self._manager._closed:
+                raise EnvironmentBusyError("subscription mirror is closed")
+            self._bind()
+            if self._port is not None:
+                with self._port.lock:
+                    return self._port.mirrored_sample, self._port.status()
+            return self._handle.take_latest(), self._handle.status()
+
+    def close(self):
+        with self._manager.resources_lock:
+            self._closed = True
+            self._release()
+
+
 class EnvironmentManager:
     """Serializes external resources; the supplied TopicBus is never mutated."""
     def __init__(self, *, data_root, event_bus, topic_bus, adapter_factory=None):
@@ -446,6 +508,22 @@ class EnvironmentManager:
     def unregister_owner(self, facade):
         with self.resources_lock: self._owners.pop(facade.owner_id, None)
         self._emit_change("ROS plugin owner removed", plugin_id=facade.plugin_id)
+
+    def subscription_mirror(self, message_type: str, topic: str) -> _SubscriptionMirror:
+        """Return a lazy, closeable reader that never consumes a plugin's queue."""
+        return _SubscriptionMirror(self, message_type, topic)
+
+    def _mirror_source(self, message_type, topic):
+        # Called with resources_lock held. Fallback subscriptions have private queues.
+        for owner in self._owners.values():
+            if owner.closed or owner.plugin_id == "worldstate_inputs":
+                continue
+            for port in owner.ports():
+                if (not port.closed and port.declaration["direction"] == "subscribe"
+                        and port.binding["enabled"] and port.binding["message_type"] == message_type
+                        and (port.resolved_topic or port.binding["topic"]) == topic):
+                    return port
+        return None
 
     def attach_port(self, port):
         with self.resources_lock:

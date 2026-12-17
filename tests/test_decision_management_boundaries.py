@@ -31,13 +31,13 @@ class DecisionManagementRequestBoundaryTests(http_fixture.ManagementHTTPFixture,
         port = self.server.server_address[1]
         host = '127.0.0.1:' + str(port)
         for duplicated, values in (('Host', (host, host)),
-                ('Authorization', ('Bearer ' + self.token, 'Bearer wrong')),
+                ('Cookie', (self.cookie, 'astrex_session=wrong')),
                 ('Content-Length', ('2', '2'))):
             with self.subTest(duplicated=duplicated):
                 connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
                 try:
                     connection.putrequest('GET', '/api/v1/ex/decision/status', skip_host=True)
-                    for name, value in [('Host', host), ('Authorization', 'Bearer ' + self.token)]:
+                    for name, value in [('Host', host), ('Cookie', self.cookie)]:
                         if name != duplicated:
                             connection.putheader(name, value)
                     for value in values:

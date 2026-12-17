@@ -18,6 +18,7 @@ class PerceptionCore:
         self.registry = registry
         self.event_bus = event_bus
         self.world_builder = WorldBuilder(fusion=fusion)
+        self.on_observation = None
 
     def update(self, robot: RobotState, previous_world: WorldState) -> WorldState:
         vision_provider = self._vision_provider()
@@ -25,6 +26,11 @@ class PerceptionCore:
 
         vision = self._read_vision(vision_provider, previous_world)
         scan = self._read_scan(scan_provider)
+        if self.on_observation:
+            if vision_provider:
+                self.on_observation(vision_provider, vision)
+            if scan_provider:
+                self.on_observation(scan_provider, scan)
         world = self.world_builder.update(vision, scan, robot)
         self.event_bus.emit_throttled(
             "vision",

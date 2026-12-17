@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 import json
 import urllib.request
+from tests.dashboard_session import register_admin
 from astrbot_ex.core.api_server import AstrBotEXHTTPServer, AstrBotEXRequestHandler, RuntimeController, build_server
 from astrbot_ex.core.models import RuntimeState, WorldState
 from astrbot_ex.core.plugin_registry import PluginRegistry
@@ -273,12 +274,12 @@ class RuntimeDecisionIntegrationTests(unittest.TestCase):
             server.decision_management = DecisionManagement(service, fixture.tmp.name)
             serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
             serving.start()
+            cookie = register_admin(server)
             service.submit_goal(goal_payload(service.goals))
             self.assertTrue(backend.entered.wait(1))
-            authorization = "Bearer " + server.decision_management.credential_path.read_text().strip()
             begin = time.perf_counter_ns()
             request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/api/v1/ex/status",
-                headers={"Authorization": authorization})
+                headers={"Cookie": cookie})
             with urllib.request.urlopen(request, timeout=1) as response:
                 state = json.load(response)
             self.assertLess((time.perf_counter_ns() - begin) / 1e9, 0.1)

@@ -12,6 +12,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
+from tests.dashboard_session import register_admin
 from astrbot_ex.core.api_server import build_server
 from astrbot_ex.core.decision.backends.laya import LayaBackend, LayaConfig, LayaBackendError
 from astrbot_ex.core.decision.catalog import CapabilityInput
@@ -98,11 +99,12 @@ class DecisionManagementInterleavingTests(http_fixture.ManagementHTTPFixture, un
         with patch.dict(os.environ, {'ASTRBOTEX_DATA_DIR': str(self.root),
                 'ASTRBOTEX_STT_ENABLED': '', 'ASTRBOTEX_TTS_ENABLED': ''}):
             self.server = build_server('127.0.0.1', 0, 20, management_settings=settings)
-        self.token = self.server.decision_management.credential_path.read_text().strip()
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': .01})
         self.thread.start()
         self.base = 'http://127.0.0.1:' + str(self.server.server_address[1])
         self.opener = build_opener(ProxyHandler({}))
+        self.cookie = register_admin(self.server)
+        self.token = self.cookie.split("=", 1)[1]
         config = self.get_config()
         saved = copy.deepcopy(config['saved'])
         saved['backend'] = 'laya'

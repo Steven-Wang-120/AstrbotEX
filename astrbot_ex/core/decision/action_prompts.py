@@ -28,6 +28,45 @@ def _prompt(value):
     return value.strip()
 
 
+class ExpiredBindingFeedback(BindingError):
+    """A bound provider can raise this only for an expired ObservationStore row.
+
+    Source-specific checks remain the provider's responsibility on every pass.
+    Store only envelope metadata, never the payload or a replacement command.
+    """
+
+    def __init__(self, code, row):
+        super().__init__(code)
+        if row["health"] != {"status": "stale", "reason_code": "observation_expired"}:
+            raise ValueError("feedback_not_expired")
+        self.source = row["source_id"]
+        self.epoch = row["source_epoch"]
+        self.description = row["description_hash"]
+        self.seq = row["seq"]
+        self.received = row["received_monotonic_ns"]
+        self.age_ms = row["age_ms"]
+        self.details = {"source_id": self.source, "seq": self.seq, "age_ms": self.age_ms}
+
+    def newer(self, observations):
+        rows = observations.snapshot([self.source])
+        if not rows:
+            raise RuntimeError("observation_missing")
+        row = rows[0]
+        if row["source_epoch"] != self.epoch:
+            raise RuntimeError("observation_source_epoch_changed")
+        if row["description_hash"] != self.description:
+            raise RuntimeError("observation_description_changed")
+        if row["seq"] == self.seq and row["received_monotonic_ns"] == self.received:
+            if row["health"]["status"] != "stale":
+                raise RuntimeError("observation_not_newer")
+            return False
+        if row["seq"] <= self.seq or row["received_monotonic_ns"] <= self.received:
+            raise RuntimeError("observation_not_newer")
+        if row["health"]["status"] != "ok":
+            raise RuntimeError(row["health"]["reason_code"])
+        return True
+
+
 class ActionPrompts:
     def __init__(self, catalog, data_root):
         self.catalog = catalog
@@ -204,7 +243,7 @@ class ActionPrompts:
         return {"state": "ready", "actions": actions, "model": backend.config.model if backend is not None else "task_planner"}
 
     def validate_binding(self, binding):
-        if self.catalog.snapshot().revision != binding["catalog_revision"]:
+        if self.catalog.snapshot_if_changed(binding["catalog_revision"]) is not None:
             raise BindingError("action_catalog_changed")
         if binding["dispatch_only"]:
             row = next((row for row in self.snapshot()["actions"] if row["action_key"] == binding["action_key"]), None)

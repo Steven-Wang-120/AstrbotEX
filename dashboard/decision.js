@@ -32,15 +32,14 @@ window.DecisionPage = (() => {
   const text = (id, value) => {el(id).textContent = value;};
   const clone = value => structuredClone(value);
   const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
-  const authenticated = () => Boolean(managementCredential);
-  const visible = () => state.active && !document.hidden && authenticated();
-  const ticket = () => ({generation:state.generation, auth:managementCredentialEpoch, session:state.session});
-  const current = t => t.generation === state.generation && t.auth === managementCredentialEpoch && t.session === state.session;
+  const visible = () => state.active && !document.hidden;
+  const ticket = () => ({generation:state.generation, session:state.session});
+  const current = t => t.generation === state.generation && t.session === state.session;
   const dirty = () => Boolean(state.draft && (!equal(state.draft,state.draftBase) || el('decisionSecret').value || el('decisionSecretClear').checked));
   const pending = kind => state.busy.has(kind) || [...state.operations.values()].some(o=>o.kind===kind && !TERMINAL.has(o.state));
   function message(value, kind='') {for(const id of ['decisionMessage','decisionModalMessage']){text(id,value);el(id).dataset.kind=kind;}}
   function errorMessage(error) {
-    if(error.status===401)return '管理凭据已失效，请重新输入。';
+    if(error.status===401)return '登录已过期，请重新登录。';
     if(error.status===403)return '管理访问被拒绝，请检查本机访问与权限。';
     if(error.timeout || error.name==='AbortError')return '请求超时，结果未确认；请读取状态，不会自动重试。';
     if(ERRORS[error.code])return ERRORS[error.code];
@@ -72,16 +71,6 @@ window.DecisionPage = (() => {
     state.session=null;state.config=state.projection=null;state.stale=true;
     if(state.draft)state.review=true;
     el('decisionSecret').value='';el('decisionSecretClear').checked=false;invalidateTest();
-  }
-  function credentialChanged() {
-    if(!state.initialized)return;
-    clearScope();render();
-    message(authenticated()?'正在读取当前配置。':'请输入有效管理凭据。');
-    if(!authenticated()) {
-      if(el('decisionModal').open)el('decisionModal').close();
-      el('managementCredential').focus();
-    } else if(state.modalProvider && !el('decisionModal').open)el('decisionModal').showModal();
-    schedule(0);
   }
   function receiveConfig(data) {
     if(state.session && data.ex_session!==state.session)clearScope();
@@ -115,14 +104,14 @@ window.DecisionPage = (() => {
     state.flight=work;return work;
   }
   function render() {
-    text('decisionFreshness',!authenticated()?'等待管理凭据':state.stale?'状态暂不可确认':'当前状态已读取');
+    text('decisionFreshness',state.stale?'状态暂不可确认':'当前状态已读取');
     const projection=state.stale?null:state.projection;
     for(const provider of PROVIDERS) {
       const selected=state.config?.saved.backend===provider;
       const button=el('decisionProvider'+provider);
       button.dataset.selected=String(selected);button.setAttribute('aria-pressed',String(selected));
       text('decisionProviderState'+provider,selected?'当前选择 · '+(projection?CONNECTION[projection.connection.state] || '暂不可确认':'暂不可确认'):'点击配置');
-      button.disabled=!state.config || !authenticated();
+      button.disabled=!state.config;
     }
     text('decisionEXState',projection?EX[projection.ex.state] || '状态暂不可确认':'状态暂不可确认');
     text('decisionConnection',projection?CONNECTION[projection.connection.state] || '暂不可确认':'连接暂不可确认');
@@ -138,7 +127,7 @@ window.DecisionPage = (() => {
     renderModal();updateButtons();
   }
   function updateButtons() {
-    const known=authenticated() && Boolean(state.session);
+    const known=Boolean(state.session);
     // Safety stop is independent of drafts, failed configuration reads, and other operations.
     for(const id of ['decisionStop','decisionModalStop'])el(id).disabled=!known || pending('stop');
     el('decisionStart').disabled=!known || state.stale || state.projection?.ex.can_start!==true || pending('mode') || pending('stop') || state.busy.has('save');
@@ -200,12 +189,12 @@ window.DecisionPage = (() => {
     el('decisionPython').required=el('decisionCache').required=el('decisionDevice').required=owned;
     text('decisionServiceHint',direct?'上层需发送动作 ID 和参数。EX 会交给已启用的插件校验。':natural?'填写支持 JSON 输出的 Chat Completions 服务和模型。EX 会用它解析指令，再校验每个动作。':!laya?'仅支持固定模型版本。':owned?'EX 只管理自行启动的服务。请填写已安装的真实部署信息。':'连接已启动的服务；停止 EX 不会终止外部服务。');
     text('decisionSecretState',state.config?.secrets[state.modalProvider]?.configured?'已设置密钥；留空保留。':'尚未设置密钥；留空不修改。');
-    text('decisionConfigNote',state.review?'会话或凭据已变化，请核对草稿。':state.conflict?'服务器配置已变化，草稿已保留。':dirty()?'有未保存的修改。':'配置与已保存内容一致。');
+    text('decisionConfigNote',state.review?'会话已变化，请核对草稿。':state.conflict?'服务器配置已变化，草稿已保留。':dirty()?'有未保存的修改。':'配置与已保存内容一致。');
     text('decisionTestResult',state.testMessage);
   }
   function discardAllowed() {return !dirty() || window.confirm('放弃未保存的配置和密钥修改？');}
   function openProvider(provider) {
-    if(!state.config || !authenticated() || state.busy.has('save'))return;
+    if(!state.config || state.busy.has('save'))return;
     if(state.modalProvider && !discardAllowed())return;
     state.focus=el('decisionProvider'+provider);state.modalProvider=provider;
     state.draft=clone(state.config.saved);state.draftBase=clone(state.config.saved);state.draft.backend=provider;
@@ -266,7 +255,7 @@ window.DecisionPage = (() => {
     } finally {if(current(captured)){state.busy.delete('save');render();}}
   }
   async function startOperation(kind,path,extra={},binding=null) {
-    if(pending(kind) || !authenticated() || !state.session)return;
+    if(pending(kind) || !state.session)return;
     const captured=ticket();state.busy.add(kind);updateButtons();
     if(kind!=='test')message(kind==='stop'?'正在请求停止，等待实际状态。':'正在请求启用，等待实际状态。');
     try {
@@ -346,6 +335,5 @@ window.DecisionPage = (() => {
     state.active=false;state.readEpoch++;clearTimeout(state.timer);clearTimeout(state.opTimer);state.timer=state.opTimer=null;
     document.removeEventListener('visibilitychange',visibilityChanged);return true;
   }
-  window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue='';}});
-  return {init,enter,leave,credentialChanged,notify:()=>schedule(0),refresh:()=>schedule(0),connectionChanged:()=>schedule(0),hasDraft:dirty};
+  return {init,enter,leave,notify:()=>schedule(0),refresh:()=>schedule(0),connectionChanged:()=>schedule(0),hasDraft:dirty};
 })();

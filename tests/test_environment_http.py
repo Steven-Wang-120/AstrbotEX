@@ -7,6 +7,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from tests.dashboard_session import register_admin
 from astrbot_ex.core.api_server import build_server
 from tests.test_environments import FakeAdapter
 
@@ -17,11 +18,11 @@ class EnvironmentHttpTest(unittest.TestCase):
         with patch.dict(os.environ, {'ASTRBOTEX_DATA_DIR':self.temp.name,
                                      'ASTRBOTEX_STT_ENABLED':'','ASTRBOTEX_TTS_ENABLED':''}):
             self.server = build_server('127.0.0.1', 0, 20)
-        self.authorization = 'Bearer ' + self.server.decision_management.credential_path.read_text().strip()
         self.manager = self.server.environment_manager
         self.manager._adapter_factory = lambda mode, config: FakeAdapter()
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+        self.cookie = register_admin(self.server)
         self.url = 'http://127.0.0.1:' + str(self.server.server_address[1])
 
     def tearDown(self):
@@ -36,7 +37,7 @@ class EnvironmentHttpTest(unittest.TestCase):
     def request(self, suffix='', data=None):
         request = Request(self.url + '/api/v1/ex/environments' + suffix,
                           data=json.dumps(data).encode() if data is not None else None,
-                          headers={'Content-Type':'application/json', 'Authorization':self.authorization})
+                          headers={'Content-Type':'application/json', 'Cookie':self.cookie})
         try:
             response = urlopen(request, timeout=5)
         except HTTPError as exc:

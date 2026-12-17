@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, build_opener, ProxyHandler
 import zipfile
 
+from tests.dashboard_session import register_admin
 from astrbot_ex.core.api_server import build_server
 from astrbot_ex.core.decision.management import ManagementSettings
 
@@ -26,11 +27,12 @@ class ManagementHTTPFixture:
         with patch.dict(os.environ, {"ASTRBOTEX_DATA_DIR": str(self.root),
                                     "ASTRBOTEX_STT_ENABLED": "", "ASTRBOTEX_TTS_ENABLED": ""}):
             self.server = build_server("127.0.0.1", 0, 20, management_settings=ManagementSettings())
-        self.token = (self.root / "secrets/admin.token").read_text().strip()
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": .01})
         self.thread.start()
         self.base = "http://127.0.0.1:" + str(self.server.server_address[1])
         self.opener = build_opener(ProxyHandler({}))
+        self.cookie = register_admin(self.server)
+        self.token = self.cookie.split("=", 1)[1]
 
     def tearDown(self):
         try:
@@ -43,7 +45,7 @@ class ManagementHTTPFixture:
     def request(self, path, data=None, *, method=None, authorization=True, headers=None, raw=False):
         request_headers = {"Content-Type": "application/json"}
         if authorization is True:
-            request_headers["Authorization"] = "Bearer " + self.token
+            request_headers["Cookie"] = self.cookie
         elif isinstance(authorization, str):
             request_headers["Authorization"] = authorization
         request_headers.update(headers or {})
@@ -296,7 +298,7 @@ class DecisionManagementHTTPTests(ManagementHTTPFixture, unittest.TestCase):
         self.assertNotIn(marker, json.dumps(set_value))
         self.assertNotIn(marker, json.dumps(current))
         self.assertEqual(current["revision"], original["revision"] + 1)
-        secret_files = list((self.root / "secrets").iterdir())
+        secret_files = list((self.root / "secrets").glob("*.secret"))
         if os.name != "nt":
             self.assertEqual((self.root / "secrets").stat().st_mode & 0o777, 0o700)
         else:

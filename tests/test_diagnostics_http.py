@@ -16,7 +16,7 @@ class DiagnosticHTTPTests(ManagementHTTPFixture, unittest.TestCase):
     prefix = '/api/v1/ex/environments'
 
     def stream(self, cursor=None):
-        headers = {'Authorization': 'Bearer ' + self.token}
+        headers = {'Cookie': self.cookie}
         if cursor is not None: headers['Last-Event-ID'] = cursor
         return self.opener.open(Request(self.base + '/api/events', headers=headers), timeout=3)
 
@@ -83,7 +83,7 @@ class DiagnosticHTTPTests(ManagementHTTPFixture, unittest.TestCase):
             caught.exception.close()
         connection = http.client.HTTPConnection('127.0.0.1', self.server.server_address[1], timeout=3)
         connection.putrequest('GET', '/api/events')
-        connection.putheader('Authorization', 'Bearer ' + self.token)
+        connection.putheader('Cookie', self.cookie)
         connection.putheader('Last-Event-ID', 's:1')
         connection.putheader('Last-Event-ID', 's:2')
         connection.endheaders()

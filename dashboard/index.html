@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ASTRBOTEX · CONTROL PANEL</title>
-    <link rel="stylesheet" href="./styles.css?v=20261130-actions" />
+    <link rel="stylesheet" href="./styles.css?v=20261216" />
     <link rel="stylesheet" href="/dashboard/environment-diagnostics.css?v=20261101" />
     <link rel="stylesheet" href="/dashboard/logs.css?v=20261101" />
   </head>
@@ -49,6 +49,9 @@
           <button class="nav-item" data-page="actions">
             <span class="nav-num">09</span><span class="nav-label">动作</span>
           </button>
+          <button class="nav-item" data-page="worldstate">
+            <span class="nav-num">10</span><span class="nav-label">感知订阅</span>
+          </button>
         </nav>
 
         <div class="sidebar-foot">
@@ -64,12 +67,6 @@
       </aside>
 
       <div class="main-col">
-        <div class="management-auth">
-          <label for="managementCredential">管理凭据</label>
-          <input class="config-input" id="managementCredential" type="password" autocomplete="off" spellcheck="false" placeholder="只保存在本页内存" />
-          <button class="btn btn-ghost btn-sm" id="managementCredentialApply">应用凭据</button>
-          <span id="managementCredentialStatus" role="status">从服务端凭据文件读取；刷新后重新输入。</span>
-        </div>
         <div class="status-strip" role="status" aria-live="polite">
           <div class="strip-cell strip-conn" id="connectionPill">
             <span class="sq" aria-hidden="true"></span><span data-label>连接中</span>
@@ -100,6 +97,7 @@
             <span class="strip-value" id="stripSse">--</span>
           </div>
           <div class="strip-spacer"></div>
+          <button class="btn btn-ghost btn-sm" id="logoutButton">退出登录</button>
           <button class="btn btn-ghost btn-sm" id="refreshButton">刷新</button>
           <button class="btn btn-danger-solid btn-sm" id="runtimeToggleButton">已停止</button>
         </div>
@@ -786,6 +784,37 @@
               </section>
             </div>
           </section>
+          <section class="page" id="page-worldstate">
+            <header class="page-head">
+              <div class="page-head-num">10</div>
+              <div class="page-head-text">
+                <h1>感知订阅</h1>
+                <p>选择数据来源、字段和接收方，预览最新数据</p>
+              </div>
+            </header>
+            <p id="wsNotice" role="status" aria-live="polite"></p>
+            <div class="action-layout">
+              <section class="panel">
+                <div class="panel-head"><h2>我的订阅</h2><button class="btn btn-ghost btn-sm" id="wsNew">新建</button></div>
+                <div id="wsViews" class="action-list"></div>
+                <button class="btn btn-ghost btn-sm" id="wsRefresh">刷新目录</button>
+              </section>
+              <section class="panel">
+                <label class="connection-field">名称<input id="wsName" class="config-input" maxlength="96"></label>
+                <fieldset><legend>接收方</legend><div id="wsConsumers"></div></fieldset>
+                <label class="connection-field">来源和输出<select class="config-input" id="wsSource"></select></label>
+                <p id="wsDiagnostics" class="decision-muted"></p>
+                <label class="connection-field">数据有效期（秒）<input class="config-input" type="number" id="wsTTL" min="0.001" max="60" step="0.001" value="1.5"></label>
+                <fieldset><legend>订阅内容</legend><div id="wsFields"></div>
+                </fieldset>
+                <p id="wsSummary"></p>
+                <div class="action-buttons"><button class="btn btn-primary btn-sm" id="wsSave">保存订阅</button>
+                  <button class="btn btn-ghost btn-sm" id="wsPreview">读取最新数据</button>
+                  <button class="btn btn-ghost btn-sm" id="wsDelete">删除此订阅</button></div>
+                <div id="wsResult" aria-live="polite"></div>
+              </section>
+            </div>
+          </section>
           <section class="page" id="page-actions">
             <div class="page-head">
               <span class="page-head-num">09</span>
@@ -830,7 +859,7 @@
               <h1>决策</h1><p>连接模型、启停 EX 与查看当前任务</p></div>
               <button class="btn btn-ghost btn-sm" id="decisionRefresh">刷新状态</button>
             </header>
-            <p class="decision-muted" id="decisionFreshness">等待管理凭据</p>
+            <p class="decision-muted" id="decisionFreshness">正在读取当前配置</p>
             <p class="decision-message" id="decisionMessage" role="status" aria-live="polite">刷新只读取状态；操作需要显式点击。</p>
             <div class="decision-layout">
               <section class="panel decision-wide">
@@ -928,10 +957,11 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <input id="pluginZipInput" type="file" accept=".zip,application/zip" hidden />
     <input id="archiveZipInput" type="file" accept=".zip,application/zip" hidden />
-    <script src="./environments.js?v=20261101"></script>
-    <script src="/dashboard/decision.js?v=20261130-actions"></script>
-    <script src="/dashboard/actions.js?v=20261130"></script>
+    <script src="./environments.js?v=20261215"></script>
+    <script src="/dashboard/decision.js?v=20261215"></script>
+    <script src="/dashboard/worldstate.js?v=20261216"></script>
+    <script src="/dashboard/actions.js?v=20261215"></script>
     <script src="/dashboard/logs.js?v=20261101"></script>
-    <script src="./app.js?v=20261130-actions"></script>
+    <script src="./app.js?v=20261216"></script>
   </body>
 </html>

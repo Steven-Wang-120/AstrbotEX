@@ -8,12 +8,13 @@ import threading
 import time
 import uuid
 from collections import deque
-
 from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass
 
 from ..actions.dispatcher import DispatcherBusy
 from ..actions.ledger import LedgerBusy, LedgerClosed, LedgerFault, OwnerBinding
 from ..actions.models import ActionCommand, ActionStatus, ContractError, TERMINAL_STATUSES, measure_json_budget, validate_params
+from .action_prompts import ExpiredBindingFeedback
 from .backends import MockBackend
 from .primitive_pipeline import PrimitivePipeline
 from .goal_manager import GoalManager
@@ -32,6 +33,20 @@ class ShutdownErrors(RuntimeError):
 
 class _ApplicationIOError(RuntimeError):
     """Application refresh failed, independently of backend choice validation."""
+
+
+@dataclass(frozen=True)
+class _FeedbackWait:
+    pipeline: PrimitivePipeline
+    snapshot: DecisionSnapshot
+    error: ExpiredBindingFeedback
+    deadline_ns: int
+
+    def ready(self, observations, now_ns):
+        if now_ns >= self.deadline_ns:
+            self.error.details["refresh_result"] = "deadline"
+            raise self.error
+        return self.error.newer(observations)
 
 
 class DecisionService:
@@ -103,6 +118,7 @@ class DecisionService:
         self._rows = ()
         self._proven_uncertain = set()
         self._last_catalog_revision = -1
+        self._feedback_wait: _FeedbackWait | None = None
         self._last_framework_versions = None
         self._last_error = ""
         self._decisions = deque(maxlen=128)
@@ -130,7 +146,8 @@ class DecisionService:
         with self._condition:
             self._dirty = True  # a single coalescing bit, never one future per frame
             snapshot = self._dispatch_snapshot or self._last_snapshot
-            if snapshot and self.mode == "execute":
+            if snapshot and self.mode == "execute" and any(
+                    "target" in params or "target_ref" in params for params in snapshot.goal["parameters"].values()):
                 # Invalidate target-bound queued starts before their Actor guard.
                 entries = {e["owner"]: e for e in self.catalog.snapshot().entries}
                 for owner in snapshot.owners:
@@ -665,6 +682,7 @@ class DecisionService:
             raise RuntimeError("snapshot_age_expired")
         live_observations = {o["source_id"]: o for o in self.observations.snapshot(
             o["source_id"] for o in snapshot.observations)}
+        expired = None
         for old in snapshot.observations:
             live = live_observations.get(old["source_id"])
             if live is None:
@@ -673,8 +691,21 @@ class DecisionService:
                 raise RuntimeError("observation_source_epoch_changed")
             if live["description_hash"] != old["description_hash"]:
                 raise RuntimeError("observation_description_changed")
+            # A bound action may defer for one expired source only. Check every
+            # other source before deferring and keep model request data frozen.
             if live["health"]["status"] != "ok":
-                raise RuntimeError(live["health"]["reason_code"])
+                if decision is not None or live["health"]["status"] != "stale":
+                    raise RuntimeError(live["health"]["reason_code"])
+            if decision is None:
+                if old["health"]["status"] == "error":
+                    raise RuntimeError(old["health"]["reason_code"])
+                candidate = live if live["health"]["status"] == "stale" else old
+                if candidate["health"]["status"] == "stale":
+                    if expired is not None:
+                        raise RuntimeError("observation_expired")
+                    expired = candidate
+        if expired is not None:
+            raise ExpiredBindingFeedback("observation_expired", expired)
         self.observations.request_observations(snapshot.observations)
         if decision is None:
             # A bound primitive already names its single allowed action and exact parameters.
@@ -683,10 +714,24 @@ class DecisionService:
             if (pipeline is None or not pipeline.owns(goal) or pipeline.phase != "running"
                     or pipeline.goal_id != snapshot.goal["goal_id"] or self._current_rows(goal)):
                 raise RuntimeError("primitive_dispatch_changed")
+            # This check also runs under the observation lock just before admission.
+            wait = self._feedback_wait
+            if wait is not None:
+                if (wait.pipeline is not pipeline or wait.snapshot.goal != snapshot.goal
+                        or not wait.ready(self.observations, self._clock())):
+                    raise RuntimeError("bound_feedback_changed")
+                for original in wait.snapshot.observations:
+                    live = live_observations.get(original["source_id"])
+                    if live is None or live["source_epoch"] != original["source_epoch"]:
+                        raise RuntimeError("observation_source_epoch_changed")
+                    if live["description_hash"] != original["description_hash"]:
+                        raise RuntimeError("observation_description_changed")
             if pipeline.text_input:
                 pipeline.provider.validate_binding(pipeline.binding)
-                if pipeline is self._task_primitive and pipeline.provider.execution_params(pipeline.binding) != snapshot.goal["parameters"][pipeline.binding["action_id"]]:
-                    raise RuntimeError("task_binding_changed")
+                if pipeline is self._task_primitive or pipeline is self._text_primitives:
+                    expected = snapshot.goal["parameters"][pipeline.binding["action_id"]]
+                    if pipeline.provider.execution_params(pipeline.binding) != expected:
+                        raise RuntimeError("task_binding_changed")
             candidates = [option for owner in snapshot.owners for option in owner["candidates"]
                           if option["kind"] == "start" and option["eligible"]
                           and option["action_id"] == pipeline.binding["action_id"]]
@@ -722,6 +767,30 @@ class DecisionService:
         self._decision_rejection = (terminal, diagnostic)
         self._queue_stop()
         self._record(snapshot, "decision_rejected", reason, decision=decision.to_dict())
+
+    def _defer_bound_feedback(self, snapshot, pipeline, error) -> bool:
+        """Wait once before submission. Never rebind a pinned target or a model reply."""
+        with self._condition:
+            goal, _, phase = self.goals.current()
+            if (self._closed or self._stop_pending or phase != "active" or goal is None
+                    or self._pipeline_for(goal) is not pipeline or not pipeline.owns(goal)
+                    or pipeline.phase != "running" or goal.revision != snapshot.versions.goal_revision
+                    or goal.payload()["goal_id"] != snapshot.goal["goal_id"]
+                    or self._current_rows(goal) or pipeline.steps[-1].get("action_submit_ns") is not None
+                    or any("target" in p or "target_ref" in p for p in snapshot.goal["parameters"].values())):
+                return False
+            # Only a short gap qualifies (at most one additional source TTL).
+            # The replacement must independently satisfy the original TTL.
+            with self.observations._lock:
+                spec = self.observations._specs.get(error.source)
+                if (not spec or not spec["enabled"] or spec["description_hash"] != error.description
+                        or not spec["max_age_ms"] < error.age_ms <= 2 * spec["max_age_ms"]):
+                    return False
+            # Keep the original authority, never extend an existing goal lease.
+            deadline = min(goal.expires_ns, self._clock() + 150_000_000)
+            self._feedback_wait = _FeedbackWait(pipeline, snapshot, error.with_traceback(None), deadline)
+            self._record(snapshot, "feedback_wait", source_id=error.source, seq=error.seq)
+            return True
 
     def _reject_bound_dispatch(self, snapshot, pipeline, error) -> bool:
         """Retire an unsent bound action through the proven durable failure path."""
@@ -1485,8 +1554,8 @@ class DecisionService:
         now = self._clock()
         if self.environment is not None:
             self._environment_snapshot = self.environment.snapshot()
-        catalog = self.catalog.snapshot()
-        if catalog.revision != self._last_catalog_revision:
+        catalog = self.catalog.snapshot_if_changed(self._last_catalog_revision)
+        if catalog is not None:
             self.observations.configure(catalog.entries)
             if self._last_catalog_revision >= 0 and self.goals.current()[0] is not None:
                 self.request_stop("catalog_revision_changed")
@@ -1549,14 +1618,23 @@ class DecisionService:
             goal, _, phase = self.goals.current()
             pipeline = self._pipeline_for(goal)
             bound_goal = pipeline is not None and pipeline.owns(goal)
+            wait = self._feedback_wait
+            if wait is not None and (not bound_goal or wait.pipeline is not pipeline
+                    or wait.snapshot.goal["goal_id"] != goal.payload()["goal_id"]
+                    or wait.snapshot.versions.goal_revision != goal.revision):
+                self._feedback_wait = wait = None
             if bound_goal:
-                # No model polling for an already-bound goal, including while its
-                # command is active or while committed completion is being observed.
                 if (phase != "active" or pipeline.phase != "running" or pipeline.goal_id != goal.payload()["goal_id"]
-                        or pipeline.steps[-1].get("dispatch_attempted") or self._current_rows(goal)):
+                        or pipeline.steps[-1].get("action_submit_ns") is not None or self._current_rows(goal)):
+                    self._feedback_wait = None
                     return
-                pipeline.steps[-1]["dispatch_attempted"] = True
-                snapshot = self.build_snapshot()
+                if wait is not None:
+                    snapshot = wait.snapshot
+                else:
+                    if pipeline.steps[-1].get("dispatch_attempted"):
+                        return
+                    pipeline.steps[-1]["dispatch_attempted"] = True
+                    snapshot = self.build_snapshot()
             elif (self._live_snapshot is None and self._dirty and now >= self._next_request_ns
                     and self._instruction_input is None and self._instruction_running is None
                     and self._primitive_request is None and self._primitive_running is None):
@@ -1569,10 +1647,18 @@ class DecisionService:
                     self._condition.notify_all()
         if bound_goal and snapshot is not None:
             try:
+                if wait is not None and not wait.ready(self.observations, self._clock()):
+                    return  # Resume on the next notification or tick, without holding locks.
                 self._apply(snapshot, None)
+                self._feedback_wait = None
             except (OSError, FutureTimeout, _ApplicationIOError, LedgerBusy, LedgerClosed, LedgerFault, DispatcherBusy):
+                self._feedback_wait = None
                 raise
             except Exception as exc:
+                self._feedback_wait = None
+                if (wait is None and isinstance(exc, ExpiredBindingFeedback)
+                        and self._defer_bound_feedback(snapshot, pipeline, exc)):
+                    return
                 if self._reject_bound_dispatch(snapshot, pipeline, exc):
                     return
                 with self._condition:

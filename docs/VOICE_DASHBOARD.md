@@ -20,7 +20,7 @@
 
 新插件优先用 `type=transcript` 发送完整对话，payload 含 `role=user/assistant`、`text`、`partial=false`，无需依赖特定语言的日志前缀。旧插件的 reply/status/gate_result 格式继续兼容。
 
-这些路由沿用主干管理凭据、同源和 Host 校验。GET 可用 `?plugin_id=...`，POST 在 JSON 对象中传 `plugin_id`。仅有一个兼容插件时可省略。
+这些路由沿用主干登录会话、同源和 Host 校验。GET 可用 `?plugin_id=...`，POST 在 JSON 对象中传 `plugin_id`。仅有一个兼容插件时可省略。
 
 | 方法 | 路径 | 请求 |
 | --- | --- | --- |

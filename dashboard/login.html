@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AstrEX · 登录</title>
+    <link rel="stylesheet" href="/dashboard/styles.css?v=20261215" />
+    <link rel="stylesheet" href="/dashboard/login.css?v=20261215" />
+    <script defer src="/dashboard/login.js?v=20261215"></script>
+    <script defer src="/dashboard/moon.js?v=20261215"></script>
+  </head>
+  <body class="login">
+    <div class="sky" aria-hidden="true">
+      <canvas id="stars"></canvas>
+      <canvas id="moon" width="248" height="248"></canvas>
+    </div>
+    <header class="wordmark">
+      <svg width="36" height="36" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
+        <path d="M16 2a16 16 0 1 0 18 19A14 14 0 0 1 16 2Z"/>
+        <path d="M27 1q.8 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8Z"/>
+      </svg>
+      AstrEX
+    </header>
+    <main class="access">
+      <section class="login-card" aria-labelledby="title">
+        <h1 id="title">连接控制台</h1>
+        <p id="intro" aria-live="polite">正在读取账号状态…</p>
+        <form id="authForm" hidden>
+          <label for="username">用户名</label>
+          <div class="input-line">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21v-2a5 5 0 0 1 5-5h5a5 5 0 0 1 5 5v2"/></svg>
+            <input id="username" name="username" autocomplete="username" placeholder="请输入用户名" maxlength="64" spellcheck="false" autocapitalize="none" required />
+          </div>
+          <label for="password">密码</label>
+          <div class="input-line">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14.5v2"/></svg>
+            <input id="password" name="password" type="password" maxlength="256" autocomplete="current-password" placeholder="请输入密码" required />
+            <button class="reveal" type="button" aria-label="显示密码" aria-controls="password" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
+            </button>
+          </div>
+          <p id="passwordHint" hidden>至少 8 位，包含大写字母、小写字母和数字</p>
+          <div id="confirmation" hidden>
+            <label for="confirmPassword">确认密码</label>
+            <div class="input-line">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3M9 15l2 2 4-4"/></svg>
+              <input id="confirmPassword" name="confirm_password" type="password" maxlength="256" autocomplete="new-password" placeholder="请再次输入密码" disabled />
+              <button class="reveal" type="button" aria-label="显示确认密码" aria-controls="confirmPassword" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
+              </button>
+            </div>
+          </div>
+          <p id="authError" role="alert"></p>
+          <button type="submit" class="submit" id="submit">
+            <span id="submitText">登录</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </button>
+        </form>
+        <button id="retry" class="submit" type="button" hidden>重新连接</button>
+        <noscript>请启用 JavaScript 后重新加载页面。</noscript>
+      </section>
+    </main>
+  </body>
+</html>

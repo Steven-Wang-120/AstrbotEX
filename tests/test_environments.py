@@ -78,6 +78,58 @@ class EnvironmentTest(unittest.TestCase):
         self.assertEqual(sub.status()["state"],"waiting_environment")
         with self.assertRaises(RosUnavailableError): pub.new_message()
 
+    def test_subscription_mirrors_share_latest_without_consuming_plugin_queue(self):
+        sub = self.f.subscribe("input")
+        finish(self.m, "ros2")
+        first, second = [self.m.subscription_mirror("std_msgs/msg/String", "/input") for _ in range(2)]
+        self.addCleanup(first.close)
+        self.addCleanup(second.close)
+        for reader in (first, second):
+            self.assertIsNone(reader.read()[0])
+        self.assertEqual(len(self.m.endpoints()["received"]), 1)
+        port = sub._port
+        message = Message()
+        port.receive(message, port.generation)
+        self.assertIs(first.read()[0].message, message)
+        first.close()
+        first.close()
+        self.assertIs(second.read()[0].message, message)
+        self.assertEqual(sub.status()["rx_consumed"], 0)
+        self.assertIs(sub.get_nowait().message, message)
+        self.assertIs(second.read()[0].message, message)
+        second.close()
+        self.assertEqual(port.mirrors, 0)
+        self.assertIsNone(port.mirrored_sample)
+        with self.assertRaises(EnvironmentBusyError):
+            first.read()
+
+    def test_mirror_rebinds_on_plugin_and_environment_changes(self):
+        finish(self.m, "ros2")
+        reader = self.m.subscription_mirror("std_msgs/msg/String", "/input")
+        self.addCleanup(reader.close)
+        original = reader.read()[1]["owner_generation"]
+        sub = self.f.subscribe("input")
+        self.assertEqual(reader.read()[1]["owner_generation"], self.f.owner_id)
+        self.assertEqual(len(self.m.endpoints()["received"]), 1)
+        sub._port.receive(Message(), sub._port.generation)
+        self.assertIsNotNone(reader.read()[0])
+        finish(self.m, "normal")
+        self.assertIsNone(reader.read()[0])
+        finish(self.m, "ros2")
+        self.assertIsNone(reader.read()[0])
+        self.f.reconfigure({"input": {"topic": "/other"}})
+        item, status = reader.read()
+        self.assertIsNone(item)
+        self.assertNotIn(status["owner_generation"], (original, self.f.owner_id))
+        self.assertEqual(status["topic"], "/input")
+        self.assertEqual(sub._port.mirrors, 0)
+        self.f.reconfigure({})
+        self.assertEqual(reader.read()[1]["owner_generation"], self.f.owner_id)
+        self.f.close()
+        self.assertIsNone(reader.read()[0])
+        reader.close()
+        self.assertEqual(self.m.endpoints()["received"], [])
+
     def test_handles_rebind_and_old_generation_is_discarded(self):
         sub=self.f.subscribe("input");pub=self.f.publisher("output")
         self.assertIs(self.f.subscribe("input"),sub)

@@ -8,30 +8,31 @@ import copy
 import json
 import time
 import uuid
-from pathlib import Path
 from urllib.parse import urlparse
-from urllib.request import Request, ProxyHandler, build_opener
+from urllib.request import Request
+
+
+if __package__:
+    from .dashboard_login import add_login_arguments, read_password, login_opener
+else:
+    from dashboard_login import add_login_arguments, read_password, login_opener
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--url', default='http://127.0.0.1:8765')
-    parser.add_argument('--token-file', type=Path, required=True,
-                        help='B08 administrator credential file; never passed in the URL')
+    add_login_arguments(parser)
     args = parser.parse_args()
     address = urlparse(args.url)
     if (address.scheme != 'http' or address.hostname not in {'127.0.0.1', 'localhost'}
             or address.username or address.password or address.path not in {'', '/'}
             or address.query or address.fragment):
         parser.error('--url must be a local loopback HTTP origin')
-    token = args.token_file.read_text().strip()
-    if not token or any(c.isspace() for c in token):
-        parser.error('invalid credential file')
-    opener = build_opener(ProxyHandler({}))
+    opener = login_opener(args.url, args.username, read_password(args.password_file))
     def api(path, data=None):
         request = Request(args.url.rstrip('/') + '/api/v1/ex/' + path,
                           data=None if data is None else json.dumps(data).encode(),
-                          headers={'Content-Type':'application/json', 'Authorization':'Bearer ' + token})
+                          headers={'Content-Type':'application/json'})
         with opener.open(request, timeout=10) as response:
             return json.load(response)
     def switch(mode):
