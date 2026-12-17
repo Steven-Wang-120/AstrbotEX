@@ -114,7 +114,11 @@
       const meta = sources.get(row.key)?.display, panel = document.createElement("section");
       panel.append(text("h3", meta?.name || row.key)); el("Result").append(panel);
       if (row.reason) {
-        panel.append(text("p", row.reason === "stale" ? "数据已过期，等待来源更新。" : "暂时没有新数据。")); continue;
+        const reason = {stale: "数据已过期，等待来源更新。", feedback_invalid: "关节反馈无效，请检查驱动。",
+          no_sample: "等待首帧数据。", publisher_reloaded: "来源已重启，等待新数据。"};
+        panel.append(text("p", reason[row.reason] || "暂时没有新数据。"));
+        if (Number.isFinite(row.age_ms)) panel.append(text("small", "数据年龄 " + Math.round(row.age_ms) + " ms"));
+        continue;
       }
       for (const [path,value] of Object.entries(row.values)) {
         const spec = meta?.fields?.[path] || [path, ""];

@@ -1973,3 +1973,17 @@ body {
 #wsResult section {border-top:1px solid var(--border, #aaa); margin-top:1rem}
 #wsResult img {max-width:100%; max-height:20rem; object-fit:contain}
 #wsResult p, #wsNotice {overflow-wrap:anywhere}
+
+#jointAccess { margin: 0 0 20px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-raise); }
+.joint-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.joint-head h2 { margin: 0; font-size: 17px; }
+.joint-head span, .joint-list small { color: var(--ink-2); font-size: 12px; }
+.joint-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px,1fr)); gap: 12px; }
+.joint-list > div { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 12px; background: var(--bg-sunk); border-radius: 10px; }
+.joint-list small { grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
+.joint-list button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 18px; color: var(--ink-2); background: var(--bg-raise); cursor: pointer; }
+.joint-list button::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.joint-list [aria-checked=true] { color: #fff; background: var(--accent); }
+.joint-list button:disabled { cursor: default; opacity: .7; }
+#jointNotice { color: var(--warn); font-size: 13px; margin: 10px 0 0; }
+#jointNotice:empty { display: none; }

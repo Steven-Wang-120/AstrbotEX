@@ -54,11 +54,23 @@ def assemble(args):
         (nano / "gemini").mkdir(exist_ok=True)
         shutil.copy2(args.capture_code / f"{name}.py", nano / "gemini")
     shutil.copy2(cfg / "start-capture", nano)
-    shutil.copy2(ROOT / "requirements.txt", nano)
+    requirements = (ROOT / "requirements.txt").read_text()
+    (nano / "requirements.txt").write_text(requirements.rstrip() + "\nPillow>=9.2\nnumpy>=1.21\n")
+    shutil.copytree(ROOT / "dashboard", nano / "dashboard", ignore=IGNORE)
     data = nano / "data"
     profiles = data / "profiles/default"
     profiles.mkdir(parents=True)
-    shutil.copy2(cfg / "real.json", profiles / "jetmax_real.json")
+    real = json.loads((cfg / "real.json").read_bytes())
+    limits = real["fixed_wrist"]["driver_limits"]
+    for joint, bounds in limits.items():
+        if joint == "gripper":
+            span = bounds[1] - bounds[0]
+            real["action_limits"]["jetmax_joint.gripper.set_angle.v1"] = {
+                "target_deg": bounds, "delta_deg": [-span, span]}
+        else:
+            real["action_limits"][f"jetmax_joint.{joint}.move_raw.v1"] = {
+                "target_raw": bounds, "duration_ms": [10, 14000]}
+    (profiles / "jetmax_real.json").write_text(json.dumps(real, indent=2) + "\n")
     (profiles / "environments.json").write_text(
         json.dumps(dict(selected_mode="ros2", ros2=dict(domain_id=0)))
     )
@@ -101,7 +113,11 @@ def assemble(args):
     )
     primitive = data / "plugins/control/jetmax_joint/config.json"
     joint_cfg = json.loads(primitive.read_bytes())
-    joint_cfg["joint_control"]["limits"] = profile["driver_limits"]
+    # Commission only the actions in this calibrated package. The EX dispatcher
+    # starts with all four resources locked until the administrator opens them.
+    joint_cfg["joint_control"].update(enabled=True, limits=profile["driver_limits"])
+    joint_ports = json.loads((primitive.parent / "plugin.json").read_bytes())["ros2"]["ports"]
+    joint_cfg["ros2"]["bindings"] = {port["id"]: {"enabled": True} for port in joint_ports}
     primitive.write_text(json.dumps(joint_cfg, indent=2))
     # Files only. Building/source-switching the native driver is a separate commissioning stage.
     shutil.copytree(

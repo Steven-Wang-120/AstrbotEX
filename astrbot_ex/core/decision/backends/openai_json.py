@@ -27,6 +27,7 @@ SYSTEM = (
 )
 MAX_BYTES = 256 * 1024
 MAX_ACTIONS = 8
+REASONING_EFFORTS = ("default", "none", "minimal", "low", "medium", "high", "xhigh")
 
 
 class BindingError(RuntimeError):
@@ -42,14 +43,16 @@ class OpenAIJsonConfig:
     auth_mode: str = "none"
     deadline_ms: int = 15000
     response_format: str = "json_object"
+    reasoning_effort: str = "default"
 
     def __post_init__(self):
         service_url(self.base_url)
         if (not isinstance(self.model, str) or not 1 <= len(self.model) <= 200
                 or any(ord(c) <= 32 or ord(c) >= 127 for c in self.model)
+                or self.reasoning_effort not in REASONING_EFFORTS
                 or self.response_format not in ("json_object", "json_schema")
                 or self.auth_mode not in ("none", "bearer")
-                or type(self.deadline_ms) is not int or not 100 <= self.deadline_ms <= 20000):
+                or type(self.deadline_ms) is not int or not 100 <= self.deadline_ms <= 120000):
             raise ValueError("invalid_openai_json_config")
 
 
@@ -136,9 +139,15 @@ class OpenAIJsonBackend:
 
         def exchange(messages, response_format, limit):
             remaining()
-            body = json.dumps(dict(model=self.config.model, temperature=0, stream=False,
-                                   response_format=response_format, messages=messages),
-                              ensure_ascii=False, allow_nan=False).encode()
+            payload = dict(model=self.config.model, stream=False, response_format=response_format,
+                           messages=messages)
+            # Some reasoning APIs reject a sampling temperature. Never retry
+            # a rejected effort with silently different inference settings.
+            if self.config.reasoning_effort != "default":
+                payload["reasoning_effort"] = self.config.reasoning_effort
+            else:
+                payload["temperature"] = 0
+            body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
             if len(body) > limit:
                 raise BindingError("action_catalog_too_large")
             headers = bearer_headers(self.config.auth_mode, self._secret_provider)

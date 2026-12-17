@@ -130,7 +130,12 @@ class Runtime:
         gate = journal_ready and self.decision.mode == "execute" and self.server.action_service.control_mode == "decision"
         result = catalog.project(identity, catalog.profile.get("group", "C"), execution_gate=gate,
                                  profile_ready=True, runtime=facts, capabilities=capabilities, action_id_filter=action_id)
+        locked = getattr(getattr(self.server, "action_dispatcher", None), "locked_resources", frozenset())
         for entry in result["actions"]:
+            denied = locked.intersection(actions[entry["action_id"]]["resources"])
+            if denied:
+                entry["readiness"]["blocked_reasons"].extend("resource_locked:" + r for r in sorted(denied))
+                entry["readiness"]["permitted"] = False
             if not journal_ready:
                 entry["readiness"]["blocked_reasons"].append("segment_journal_unavailable")
             if entry["action_id"] not in sdk_actions:

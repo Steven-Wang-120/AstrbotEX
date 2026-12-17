@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+from concurrent.futures import ThreadPoolExecutor, wait
 import copy
 import hashlib
 import json
@@ -71,6 +72,8 @@ class Worldstate:
         self.poll_lock = threading.Lock()
         self.stop = threading.Event()
         self.readers = {}
+        self.read_jobs = {}
+        self.read_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="view-source")
         self.samples, self.errors, self.pending = {}, {}, {}
         self.provider_pending = {}
         self.cursors, self.retired = {}, {}
@@ -86,9 +89,11 @@ class Worldstate:
     def reload(self):
         with self.poll_lock:
             self._restore()
-            for reader in self.readers.values():
-                reader.close()
-            self.readers.clear()
+            for key in list(self.readers):
+                self._retire_reader(key)
+            for job, _ in self.read_jobs.values():
+                job.cancel()
+            self.read_jobs.clear()
 
     def _restore(self):
         with self.lock:
@@ -278,50 +283,91 @@ class Worldstate:
                 self.errors[key] = str(exc)
         self.pending.clear()
 
+    def _retire_reader(self, key):
+        reader = self.readers.pop(key)
+        pending = self.read_jobs.pop(key, None)
+        if pending:
+            pending[0].add_done_callback(lambda _: reader.close())
+            pending[0].cancel()
+        else:
+            reader.close()
+
     def _run(self):
-        while not self.stop.wait(0.05):
+        # Publish from the cache at 10 Hz. Skip missed ticks instead of replaying them.
+        period = 100_000_000
+        deadline = time.monotonic_ns() + period
+        while not self.stop.wait(max(0, deadline - time.monotonic_ns()) / 1e9):
             try:
-                self.poll()
+                self.poll(heartbeat=True)
             except Exception as exc:
                 self.plugins.event_bus.emit_throttled("worldstate", str(exc), interval_sec=5, severity="warning")
+            deadline += max(1, (time.monotonic_ns() - deadline) // period + 1) * period
 
-    def poll(self):
+    def _sample(self, key, kind, owner, output, reader, token):
+        if kind == "ros":
+            return reader.read()
+        slot = self.plugins.registry.get(owner)
+        if (output not in ("vision", "scan") and
+                output not in self.plugins.view_metadata().get(owner, {}).get("outputs", {})):
+            raise ValueError("undeclared_output")
+        if (output in ("vision", "scan") and slot and slot.runtime_started and
+                slot is self.plugins.registry.get_slot(output)):
+            with self.lock:
+                if self.keys.get(key) is not token:
+                    return [slot.generation], None
+                entry = self.provider_pending.pop(key, None)
+            return (provider_result(slot, entry[1]) if entry and entry[0] is slot
+                    else ([slot.generation], None))
+        return provider_sample(slot, output)
+
+    def _collect(self):
+        for key, (job, token) in list(self.read_jobs.items()):
+            if not job.done():
+                continue
+            del self.read_jobs[key]
+            with self.lock:
+                if self.keys.get(key) is not token:
+                    continue
+                try:
+                    epoch, sample = job.result()
+                    kind, owner, output = source_parts(key)
+                    if kind == "plugin":
+                        slot = self.plugins.registry.get(owner)
+                        if not slot or slot.generation != epoch[0] or not slot.runtime_started:
+                            raise ValueError("publisher_reloaded")
+                    self._record(key, epoch, sample, output)
+                except Exception as exc:
+                    self.samples.pop(key, None)
+                    self.errors[key] = str(exc)[:240] or type(exc).__name__
+
+    def poll(self, *, heartbeat=False):
         with self.poll_lock:
             with self.lock:
                 keys = self.keys.copy()
                 self._flush()
             for key in self.readers.keys() - keys.keys():
-                self.readers.pop(key).close()
+                self._retire_reader(key)
+            for key in self.read_jobs.keys() - keys.keys():
+                self.read_jobs.pop(key)[0].cancel()
+            self._collect()
             for key, token in keys.items():
                 kind, owner, output = source_parts(key)
+                if kind == "ex" or key in self.read_jobs:
+                    continue
                 try:
-                    if kind == "ex":
-                        continue
-                    if kind == "ros":
-                        if key not in self.readers:
-                            self.readers[key] = RosReader(self.environment, owner, output)
-                        epoch, sample = self.readers[key].read()
-                    else:
-                        slot = self.plugins.registry.get(owner)
-                        if (output not in ("vision", "scan") and
-                                output not in self.plugins.view_metadata().get(owner, {}).get("outputs", {})):
-                            raise ValueError("undeclared_output")
-                        if (output in ("vision", "scan") and slot and slot.runtime_started and
-                                slot is self.plugins.registry.get_slot(output)):
-                            with self.lock:
-                                entry = self.provider_pending.pop(key, None)
-                            epoch, sample = (provider_result(slot, entry[1]) if entry and entry[0] is slot
-                                             else ([slot.generation], None))
-                        else:
-                            epoch, sample = provider_sample(slot, output)
-                    with self.lock:
-                        if self.keys.get(key) is token:
-                            self._record(key, epoch, sample, output)
+                    if kind == "ros" and key not in self.readers:
+                        self.readers[key] = RosReader(self.environment, owner, output)
+                    job = self.read_pool.submit(self._sample, key, kind, owner, output, self.readers.get(key), token)
+                    self.read_jobs[key] = (job, token)
                 except Exception as exc:
                     with self.lock:
                         if self.keys.get(key) is token:
                             self.samples.pop(key, None)
                             self.errors[key] = str(exc)[:240] or type(exc).__name__
+            # A single bounded budget for the whole batch, never a timeout per source.
+            if self.read_jobs:
+                wait([job for job, _ in self.read_jobs.values()], timeout=0.01)
+            self._collect()
             with self.lock:
                 self._flush()
                 self._expire_images()
@@ -333,7 +379,8 @@ class Worldstate:
                         (r["source_epoch"], r["frame"], r["received_monotonic_ns"], r["reason"])
                         for r in payload["sources"]
                     ))
-                    if signature != self.published.get(view_id):
+                    if heartbeat or signature != self.published.get(view_id):
+                        payload["heartbeat_monotonic_ns"] = time.monotonic_ns()
                         self.published[view_id] = signature
                         self.sequence += 1
                         topic = "worldstate.views." + view_id
@@ -364,7 +411,20 @@ class Worldstate:
                         getattr(getattr(slot.plugin, "_astrbotex_ros", None), "owner_id", None) != instance):
                     reason = "publisher_reloaded"
             age = max(0, (now - sample.received) // 1000000) if sample else None
-            if sample and not reason and age > min(entry["ttl_ms"], sample.ttl if sample.ttl is not None else 60000):
+            ttl = entry["ttl_ms"]
+            if sample and key.startswith(("ros:jetmax_joint_interfaces/msg/JointState:",
+                                          "ex:jetmax_joint:jetmax_joint.")):
+                # A newly published heartbeat can describe an old servo measurement.
+                ttl = min(ttl, 200)
+                if sample.data.get("joint") != "gripper":
+                    lag = sample.data.get("receipt_age_ms")
+                    if type(lag) in (int, float) and lag >= 0:
+                        age += lag
+                    else:
+                        reason = reason or "feedback_invalid"
+                    if sample.data.get("feedback_valid") is not True:
+                        reason = reason or "feedback_invalid"
+            if sample and not reason and age > min(ttl, sample.ttl if sample.ttl is not None else 60000):
                 reason = "stale"
             values, errors = {}, {}
             for f in fields:
@@ -507,6 +567,9 @@ class Worldstate:
         self.stop.set()
         self.worker.join()
         with self.poll_lock:
-            for reader in self.readers.values():
-                reader.close()
-            self.readers.clear()
+            for key in list(self.readers):
+                self._retire_reader(key)
+            for job, _ in self.read_jobs.values():
+                job.cancel()
+            self.read_jobs.clear()
+        self.read_pool.shutdown(wait=True, cancel_futures=True)

@@ -56,9 +56,8 @@ class JetMaxBinder:
     def _request(self, reading, epoch, payload, instruction, schema):
         if getattr(self.backend, "structured_only", False):
             raise StepProblem("unsupported", "structured_action_required")
-        model_name = self.backend.config.model.casefold().rsplit("/", 1)[-1]
-        if model_name != "qwen3-vl-8b-instruct":
-            raise StepProblem("rejected", "wrong_jetmax_model")
+        if not callable(getattr(self.backend, "request_step_json", None)):
+            raise StepProblem("unsupported", "jetmax_step_json_required")
         data = reading.as_dict()
         lost = data.get("missing_images", {})
         if any(why != "no_fresh_rgb" for why in lost.values()):
@@ -92,7 +91,7 @@ class JetMaxBinder:
         check()
         return reply, refs
 
-    def bind(self, step_text, reading, *, structured_action=None, expected_epoch=None):
+    def bind(self, step_text, reading, *, structured_action=None, expected_epoch=None, refresh_absolute=None):
         epoch = self.backend.epoch if expected_epoch is None else expected_epoch
         action_id = None
         try:
@@ -163,6 +162,8 @@ class JetMaxBinder:
                 check_named_joint(step_text, entry)
                 defaults = (self.catalog.profile or {}).get("action_defaults", {}).get(action_id, {})
                 refs.extend(ground_params(step_text, params, dict(entry["units"], delta_raw="raw"), defaults))
+            if refresh_absolute is not None:
+                reading = refresh_absolute(entry, params)
             params, more_refs = self._validate(entry, copy.deepcopy(params), reading, step_text if structured_action is None else None)
             self._identity(reading, epoch)
             result = binding_result(self.catalog, reading, "bound", action_id=action_id,

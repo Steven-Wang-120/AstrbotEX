@@ -52,13 +52,14 @@ def install_legacy_plugin(server, root):
 class ModelServer:
     """A loopback Chat Completions endpoint with controllable output."""
     def __init__(self, actions):
-        self.actions, self.requests = actions, []
+        self.actions, self.requests, self.payloads = actions, [], []
         model = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 body = json.loads(request["messages"][1]["content"])
+                model.payloads.append(request)
                 model.requests.append((self.path, self.headers.get("Authorization"), body))
                 actions = model.actions if body["actions"] else []
                 response = json.dumps({"choices": [{"finish_reason": "stop", "message": {
@@ -123,6 +124,7 @@ class ActionPromptHTTPTests(ManagementHTTPFixture, unittest.TestCase):
         config = self.get_config()["saved"]
         config["backend"] = "openai_json"
         config["openai_json"]["service_connection"].update(base_url=model.url, model="local-test", auth_mode="bearer")
+        config["openai_json"].update(reasoning_effort="high", deadline_ms=45000)
         self.assertEqual(self.write("/config", {"config": config})[0], 200)
         self.assertEqual(self.write("/secret", {"provider": "openai_json", "action": "set", "value": "local-model-token"})[0], 200)
         code, accepted, _ = self.write("/test", {"provider": "openai_json"})
@@ -140,6 +142,8 @@ class ActionPromptHTTPTests(ManagementHTTPFixture, unittest.TestCase):
         path, bearer, received = model.requests[-1]
         self.assertEqual(path, "/v1/chat/completions")
         self.assertEqual(bearer, "Bearer local-model-token")
+        self.assertEqual([p.get("reasoning_effort") for p in model.payloads], ["high", "high"])
+        self.assertEqual(self.get_config()["saved"]["openai_json"]["deadline_ms"], 45000)
         self.assertEqual(received["instruction"], text)
         self.assertEqual(received["actions"][0]["prompt"], draft["prompt"])
         self.assertEqual(self.catalog()["actions"][0]["prompt"], "Default notes")

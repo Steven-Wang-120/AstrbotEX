@@ -215,3 +215,54 @@ def test_joint_epoch_changed_during_inference_rejects_reply(tmp_path):
             return reply
     binder = JetMaxBinder(catalog,Restarted({"action_id":ARM,"params":PARAMS}),asset_store=provider)
     assert binder.bind(TEXT,bundle)["state"] == "wait_observation"
+
+
+@pytest.mark.parametrize("change", ["fresh", "offline", "restart"])
+def test_slow_absolute_model_uses_new_local_receipt(tmp_path, change):
+    from astrbot_ex.jetmax_language.step import JetMaxStep
+    catalog, provider, original, raw = context(tmp_path)
+    stamp = raw["received_monotonic_ns"]["joint_base"]
+    now = [stamp]
+    provider.clock = lambda: now[0]
+    raw["snapshot"]["sources"]["joint_base"]["fresh_limit_ms"] = 150
+
+    class Slow(Model):
+        def request_step_json(self, messages, schema, **kwargs):
+            assert not any(part["type"] == "image_url" for part in messages[1]["content"])
+            now[0] += 1_500_000_000
+            if change != "offline":
+                raw["received_monotonic_ns"]["joint_base"] = now[0]
+                raw["snapshot"]["joints"]["arm_base"]["estimated_receipt_monotonic_ns"] = now[0]
+            if change == "restart":
+                raw["snapshot"]["joints"]["arm_base"]["session_id"] = "new"
+            return super().request_step_json(messages, schema, **kwargs)
+
+    raw["images"]["camera1"] = b"unavailable"  # No dependency on an unrelated lost camera.
+    work = JetMaxStep.capture(catalog, Slow({"action_id": ARM, "params": PARAMS}), provider, "C", text=TEXT)
+    old = work.reading
+    result = work.bind(TEXT)
+    if change == "fresh":
+        assert result["state"] == "bound", result
+        assert old.receipts["joint_base"] == stamp and work.reading.receipts["joint_base"] == now[0]
+        work.binder_recheck(result)
+    else:
+        assert result["state"] == "wait_observation", result
+
+
+@pytest.mark.parametrize("angle,expected", [(10,"bound"), (83,"bound"), (9,"rejected"), (84,"rejected")])
+def test_gripper_absolute_needs_no_measured_angle(tmp_path, angle, expected):
+    from astrbot_ex.jetmax_language.step import JetMaxStep
+    _, provider, _, raw = context(tmp_path)
+    action = "jetmax_joint.gripper.set_angle.v1"
+    profile = {"sensor_origin":"real","action_limits":{action:{"target_deg":[10,83],"delta_deg":[-73,73]}}}
+    catalog = Registry.load(manifests=[MANIFEST]).freeze(profile)
+    raw["snapshot"]["sources"]["joint_gripper"] = raw["snapshot"]["sources"].pop("joint_base")
+    raw["received_monotonic_ns"]["joint_gripper"] = raw["received_monotonic_ns"].pop("joint_base")
+    raw["snapshot"]["joints"] = {"gripper":{"abi_status":"fields_valid","sensor_origin":"real",
+        "source_epoch":"epoch","session_id":"driver","feedback_valid":False}}
+    work = JetMaxStep.capture(catalog, Model({"action_id":action,"params":{"mode":"absolute","target_deg":angle}}),
+                              provider, "C")
+    result = work.bind(f"夹爪调到 {angle} 度")
+    assert result["state"] == expected, result
+    if expected == "bound":
+        work.binder_recheck(result)

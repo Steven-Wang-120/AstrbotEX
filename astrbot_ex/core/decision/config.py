@@ -152,7 +152,7 @@ class SecretStore:
         os.chmod(self.directory, 0o700)
         self._lock = threading.RLock()
         self._redactions = set()
-        for path in (*self.directory.glob("jev-*.secret"), *self.directory.glob("laya-*.secret")):
+        for path in (p for provider in SECRET_KEYS for p in self.directory.glob(provider + "-*.secret")):
             if path.is_symlink() or not path.is_file():
                 raise ManagementError("unsafe_secret_path", 500)
             os.chmod(path, 0o600)
@@ -308,7 +308,8 @@ class DecisionConfigStore:
             raise ManagementError("invalid_config", 400)
         value = copy.deepcopy(raw)
         if isinstance(value["openai_json"], dict):
-            value["openai_json"].setdefault("response_format", defaults["openai_json"]["response_format"])
+            for field in ("response_format", "reasoning_effort"):
+                value["openai_json"].setdefault(field, defaults["openai_json"][field])
         if not isinstance(value["backend"], str) or value["backend"] not in {"mock", "jev", "laya", "structured", "openai_json"}:
             raise ManagementError("unknown_backend", 400)
         if not isinstance(value["mock"], dict) or set(value["mock"]) != {"kind"} or not isinstance(value["mock"]["kind"], str) or value["mock"]["kind"] not in {

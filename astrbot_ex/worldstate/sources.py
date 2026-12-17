@@ -153,6 +153,8 @@ class RosReader:
                 raise ValueError("image_too_large")
             jpeg = bytes(raw.data)
         data = normalize(raw)
+        if self.typ == "jetmax_joint_interfaces/msg/JointState":
+            epoch.append(raw.session_id)
         if self.typ == "std_msgs/msg/String" and raw.data.lstrip().startswith(("{", "[")):
             try:
                 data["json"] = normalize(json.loads(raw.data))

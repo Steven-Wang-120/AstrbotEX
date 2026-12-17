@@ -86,3 +86,25 @@ def test_all_manifests_load_through_installer_and_detect_port_drift():
     changed=Registry.load(manifests=[joint]).freeze()
     assert changed.actions[ARM]["manifest_reason"]=="registry_manifest_mismatch"
     assert changed.actions["jetmax_joint.arm_elbow.move_raw.v1"]["manifest_verified"]
+
+
+@pytest.mark.parametrize("effort", ["default", "none", "minimal", "low", "medium", "high", "xhigh"])
+def test_configured_external_model_binding(tmp_path, model_http, effort):
+    url, bodies, _ = model_http
+    cat, obs, reading, _ = context(tmp_path)
+    backend = OpenAIJsonBackend(OpenAIJsonConfig(base_url=url, model="provider/external-vlm",
+                                                 reasoning_effort=effort, deadline_ms=60000))
+    result = JetMaxBinder(cat, backend, asset_store=obs).bind(TEXT, reading)
+    assert result["state"] == "bound", result
+    body, = bodies
+    assert body["model"] == "provider/external-vlm"
+    if effort == "default":
+        assert "reasoning_effort" not in body
+    else:
+        assert body["reasoning_effort"] == effort and "temperature" not in body
+
+
+@pytest.mark.parametrize("bad", ["auto", "HIGH", True, 3, None, {}, []])
+def test_reject_invalid_reasoning_effort(bad):
+    with pytest.raises(ValueError):
+        OpenAIJsonConfig(reasoning_effort=bad)

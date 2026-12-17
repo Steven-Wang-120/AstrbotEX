@@ -8,8 +8,6 @@ from .structured import StructuredBackend
 from .openai_json import OpenAIJsonBackend
 from .mock import MockBackend
 from .laya import LayaBackend
-from .openai_json import OpenAIJsonBackend
-from .structured import StructuredBackend
 
 
 BACKEND_FACTORIES = MappingProxyType({"mock": MockBackend, "jev": JevBackend, "laya": LayaBackend,

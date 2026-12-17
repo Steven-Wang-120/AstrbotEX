@@ -138,6 +138,7 @@ class ActionDispatcher:
         self._versions: tuple[int, int, int] | None = None
         self._runtime_state: str | None = None
         self._live: dict[str, _Live] = {}
+        self.locked_resources = frozenset()
         self._timeout_pending: dict[str, str] = {}
         self._timeout_enqueued: set[str] = set()
         self._segment_store = None
@@ -326,6 +327,24 @@ class ActionDispatcher:
                                            runtime_state, *versions, self._epoch, now,
                                            now + ttl_ms * 1_000_000, tuple(observed))
 
+    def lock_resource(self, resource: str):
+        """Revoke pending and in-flight sends before requesting cancellation."""
+        with self._lock:
+            self.locked_resources |= {resource}
+            for batch in self._pending.values():
+                for pending in batch:
+                    owner = self._owners.get(pending.command.owner)
+                    action = owner and owner.manifest.by_id(pending.command.action_id)
+                    if action and resource in action.resources:
+                        pending.cancel_requested = True
+            affected = []
+            for key, live in self._live.items():
+                if (live.status not in TERMINAL_STATUSES and
+                        resource in live.owner.manifest.by_id(live.command.action_id).resources):
+                    live.send_revoked = True
+                    affected.append((key, live.binding))
+            return affected
+
     def _check(self, command: ActionCommand, context: TrustedContext, owner: _Owner,
                now: int) -> None:
         if now >= context.expires_ns or now < context.received_ns:
@@ -353,6 +372,9 @@ class ActionDispatcher:
             current_revision=context.goal_revision, runtime_state=context.runtime_state,
             trusted_owner=owner.binding.owner, granted_operations=frozenset({CommandOperation.START}),
         )
+        denied = self.locked_resources.intersection(declaration.resources)
+        if denied:
+            raise RuntimeError("resource_locked:" + ",".join(sorted(denied)))
         if command.action_id not in context.allowed_actions:
             reject(ErrorCode.UNKNOWN_ACTION, "action_id", "action not granted by trusted goal")
         params = dict(context.bound_params)[command.action_id]
@@ -395,6 +417,7 @@ class ActionDispatcher:
         with self._lock:
             live = self._live.get(command.command_id)
             if (live is None or live.owner is not owner or not live.delivered or
+                    live.send_revoked or self.locked_resources.intersection(owner.manifest.by_id(command.action_id).resources) or
                     live.status in TERMINAL_STATUSES or live.cancel_deadline_ns or
                     live.stop_requested or self._closed or self._blocked or
                     not self._gate or self._storage_blocked or
@@ -449,6 +472,8 @@ class ActionDispatcher:
                 return False
             now = time.monotonic_ns()
             if now >= live.deadline_ns or now >= live.context.expires_ns:
+                return False
+            if self.locked_resources.intersection(live.owner.manifest.by_id(live.command.action_id).resources):
                 return False
             if live.segment_frame is not None:
                 port, stamp, max_age_ms = live.segment_frame
