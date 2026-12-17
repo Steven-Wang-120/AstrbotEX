@@ -347,7 +347,7 @@ class LayaBackendTests(unittest.TestCase):
         finally:
             release.set()
 
-    def test_sent_timeout_is_latched_restart_required_and_probe_cannot_restore(self):
+    def test_sent_timeout_drains_and_recovers_without_restart(self):
         entered, release, finished = threading.Event(), threading.Event(), threading.Event()
         def blocked(*args):
             entered.set()
@@ -359,14 +359,18 @@ class LayaBackendTests(unittest.TestCase):
         try:
             self.rejected(backend, "deadline_exceeded")
             self.assertTrue(entered.is_set())
-            self.assertTrue(backend.status()["restart_required"])
-            self.rejected(backend, "restart_required")
-            backend.probe()
-            self.assertTrue(backend.status()["restart_required"])
+            self.assertFalse(backend.status()["restart_required"])
+            self.rejected(backend, "busy")
+            self.assertEqual(backend.probe()["error_code"], "busy")
+            self.assertEqual(len(transport.requests), 1)
             release.set()
             self.assertTrue(finished.wait(1))
-            self.rejected(backend, "restart_required")
-            self.assertEqual(len(transport.requests), 1)
+            deadline = time.monotonic() + 1
+            while backend.transport_busy and time.monotonic() < deadline:
+                time.sleep(.001)
+            self.assertFalse(backend.transport_busy)
+            self.assertIsNotNone(backend.decide(snapshot()))
+            self.assertEqual(len(transport.requests), 2)
         finally:
             release.set()
 

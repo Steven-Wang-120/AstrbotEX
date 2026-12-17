@@ -1,339 +1,130 @@
-/* C07 consumes the frozen management contract; business state comes only from /view. */
+/* Source/model identity and rank are read back from EX after every edit. */
 window.DecisionPage = (() => {
-  const BASE = '/api/v1/ex/decision';
-  const PROVIDERS = ['jev','laya','structured','openai_json'];
-  const TERMINAL = new Set(['succeeded', 'failed', 'blocked', 'superseded', 'unavailable']);
-  const CONNECTION = {unverified:'尚未验证', testing:'正在验证', verified:'连接已验证', failed:'连接失败', disconnected:'连接已断开'};
-  const EX = {disabled:'已停用', starting:'启动中', running:'已启用', stopping:'停止中', failed:'启用失败', uncertain:'状态暂不可确认'};
-  const TASK = {idle:'暂无任务', running:'执行中', active:'执行中', executing:'执行中', needs_planning:'等待重新规划',
-    planning:'正在规划', waiting:'等待中', wait:'等待中', waiting_input:'等待输入', waiting_replan:'等待重新规划',
-    resume_review:'结果不确定，等待复核', lease_lost:'执行授权失效，等待复核', canceling:'正在取消', stopping:'停止中', completed:'已完成', succeeded:'已完成',
-    canceled:'已取消', cancelled:'已取消', failed:'任务失败', unavailable:'任务暂不可确认'};
-  const ERRORS = {revision_conflict:'配置已变化，请核对后再保存。', session_conflict:'服务已重启，请核对当前配置。',
-    backend_execute_not_allowed:'当前配置无法启用 EX，请检查连接配置。', mode_must_be_disabled:'请先停止 EX 再修改配置。',
-    decision_must_be_disabled:'请先停止 EX 再修改配置。', requires_disabled:'请先停止 EX 再修改配置。',
-    storage_write_uncertain:'保存结果不确定，请重新读取配置。', secret_cleanup_failed:'配置可能已保存，请重新读取后核对密钥。',
-    unsupported_model:'该模型尚不支持。', invalid_deployment:'请填写真实的 Python、缓存路径与设备。',
-    deployment_required:'请填写自启服务的部署信息。', owned_requires_loopback:'自启服务必须使用后台指定的本机地址。',
-    invalid_service_connection:'请检查服务地址和连接配置。', invalid_base_url:'请检查服务地址。',
-    invalid_auth_mode:'请检查服务认证方式。', http_401:'供应商认证失败，请检查密钥。', http_403:'供应商拒绝访问，请检查权限。',
-    deadline_exceeded:'测试超时，草稿已保留。', service_not_ready:'服务尚未就绪。', owned_service_not_ready:'自启服务尚未就绪。',
-    primitive_provider_unavailable:'请先安装并启用一个支持结构化动作的插件。',
-    multiple_primitive_providers:'请只启用一个支持结构化动作的插件。',
-    invalid_structured_provider:'结构化动作插件初始化失败。',
-    no_available_actions:'请先启用至少一个提供动作的插件。',
-    invalid_openai_json_config:'请检查模型名称和服务地址。',
-    restart_required:'服务需要恢复，请先停止 EX。', route_not_found:'状态暂不可获取。'};
-  const state = {initialized:false, active:false, generation:0, readEpoch:0, session:null, config:null, projection:null,
-    stale:true, timer:null, flight:null, opTimer:null, opFlight:null, controllers:new Set(), operations:new Map(),
-    busy:new Set(), modalProvider:null, draft:null, draftBase:null, draftRevision:null, draftVersion:0,
-    conflict:false, review:false, testSequence:0, testMessage:'', focus:null, lastRead:0};
-  const el = id => document.getElementById(id);
-  const text = (id, value) => {el(id).textContent = value;};
-  const clone = value => structuredClone(value);
-  const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
-  const visible = () => state.active && !document.hidden;
-  const ticket = () => ({generation:state.generation, session:state.session});
-  const current = t => t.generation === state.generation && t.session === state.session;
-  const dirty = () => Boolean(state.draft && (!equal(state.draft,state.draftBase) || el('decisionSecret').value || el('decisionSecretClear').checked));
-  const pending = kind => state.busy.has(kind) || [...state.operations.values()].some(o=>o.kind===kind && !TERMINAL.has(o.state));
-  function message(value, kind='') {for(const id of ['decisionMessage','decisionModalMessage']){text(id,value);el(id).dataset.kind=kind;}}
-  function errorMessage(error) {
-    if(error.status===401)return '登录已过期，请重新登录。';
-    if(error.status===403)return '管理访问被拒绝，请检查本机访问与权限。';
-    if(error.timeout || error.name==='AbortError')return '请求超时，结果未确认；请读取状态，不会自动重试。';
-    if(ERRORS[error.code])return ERRORS[error.code];
-    if(error.status===409)return '当前状态不允许此操作，请先停止 EX 或检查配置。';
-    return '请求未完成，请检查连接后读取当前状态。';
+  const base='/api/v1/ex/decision';
+  let root, data, view, selected='', visible=false, busy=false, editor=null, serial=0, timer, noticeTimer;
+  const catalogs=new Map(), tests=new Map();
+  const $=id=>document.getElementById(id);
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const key=(id,m)=>JSON.stringify([id,m]);
+  const labels={fast:'顺畅',available:'可用',slow:'缓慢',timeout:'超时',error:'连接失败'};
+  const errors={source_busy:'该实例还有请求正在处理，请稍后再试。',restart_required:'该实例发生异常，需恢复。',revision_conflict:'配置已在别处更改，请按最新顺位重试。',session_conflict:'EX 已重启，请重新核对。',decision_must_be_disabled:'请先停用小脑，再修改配置。',mode_must_be_disabled:'请先停用小脑，再修改配置。',source_in_use:'请先移除使用列表中该供应商的模型。',new_url_requires_new_key:'服务地址已更改，请重新填写密钥。',http_401:'密钥无效',http_403:'供应商拒绝访问',http_404:'接口不存在，请检查服务根地址',deadline_exceeded:'请求超时',invalid_service_url:'请输入 HTTPS 服务根地址，或本机回环 HTTP 地址。',transport_failure:'连接供应商失败',missing_or_invalid_secret:'请填写供应商密钥。',invalid_secret_value:'密钥格式无效。',no_available_actions:'没有已启用的动作插件。',empty_model_queue:'该模式的使用列表为空。'};
+  const describe=c=>errors[c]||c||'无法连接到 EX';
+  async function api(path,body) {
+    const res=await managementFetch(base+path,{method:body?'POST':'GET',cache:'no-store',
+      headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+    const out=await res.json();
+    if(!res.ok||out.ok===false)throw Error(describe(out.code));
+    return out;
   }
-  async function request(path, body, read=false) {
-    const captured=ticket(), epoch=state.readEpoch, controller=new AbortController();
-    state.controllers.add(controller);
-    let timeout=false;
-    const timer=setTimeout(()=>{timeout=true;controller.abort();},10000);
+  const ver=()=>({ex_session:data.ex_session,expected_revision:data.revision});
+  const modeOf=s=>s.kind==='openai_json'?'llm':'decision';
+  const btn=(op,title,attrs='',disabled=false)=>'<button type="button" class="btn btn-ghost btn-sm" data-op="'+op+'" '+attrs+(disabled||busy?' disabled':'')+'>'+esc(title)+'</button>';
+  const attrs=(s,m)=>'data-id="'+esc(s)+'" data-model="'+esc(m)+'"';
+  function toast(msg,grade='info'){
+    const t=$('brainToast'); if(!t)return;
+    t.textContent=msg;t.dataset.grade=grade;t.hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{t.hidden=true;},7500);
+  }
+  function install(result){
+    if(data && (data.ex_session!==result.ex_session||data.revision!==result.revision)){tests.clear();catalogs.clear();}
+    data=result;
+    const sources=data.router.sources.filter(s=>modeOf(s)===data.router.mode);
+    if(!sources.some(s=>s.id===selected))selected=data.router.queues[data.router.mode][0]?.source||sources[0]?.id||'';
+  }
+  async function read(){
+    const tag=++serial;
     try {
-      const response=await managementFetch(BASE+path,{method:body?'POST':'GET', signal:controller.signal,
-        headers:{'Content-Type':'application/json'}, ...(body?{body:JSON.stringify(body)}:{})});
-      const data=await response.json();
-      if(!current(captured) || (read && epoch!==state.readEpoch))throw {obsolete:true};
-      if(!response.ok || data.ok===false)throw {status:response.status,code:data.code};
-      return {data,status:response.status};
-    } catch(error) {
-      if(!current(captured) || (read && epoch!==state.readEpoch))throw {obsolete:true};
-      if(timeout)throw {timeout:true};throw error;
-    }
-    finally {clearTimeout(timer);state.controllers.delete(controller);}
+      const [a,b]=await Promise.all([api('/router'),api('/view')]);
+      if(!visible||tag!==serial||busy)return;
+      const changed=!data||data.ex_session!==a.ex_session||data.revision!==a.revision||JSON.stringify(data.active)!==JSON.stringify(a.active)||JSON.stringify(view?.ex)!==JSON.stringify(b.ex);
+      install(a);view=b;if(changed&&!editor)render();
+    } catch(e){if(visible&&tag===serial)toast(e.message,'error');}
   }
-  function clearScope() {
-    state.generation++;state.controllers.forEach(c=>c.abort());state.controllers.clear();
-    clearTimeout(state.timer);clearTimeout(state.opTimer);state.timer=state.opTimer=null;
-    state.flight=state.opFlight=null;state.operations.clear();state.busy.clear();
-    state.session=null;state.config=state.projection=null;state.stale=true;
-    if(state.draft)state.review=true;
-    el('decisionSecret').value='';el('decisionSecretClear').checked=false;invalidateTest();
+  function render(){
+    const box=$('brainContent');if(!box||!data)return;
+    const r=data.router, mode=r.mode, srcs=r.sources.filter(s=>modeOf(s)===mode), s=srcs.find(row=>row.id===selected);
+    const rows=r.queues[mode], direct=mode==='decision'&&r.direct;
+    const enabled=view?.ex?.can_stop, lock=enabled||busy;
+    const out=data.active, act=out&&data.runtime_mode!=='disabled'&&data.effective_revision===data.revision? r.sources.find(p=>p.id===out.source):null;
+    const opts=srcs.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected?'selected':'')+'>'+esc(v.name)+'</option>').join('');
+    const modes=['decision','llm'].map(m=>'<button class="brain-tab" type="button" aria-pressed="'+(mode===m)+'" data-op="mode" data-id="'+m+'" '+(lock||mode===m?'disabled':'')+'>'+(m==='llm'?'LLM':'决策模型')+'</button>').join('');
+    const catalog=s?(catalogs.get(s.id)||s.models):null;
+    const probe=(id,m)=>{const v=tests.get(key(id,m));return btn('probe',v?labels[v.grade]+' · '+v.latency_ms+' ms':'测试连通性',attrs(id,m)+' data-grade="'+(v?.grade||'')+'"');};
+    let html='<div class="brain-top"><div class="brain-tabs" aria-label="控制模式">'+modes+'</div><div class="brain-actions"><span>'+esc(({running:'已启用',disabled:'已停用',failed:'启用失败',starting:'启动中',stopping:'停用中',uncertain:'状态待确认'})[view?.ex?.state]||'读取状态中')+'</span>'+btn(enabled?'stop':'start',enabled?'停用小脑':'启用小脑','',enabled?false:!view?.ex?.can_start)+'</div></div>';
+    html+='<section class="panel brain-panel"><div class="brain-heading"><div><small>01 / PROVIDERS</small><h2>供应商</h2></div>'+btn('new','＋ 新增供应商','',lock)+'</div>';
+    if(srcs.length)html+='<div class="brain-controls"><select id="brainSource" class="config-input" aria-label="选择供应商" '+(busy?'disabled':'')+'>'+opts+'</select>'+btn('edit','编辑','',lock)+btn('fetch','获取模型')+'</div>';
+    else html+='<p class="brain-note">添加供应商，填写服务 URL 和 API Key 即可获取模型。</p>';
+    if(s) html+='<div class="brain-url">'+esc(s.url)+'</div>';
+    if(catalog)html+=catalog.length?'<div class="brain-catalog">'+catalog.map(m=>{
+      const added=rows.some(v=>v.source===s.id&&v.model===m);
+      return '<div class="brain-row"><strong>'+esc(m)+'</strong><div>'+probe(s.id,m)+btn('add',added?'已添加':'＋ 添加',attrs(s.id,m),added||lock)+'</div></div>';}).join('')+'</div>':'<p class="brain-note">供应商没有返回模型。</p>';
+    if(s&&!catalog)html+='<p class="brain-note">点击「获取模型」读取此供应商的可用模型。</p>';
+    html+='</section><section class="panel brain-panel"><div class="brain-heading"><div><small>02 / PRIORITY</small><h2>使用列表</h2></div><span>'+rows.length+' 个模型</span></div><p class="brain-note">每次从第一顺位开始；同一模型连续超时 3 次后转至下一位。每次上限 20,000 ms。旧请求尚未退出时跳过同一实例。</p>';
+    if(mode==='decision')html+='<label class="brain-direct"><input type="checkbox" id="brainDirect" '+(r.direct?'checked ':'')+(lock?'disabled':'')+'> 结构化动作直通 <small>使用上层提供的动作与参数，跳过模型列表</small></label>';
+    if(act)html+='<p class="brain-note">最近调用：'+esc(act.name)+' / '+esc(out.model)+' · 第 '+out.rank+' 顺位，第 '+out.attempt+' 次尝试</p>';
+    if(!rows.length)html+='<div class="brain-empty">还没有使用中的模型。可在上方模型列表中点击「添加」。</div>';
+    rows.forEach((v,i)=>{const id=attrs(v.source,v.model),p=r.sources.find(x=>x.id===v.source);
+      html+='<div class="brain-row brain-rank"><span class="brain-index">'+String(i+1).padStart(2,'0')+'</span><div class="brain-name"><strong>'+esc(v.model)+'</strong><small>'+esc(p?.name)+(i===0&&!direct?' · 首选':'')+'</small></div><div>'+probe(v.source,v.model)+btn('up','↑',id+' aria-label="上移 '+esc(v.model)+'"',lock||i===0)+btn('down','↓',id+' aria-label="下移 '+esc(v.model)+'"',lock||i===rows.length-1)+btn('remove','移除',id,lock)+'</div></div>';});
+    box.innerHTML=html+'</section>';
   }
-  function receiveConfig(data) {
-    if(state.session && data.ex_session!==state.session)clearScope();
-    state.session=data.ex_session;
-    if(state.config && data.revision<state.config.revision)return;
-    if(state.config && data.revision!==state.config.revision)invalidateTest();
-    state.config=data;
-    if(state.draft && data.revision!==state.draftRevision)state.conflict=true;
+  function openEditor(edit){
+    const s=edit?data.router.sources.find(x=>x.id===selected):null;
+    editor={s,version:ver()};const form=$('brainForm');form.reset();
+    const types=data.router.mode==='llm'?[['openai_json','Chat Completions 兼容']]:[['jev','Jev'],['laya','Laya']];
+    form.kind.innerHTML=types.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('');
+    form.kind.disabled=!!s; form.kind.value=s?.kind||types[0][0];
+    form.elements.name.value=s?.name||'';form.url.value=s?.url||'';form.key.placeholder=s?.has_key?'留空保留原密钥':'本机无认证服务可留空';
+    $('brainEditorTitle').textContent=edit?'编辑供应商':'新增供应商';$('brainDelete').hidden=!edit;$('brainFormError').textContent='';
+    $('brainDialog').showModal(); form.elements.name.focus();
   }
-  function schedule(delay=1000) {
-    if(!visible() || state.timer)return;
-    state.timer=setTimeout(()=>{state.timer=null;refresh();},Math.max(delay,1000-(performance.now()-state.lastRead)));
+  function close(){editor=null;$('brainForm').key.value='';if($('brainDialog').open)$('brainDialog').close();}
+  async function fetchModels(id){
+    const result=await api('/router/models',{...ver(),source:id});
+    if(result.revision!==data.revision||result.ex_session!==data.ex_session)return;
+    catalogs.set(id,result.models);
+    toast('已获取 '+result.models.length+' 个模型');
   }
-  async function refresh() {
-    if(!visible() || state.flight)return state.flight;
-    const work=(async()=>{
-      state.lastRead=performance.now();
-      try {
-        receiveConfig((await request('/config',null,true)).data);
-        try {
-          const value=(await request('/view',null,true)).data;
-          if(value.schema_version!==1 || value.ex_session!==state.session || value.revision<state.config.revision)throw {code:'view_unavailable'};
-          state.projection=value;state.stale=false;
-        } catch(error) {
-          if(error.obsolete)return;
-          state.stale=true;state.projection=null;message(errorMessage(error),'warning');
-        }
-      } catch(error) {if(!error.obsolete){state.stale=true;message(errorMessage(error),'error');}}
-      finally {if(state.flight===work)state.flight=null;render();schedule();scheduleOperations();}
-    })();
-    state.flight=work;return work;
+  async function write(args,version){
+    const old=new Map(catalogs);const d=await api('/router',{...(version||ver()),...args});install(d);
+    if(['up','down','add','remove','mode','direct'].includes(args.op))for(const [k,v] of old)catalogs.set(k,v);
+    return d;
   }
-  function render() {
-    text('decisionFreshness',state.stale?'状态暂不可确认':'当前状态已读取');
-    const projection=state.stale?null:state.projection;
-    for(const provider of PROVIDERS) {
-      const selected=state.config?.saved.backend===provider;
-      const button=el('decisionProvider'+provider);
-      button.dataset.selected=String(selected);button.setAttribute('aria-pressed',String(selected));
-      text('decisionProviderState'+provider,selected?'当前选择 · '+(projection?CONNECTION[projection.connection.state] || '暂不可确认':'暂不可确认'):'点击配置');
-      button.disabled=!state.config;
-    }
-    text('decisionEXState',projection?EX[projection.ex.state] || '状态暂不可确认':'状态暂不可确认');
-    text('decisionConnection',projection?CONNECTION[projection.connection.state] || '暂不可确认':'连接暂不可确认');
-    text('decisionError',projection?.error?errorMessage({code:projection.error.code}):'');
-    el('decisionError').hidden=!projection?.error;
-    const task=projection?.task;
-    const available=task?.available===true;
-    text('decisionTaskStatus',available?(TASK[task.phase] || '任务状态暂不可确认'):'任务暂不可确认');
-    const idle=available && task.phase==='idle';
-    text('decisionTaskTitle',available && !idle?task.title:'');
-    text('decisionTaskGoal',available && !idle && task.current_goal?task.current_goal:'');
-    text('decisionTaskProgress',available && !idle && Number.isInteger(task.completed) && Number.isInteger(task.total)?`已完成 ${task.completed} / ${task.total}`:'');
-    renderModal();updateButtons();
-  }
-  function updateButtons() {
-    const known=Boolean(state.session);
-    // Safety stop is independent of drafts, failed configuration reads, and other operations.
-    for(const id of ['decisionStop','decisionModalStop'])el(id).disabled=!known || pending('stop');
-    el('decisionStart').disabled=!known || state.stale || state.projection?.ex.can_start!==true || pending('mode') || pending('stop') || state.busy.has('save');
-    const ready=known && state.config && !state.review && !state.conflict;
-    el('decisionSave').disabled=!ready || !dirty() || state.busy.has('save');
-    el('decisionTest').disabled=!ready || pending('test') || state.busy.has('save') || el('decisionSecretClear').checked;
-    el('decisionReviewConfig').hidden=!(state.review || state.conflict);
-    el('decisionReviewConfig').disabled=!state.config || state.busy.has('save');
-    const editingModel=state.modalProvider!=='structured' && !state.busy.has('save');
-    for(const input of el('decisionConfigForm').querySelectorAll('input,select'))input.disabled=!editingModel;
-    el('decisionSecret').disabled=!editingModel || el('decisionSecretClear').checked;
-  }
-  function invalidateTest() {state.draftVersion++;state.testSequence++;state.testMessage='';}
-  function changed() {invalidateTest();syncDraft();renderModal();updateButtons();}
-  function syncDraft() {
-    if(!state.draft || state.modalProvider==='structured')return;
-    const provider=state.modalProvider, connection=state.draft[provider].service_connection;
-    connection.base_url=el('decisionAddress').value.trim();
-    connection.model=el(provider==='openai_json'?'decisionModelName':'decisionModel').value.trim();
-    if(provider==='openai_json' || provider==='laya')connection.auth_mode=el('decisionAuth').value;
-    if(provider==='laya') {
-      connection.mode=el('decisionLayaMode').value;
-      state.draft.laya.deployment=connection.mode==='owned'?{launcher:'subprocess',python:el('decisionPython').value.trim(),cache:el('decisionCache').value.trim(),device:el('decisionDevice').value}:null;
-    }
-  }
-  function populateModal() {
-    const provider=state.modalProvider, connection=state.draft[provider]?.service_connection;
-    text('decisionModalTitle',({jev:'Jev',laya:'Laya',structured:'上层结构化动作',openai_json:'自然语言动作'})[provider]+' 配置');
-    if(provider==='structured') {
-      el('decisionSecret').value='';el('decisionSecretClear').checked=false;
-      renderModal();updateButtons();return;
-    }
-    el('decisionAddress').value=connection.base_url;
-    const option=document.createElement('option');option.value=provider==='jev'?'jev-1.13.0':'typed-decisions';option.textContent=option.value;
-    el('decisionModel').replaceChildren(option);el('decisionModel').value=connection.model;
-    el('decisionModelName').value=provider==='openai_json'?connection.model:'';
-    el('decisionLayaMode').value=provider==='laya'?connection.mode:'external';
-    el('decisionAuth').value=connection.auth_mode;
-    const deployment=state.draft.laya.deployment;
-    el('decisionPython').value=deployment?.python || '';el('decisionCache').value=deployment?.cache || '';
-    el('decisionDevice').value=deployment?.device || '';
-    el('decisionSecret').value='';el('decisionSecretClear').checked=false;
-    renderModal();updateButtons();
-  }
-  function renderModal() {
-    if(!state.modalProvider)return;
-    const direct=state.modalProvider==='structured';
-    const natural=state.modalProvider==='openai_json';
-    const laya=state.modalProvider==='laya', owned=laya && el('decisionLayaMode').value==='owned';
-    for(const id of ['decisionAddress','decisionModel','decisionSecret','decisionSecretClear'])el(id).closest('label').hidden=direct;
-    el('decisionModel').closest('label').hidden=direct || natural;
-    el('decisionModelName').closest('label').hidden=!natural;
-    el('decisionAddress').required=!direct;
-    el('decisionModel').required=!direct && !natural;
-    el('decisionModelName').required=natural;
-    el('decisionSecretState').hidden=direct;
-    text('decisionProbeHint',direct?'测试只检查本地动作插件，不启动任务。':'测试会调用一次模型，可能产生费用；不会保存配置或启动任务。');
-    el('decisionLayaFields').hidden=!laya;el('decisionAuthFields').hidden=!laya && !natural;el('decisionOwnedFields').hidden=!owned;
-    el('decisionPython').required=el('decisionCache').required=el('decisionDevice').required=owned;
-    text('decisionServiceHint',direct?'上层需发送动作 ID 和参数。EX 会交给已启用的插件校验。':natural?'填写支持 JSON 输出的 Chat Completions 服务和模型。EX 会用它解析指令，再校验每个动作。':!laya?'仅支持固定模型版本。':owned?'EX 只管理自行启动的服务。请填写已安装的真实部署信息。':'连接已启动的服务；停止 EX 不会终止外部服务。');
-    text('decisionSecretState',state.config?.secrets[state.modalProvider]?.configured?'已设置密钥；留空保留。':'尚未设置密钥；留空不修改。');
-    text('decisionConfigNote',state.review?'会话已变化，请核对草稿。':state.conflict?'服务器配置已变化，草稿已保留。':dirty()?'有未保存的修改。':'配置与已保存内容一致。');
-    text('decisionTestResult',state.testMessage);
-  }
-  function discardAllowed() {return !dirty() || window.confirm('放弃未保存的配置和密钥修改？');}
-  function openProvider(provider) {
-    if(!state.config || state.busy.has('save'))return;
-    if(state.modalProvider && !discardAllowed())return;
-    state.focus=el('decisionProvider'+provider);state.modalProvider=provider;
-    state.draft=clone(state.config.saved);state.draftBase=clone(state.config.saved);state.draft.backend=provider;
-    state.draftRevision=state.config.revision;state.conflict=state.review=false;invalidateTest();populateModal();
-    if(!el('decisionModal').open)el('decisionModal').showModal();
-    el(provider==='structured'?'decisionTest':'decisionAddress').focus();
-  }
-  function closeModal(force=false) {
-    if(!force && (state.busy.has('save') || !discardAllowed()))return false;
-    el('decisionSecret').value='';el('decisionSecretClear').checked=false;
-    state.draft=state.draftBase=null;state.modalProvider=null;invalidateTest();el('decisionModal').close();
-    state.focus?.focus();state.focus=null;return true;
-  }
-  function reviewConfig() {
-    if(!state.config || !state.draft)return;
-    const provider=state.modalProvider, previous=state.draft;
-    const deployment=clone(previous.laya.deployment);
-    state.draft=clone(state.config.saved);state.draft.backend=provider;
-    if(provider!=='structured')state.draft[provider].service_connection=clone(previous[provider].service_connection);
-    if(provider==='laya')state.draft.laya.deployment=deployment;
-    state.draftBase=clone(state.config.saved);state.draftRevision=state.config.revision;state.conflict=state.review=false;
-    invalidateTest();renderModal();updateButtons();
-  }
-  function validateDraft() {
-    syncDraft();
-    if(!el('decisionConfigForm').reportValidity())return false;
-    if(state.modalProvider==='structured')return true;
+  async function action(op,id,m){
+    if(busy)return;
+    if(op==='new'||op==='edit'){openEditor(op==='edit');return;}
+    if(op==='close'){close();return;}
+    if(op==='delete'&&!window.confirm('删除这个供应商？'))return;
+    busy=true;serial++;render();
     try {
-      const url=new URL(state.draft[state.modalProvider].service_connection.base_url);
-      if(url.username || url.password || url.search || url.hash || !['http:','https:'].includes(url.protocol))throw new Error();
-    } catch {message('请填写不含凭据或查询参数的服务地址。','warning');return false;}
-    return true;
+      if(op==='save'){
+        const f=$('brainForm'), s=editor.s;
+        const d=await write({op:s?'edit':'source',...(s?{id:s.id}:{kind:f.kind.value}),name:f.elements.name.value.trim(),url:f.url.value.trim(),key:f.key.value},editor.version);
+        selected=d.source_id;close();toast('供应商已保存');await fetchModels(selected);
+      }else if(op==='delete'){await write({op:'delete',id:editor.s.id},editor.version);close();}
+      else if(op==='source'){selected=id;if(!catalogs.has(id))await fetchModels(id);}
+      else if(op==='fetch')await fetchModels(selected);
+      else if(op==='probe'){
+        const d=await api('/router/probe',{...ver(),source:id,model:m});
+        tests.set(key(id,m),d);toast(m+'：'+labels[d.grade]+' · '+d.latency_ms+' ms'+(d.error?' · '+describe(d.error):''),d.grade);
+      }else if(op==='start'||op==='stop'){
+        const d=await api(op==='start'?'/mode':'/stop',{...ver(),...(op==='start'?{mode:'execute'}:{reason:'dashboard_stop'})});
+        for(let i=0;i<120;i++){await new Promise(resolve=>setTimeout(resolve,250));const x=(await api('/operations/'+d.operation_id)).operation;
+          if(['pending','running'].includes(x.state))continue;
+          if(x.state!=='succeeded')throw Error(describe(x.error_code||x.code||x.state));break;}
+      }else if(op==='mode')await write({op,mode:id});
+      else if(op==='direct')await write({op,enabled:!data.router.direct});
+      else await write({op,source:id,model:m});
+    }catch(e){if(editor)$('brainFormError').textContent=e.message;toast(e.message,'error');}
+    finally{busy=false;render();if(visible)await read();}
   }
-  function envelope() {return {ex_session:state.session,expected_revision:state.config.revision};}
-  function handleError(error) {
-    if(error.obsolete)return;
-    if(['revision_conflict','session_conflict','storage_write_uncertain','secret_cleanup_failed'].includes(error.code)) {
-      state.conflict=true;state.review=error.code==='session_conflict';
-    }
-    message(errorMessage(error),'warning');schedule(0);render();
+  function init(){
+    if(root)return;root=$('brainRoot');
+    root.innerHTML='<div id="brainContent"><p>正在读取配置…</p></div><div id="brainToast" role="status" aria-live="polite" hidden></div><dialog id="brainDialog" aria-labelledby="brainEditorTitle"><form id="brainForm"><h2 id="brainEditorTitle"></h2><label>供应商名称<input name="name" maxlength="80" class="config-input" required></label><label>协议<select name="kind" class="config-input"></select></label><label>服务 URL<input name="url" type="url" class="config-input" placeholder="https://api.example.com/v1" required></label><label>API Key<input name="key" type="password" class="config-input" autocomplete="new-password"></label><p id="brainFormError" role="alert"></p><div class="brain-controls"><button type="button" id="brainDelete" class="btn btn-ghost" data-op="delete">删除</button><button type="button" class="btn btn-ghost" data-op="close">取消</button><button class="btn btn-primary" type="submit">保存并获取模型</button></div></form></dialog>';
+    root.addEventListener('click',e=>{const b=e.target.closest('[data-op]');if(b)action(b.dataset.op,b.dataset.id,b.dataset.model);});
+    root.addEventListener('change',e=>{if(e.target.id==='brainSource')action('source',e.target.value);if(e.target.id==='brainDirect')action('direct');});
+    $('brainForm').onsubmit=e=>{e.preventDefault();action('save');};
+    $('brainDialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();else close();});
   }
-  async function save() {
-    if(el('decisionSave').disabled || !validateDraft())return;
-    const captured=ticket(), provider=state.modalProvider, config=clone(state.draft);
-    const value=el('decisionSecret').value.trim(), action=el('decisionSecretClear').checked?'clear':value?'set':'keep';
-    state.busy.add('save');updateButtons();
-    let committed=false;
-    try {
-      const result=await request('/config',{ex_session:state.session,expected_revision:state.draftRevision,config});
-      if(!current(captured))return;
-      receiveConfig(result.data);committed=true;
-      if(provider!=='structured')await request('/secret',{ex_session:captured.session,expected_revision:result.data.revision,provider,action,...(action==='set'?{value}:{})});
-      if(!current(captured))return;
-      receiveConfig((await request('/config')).data);
-      closeModal(true);message('配置已保存；尚未启用 EX。');schedule(0);
-    } catch(error) {
-      if(current(captured)){if(committed){state.conflict=true;message('配置已保存，密钥操作未确认；请重新读取并核对。','warning');schedule(0);}else handleError(error);}
-    } finally {if(current(captured)){state.busy.delete('save');render();}}
-  }
-  async function startOperation(kind,path,extra={},binding=null) {
-    if(pending(kind) || !state.session)return;
-    const captured=ticket();state.busy.add(kind);updateButtons();
-    if(kind!=='test')message(kind==='stop'?'正在请求停止，等待实际状态。':'正在请求启用，等待实际状态。');
-    try {
-      const {data,status}=await request(path,{...envelope(),...extra});
-      if(!current(captured))return;
-      if(status!==202 || !data.operation_id || data.ex_session!==state.session)throw {code:'invalid_operation'};
-      state.operations.set(data.operation_id,{kind,state:'pending',binding,started:performance.now()});scheduleOperations();
-    } catch(error) {if(current(captured)){handleError(error);if(kind==='test' && validBinding(binding)){state.testMessage=errorMessage(error);renderModal();}}}
-    finally {if(current(captured)){state.busy.delete(kind);updateButtons();}}
-  }
-  function test() {
-    if(el('decisionTest').disabled || !validateDraft())return;
-    const binding={...ticket(),provider:state.modalProvider,draft:state.draftVersion,sequence:++state.testSequence,revision:state.config.revision};
-    const value=el('decisionSecret').value.trim();
-    state.testMessage='正在测试当前草稿…';renderModal();
-    startOperation('test','/test',{provider:state.modalProvider,config:clone(state.draft),...(value?{value}:{})},binding);
-  }
-  function validBinding(b) {return b && current(b) && b.provider===state.modalProvider && b.draft===state.draftVersion && b.sequence===state.testSequence && b.revision===state.config?.revision;}
-  function scheduleOperations() {
-    if(!visible() || state.opTimer || state.opFlight || ![...state.operations.values()].some(o=>!TERMINAL.has(o.state)))return;
-    state.opTimer=setTimeout(()=>{state.opTimer=null;pollOperations();},500);
-  }
-  async function pollOperations() {
-    if(!visible() || state.opFlight)return;
-    const captured=ticket();
-    const work=(async()=>{
-      for(const [id,op] of state.operations) {
-        if(!current(captured))break;
-        if(TERMINAL.has(op.state))continue;
-        try {
-          if(performance.now()-op.started>30000)throw {timeout:true};
-          const {data}=await request('/operations/'+encodeURIComponent(id),null,true);
-          if(data.ex_session!==state.session)throw {obsolete:true};
-          op.state=data.operation.state;
-          if(!TERMINAL.has(op.state))continue;
-          if(op.kind==='test' && validBinding(op.binding)) {
-            const result=data.operation.result;
-            const local=result?.provider==='structured';
-            const success=op.state==='succeeded' && result?.ok===true && (local || result?.inference_ok===true);
-            state.testMessage=success?(local?'本地结构化动作入口可用。':result.binding?.current_config_verified===true?'当前草稿测试通过，已保存连接已验证。':'当前草稿测试通过；不代表已保存连接已验证。'):
-              result?.health_ok===true && result?.error_code==='http_401'?'服务可达，但供应商认证失败。':errorMessage({code:result?.error_code || data.operation.error_code});
-          } else if(op.kind!=='test')message(op.state==='succeeded'?'操作已完成，正在读取实际状态。':errorMessage({code:data.operation.error_code}),'');
-          schedule(0);
-        } catch(error) {
-          if(error.obsolete)continue;
-          if(!current(captured))break;
-          op.state='unavailable';
-          if(op.kind==='test' && validBinding(op.binding))state.testMessage=errorMessage(error);
-          else if(op.kind!=='test')message('操作结果暂不可确认，请读取当前状态。','warning');
-          schedule(0);
-        }
-      }
-      if(current(captured)) {while(state.operations.size>32){const entry=[...state.operations].find(([,o])=>TERMINAL.has(o.state));if(!entry)break;state.operations.delete(entry[0]);}render();}
-    })();
-    state.opFlight=work;
-    try {await work;} finally {if(state.opFlight===work)state.opFlight=null;scheduleOperations();}
-  }
-  function visibilityChanged() {
-    if(document.hidden){clearTimeout(state.timer);clearTimeout(state.opTimer);state.timer=state.opTimer=null;}
-    else {state.stale=true;render();schedule(0);scheduleOperations();}
-  }
-  function init() {
-    if(state.initialized)return;state.initialized=true;
-    for(const provider of PROVIDERS)el('decisionProvider'+provider).addEventListener('click',()=>openProvider(provider));
-    for(const input of el('decisionConfigForm').querySelectorAll('input,select'))input.addEventListener('input',changed);
-    el('decisionConfigForm').addEventListener('submit',event=>{event.preventDefault();save();});
-    el('decisionModal').addEventListener('cancel',event=>{event.preventDefault();closeModal();});
-    el('decisionModalClose').addEventListener('click',()=>closeModal());el('decisionCancel').addEventListener('click',()=>closeModal());
-    el('decisionReviewConfig').addEventListener('click',reviewConfig);el('decisionTest').addEventListener('click',test);
-    el('decisionStart').addEventListener('click',()=>startOperation('mode','/mode',{mode:'execute'}));
-    for(const id of ['decisionStop','decisionModalStop'])el(id).addEventListener('click',()=>startOperation('stop','/stop',{reason:'management_stop'}));
-    el('decisionRefresh').addEventListener('click',()=>schedule(0));render();
-  }
-  function enter() {init();if(state.active)return;state.active=true;document.addEventListener('visibilitychange',visibilityChanged);schedule(0);scheduleOperations();}
-  function leave() {
-    if(state.modalProvider && !closeModal())return false;
-    state.active=false;state.readEpoch++;clearTimeout(state.timer);clearTimeout(state.opTimer);state.timer=state.opTimer=null;
-    document.removeEventListener('visibilitychange',visibilityChanged);return true;
-  }
-  return {init,enter,leave,notify:()=>schedule(0),refresh:()=>schedule(0),connectionChanged:()=>schedule(0),hasDraft:dirty};
+  function enter(){init();visible=true;clearInterval(timer);read();timer=setInterval(()=>{if(!busy&&!editor&&!document.hidden)read();},4000);}
+  function leave(){if(busy||editor&&!window.confirm('放弃未保存的供应商修改？'))return false;close();visible=false;clearInterval(timer);serial++;return true;}
+  return {init,enter,leave,refresh:()=>visible&&!busy&&read(),notify:()=>{},connectionChanged:()=>{},hasDraft:()=>!!editor};
 })();

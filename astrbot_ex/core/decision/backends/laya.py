@@ -1,7 +1,8 @@
 """Pinned local Laya protocol boundary. This adapter selects; it never executes.
 
 Importing this module does not import model libraries or start the service. A
-posted request whose outcome is uncertain permanently quarantines this backend.
+normal inference timeout fences late local work without requiring a restart. Other
+ambiguous posted failures quarantine this backend.
 Only a supervisor-confirmed service restart and a new trusted backend instance
 can recover it; neither health nor cancel proves that GPU inference has stopped.
 """
@@ -229,7 +230,7 @@ class LayaBackend:
 
     The caller can cancel locally; an uncooperative transport can remain alive.
     It cannot submit another POST or publish a late decision. Posted uncertainty
-    also latches restart_required even after that worker eventually finishes.
+    other than ordinary timeout also latches restart_required after the worker finishes.
     """
 
     def __init__(self, config: LayaConfig | None = None, *, transport: Transport | None = None,
@@ -276,6 +277,11 @@ class LayaBackend:
                 "transport": "injected" if self._injected_transport else "live",
                 "configured": self._config.enabled and self._config.execution_enabled and self._config.allow_live_http,
                 "allowed": self.execution_allowed}
+
+    @property
+    def transport_busy(self):
+        with self._lock:
+            return self._active is not None or (self._worker is not None and self._worker.is_alive())
 
     @property
     def config(self) -> LayaConfig:
@@ -691,7 +697,10 @@ class LayaBackend:
             raise LayaBackendError(code) from None
         finally:
             with self._lock:
-                if code is not None and call.attempted and not call.known_rejection:
+                if code == "deadline_exceeded":
+                    # Stop further local phases/publication; retain the worker slot until it drains.
+                    call.cancel.set()
+                elif code is not None and call.attempted and not call.known_rejection:
                     self._restart_required = True
                 call.record.update(completed_monotonic_ns=time.monotonic_ns(), error_code=code,
                                    restart_required=self._restart_required)

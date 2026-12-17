@@ -23,6 +23,8 @@ from ..serialization import to_jsonable
 from ..contracts import require_id, require_sequence
 from ..actions.ledger import OwnerBinding
 from .action_prompts import ActionPrompts
+from . import routing_api
+from dataclasses import replace as replace_config
 from .backends.registry import create_backend
 from .backends.jev import API_HOST, API_PATH
 from .backends.connection import bearer_headers
@@ -108,6 +110,8 @@ class ManagedLayaBackend:
 class DecisionManagement:
     def __init__(self, decision_service, data_root, *, event_bus=None, settings=None):
         self.service, self.data_root, self.event_bus = decision_service, Path(data_root).resolve(), event_bus
+        self._model_slots = threading.BoundedSemaphore(4)
+        self._endpoint_slots = routing_api.EndpointSlots()
         self.settings = settings or ManagementSettings()
         if not isinstance(self.settings, ManagementSettings):
             raise ManagementError("invalid_management_settings", 500)
@@ -159,8 +163,8 @@ class DecisionManagement:
     @property
     def laya(self):
         with self._lock:
-            config = self.store.saved
-            if not self._selected_owned(config):
+            config = routing_api.routing.owned_config(self.store.saved)
+            if config is None:
                 raise ManagementError("selected_service_not_owned", 400)
             deployment = self.store.laya_deployment(config, output=self._deployment.output,
                                                     state_path=self._deployment.state_path)
@@ -191,7 +195,7 @@ class DecisionManagement:
 
     @classmethod
     def _selected_owned(cls, config):
-        return config["backend"] == "laya" and cls._owned(config)
+        return routing_api.routing.owned_config(config) is not None
 
     def _service_status(self):
         # Read actual ownership without constructing a service for an inactive provider.
@@ -449,6 +453,11 @@ class DecisionManagement:
         return receipt
 
     def _make_backend(self, config, *, probe=False, secret=None):
+        if not probe and "model_router" in config and config["backend"] in SECRET_KEYS:
+            return routing_api.build(self, config)
+        return self._single_backend(config, probe=probe, secret=secret)
+
+    def _single_backend(self, config, *, probe=False, secret=None, ranked=False):
         name = config["backend"]
         if name == "mock":
             return create_backend("mock", **config["mock"])
@@ -462,6 +471,9 @@ class DecisionManagement:
                 config = copy.deepcopy(config)
                 config["laya"].update(enabled=False, execution_enabled=False)
         backend_config = self.store.backend_config(name, config)
+        if ranked:
+            backend_config = replace_config(backend_config, deadline_ms=20000,
+                                            **({"max_retries": 0} if name == "jev" else {}))
         reference = config[SECRET_KEYS[name]]
         credential = self.store.secrets.read(reference) if secret is None else secret
         kwargs = {"config": backend_config, "secret_provider": lambda: credential}
@@ -573,7 +585,10 @@ class DecisionManagement:
     def _effective_config(config, mode):
         config = copy.deepcopy(config)
         if mode == "execute":
-            if config["backend"] == "jev":
+            if "model_router" in config and config["backend"] in {"jev", "laya"}:
+                config["jev"].update(mode="execute", allow_live_http=True)
+                config["laya"].update(enabled=True, execution_enabled=True, allow_live_http=True)
+            elif config["backend"] == "jev":
                 config["jev"].update(mode="execute", allow_live_http=True)
             elif config["backend"] == "laya":
                 config["laya"].update(enabled=True, execution_enabled=True, allow_live_http=True)
@@ -607,7 +622,7 @@ class DecisionManagement:
                                            lambda: self.store.secrets.read(reference))
                         except ValueError:
                             raise ManagementError("missing_or_invalid_secret", 400) from None
-                    if config["backend"] == "laya" and self._owned(config):
+                    if self._selected_owned(config):
                         with self._service_serial:
                             self._assert_current(operation)
                             manager = self.laya
@@ -633,14 +648,14 @@ class DecisionManagement:
                 context = ((status["goals"]["gate_epoch"], status["config_revision"]) if mode == "execute" else
                            (operation["_gate_epoch"], operation["framework_config_revision"]))
                 installed_generation = (getattr(self.service.backend, "generation", None)
-                    if config["backend"] == "laya" and self._owned(config) else None)
+                    if self._selected_owned(config) else None)
                 if (self.store.effective_revision != operation["revision"] or self.store.effective != config or
                         self._selected_owned(config) and self._laya is not None and
                         installed_generation != self._laya.generation):
                     applied = self._apply(operation, config, context=context)
                 else:
                     applied = {"applied": False, "already_effective": True}
-                    if config["backend"] == "laya" and self._owned(config):
+                    if self._selected_owned(config):
                         self.laya.guard(self.laya.generation)
                 self._assert_current(operation)
                 if mode == "execute":
@@ -1066,7 +1081,8 @@ class DecisionManagement:
 
     def _action_preview(self, operation, config, instruction, draft):
         self._assert_current(operation)
-        backend = self._make_backend(config, probe=True)
+        backend = (routing_api.build(self, config, preview=True) if "model_router" in config
+                   else self._make_backend(config, probe=True))
         try:
             return self.action_prompts.bind_text(backend, instruction, draft=draft)
         finally:
@@ -1105,7 +1121,9 @@ class DecisionManagement:
                 query = parse_qs(urlparse(handler.path).query, max_num_fields=8, keep_blank_values=True)
                 if any(len(values) != 1 for values in query.values()):
                     raise ManagementError("duplicate_query_field", 400)
-                if subpath == "/view":
+                if subpath == "/router":
+                    result = routing_api.snapshot(self)
+                elif subpath == "/view":
                     result = self.view()
                 elif subpath == "/status":
                     result = self.status()
@@ -1143,6 +1161,9 @@ class DecisionManagement:
                 raise ManagementError("method_not_allowed", 405)
             body = self._read_body(handler)
             self._check_write(body, stopping=subpath == "/stop")
+            if subpath in {"/router", "/router/models", "/router/probe"}:
+                routing_api.handle(self, handler, subpath, body)
+                return True
             common = {"ex_session", "expected_revision"}
             extra = {"/config": {"config"}, "/secret": {"provider", "action", "value"},
                      "/test": {"provider", "config", "value"}, "/stop": {"reason"}, "/mode": {"mode"},
@@ -1230,7 +1251,7 @@ class DecisionManagement:
                 mode = body.get("mode")
                 if not isinstance(mode, str) or mode not in {"disabled", "shadow", "execute"}:
                     raise ManagementError("invalid_mode", 400)
-                if mode != "disabled" and config["backend"] == "laya" and self._owned(config) and self._laya is not None:
+                if mode != "disabled" and self._selected_owned(config) and self._laya is not None:
                     if self._laya.status()["restart_required"]:
                         raise ManagementError("restart_required")
                 receipt = self._stop_now("management_disabled") if mode == "disabled" else None

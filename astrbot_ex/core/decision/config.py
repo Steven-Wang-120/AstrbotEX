@@ -152,7 +152,7 @@ class SecretStore:
         os.chmod(self.directory, 0o700)
         self._lock = threading.RLock()
         self._redactions = set()
-        for path in (*self.directory.glob("jev-*.secret"), *self.directory.glob("laya-*.secret")):
+        for path in (p for kind in SECRET_KEYS for p in self.directory.glob(kind + "-*.secret")):
             if path.is_symlink() or not path.is_file():
                 raise ManagementError("unsafe_secret_path", 500)
             os.chmod(path, 0o600)
@@ -304,8 +304,13 @@ class DecisionConfigStore:
 
     def validate(self, raw, *, allow_reference=False):
         defaults = self.defaults()
-        if not isinstance(raw, dict) or set(raw) != set(defaults):
+        if not isinstance(raw, dict) or set(raw) - {"model_router"} != set(defaults):
             raise ManagementError("invalid_config", 400)
+        if "model_router" in raw:
+            from .routing import validate_layout
+            validate_layout(self, raw["model_router"])
+        if not allow_reference and raw.get("model_router") != self.saved.get("model_router"):
+            raise ManagementError("use_model_router", 409)
         value = copy.deepcopy(raw)
         if isinstance(value["openai_json"], dict):
             value["openai_json"].setdefault("response_format", defaults["openai_json"]["response_format"])
@@ -436,6 +441,8 @@ class DecisionConfigStore:
         with self._lock:
             self.check(expected_revision, ex_session)
             config = self.validate(raw)
+            if "model_router" in self.saved and config != self.saved:
+                raise ManagementError("use_model_router", 409)
             key = SECRET_KEYS["openai_json"]
             previous_key = config[key]
             if (config["openai_json"]["service_connection"]["base_url"]
@@ -456,6 +463,8 @@ class DecisionConfigStore:
             if action == "keep":
                 return self.get()
             config = copy.deepcopy(self.saved)
+            if "model_router" in self.saved:
+                raise ManagementError("use_model_router", 409)
             key = SECRET_KEYS[provider]
             previous = config[key]
             reference = None

@@ -315,6 +315,11 @@ class JevBackend:
                 "min_confidence": self.min_confidence, "allowed": self.execution_allowed}
 
     @property
+    def transport_busy(self):
+        with self._lock:
+            return self._active is not None or (self._worker is not None and self._worker.is_alive())
+
+    @property
     def config(self):
         with self._lock:
             return self._config

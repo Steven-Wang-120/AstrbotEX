@@ -1,0 +1,180 @@
+import json
+import threading
+import tempfile
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+
+from astrbot_ex.core.decision import routing
+from astrbot_ex.core.decision.config import DecisionConfigStore
+from astrbot_ex.core.decision.backends.openai_json import BindingError
+from astrbot_ex.core.decision.ranked_backend import RankedBackend
+from tests.test_decision_management_http import ManagementHTTPFixture
+
+
+class Models(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def reply(self, code, value):
+        raw = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        assert self.path == "/v1/models"
+        self.reply(200, {"data": [{"id": "deepseek-flash"}, {"id": "shared-model"}]})
+
+    def do_POST(self):
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.calls.append((payload["model"], self.headers.get("Authorization")))
+        self.reply(200, {"choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant", "content": "{\"actions\":[]}"}}]})
+
+
+class ModelRoutingHTTP(ManagementHTTPFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.provider = ThreadingHTTPServer(("127.0.0.1", 0), Models)
+        self.provider.calls = []
+        self.worker = threading.Thread(target=self.provider.serve_forever, daemon=True)
+        self.worker.start()
+        self.url = f"http://127.0.0.1:{self.provider.server_port}/v1"
+        self.addCleanup(self.provider.server_close)
+        self.addCleanup(self.provider.shutdown)
+
+    def change(self, op, **fields):
+        code, out, _ = self.write("/router", dict(op=op, **fields))
+        self.assertEqual(code, 200, out)
+        return out
+
+    def test_discovery_probe_order_reload_and_mode_isolation(self):
+        self.change("mode", mode="llm")
+        keys = ["test-secret-one", "test-secret-two"]
+        ids = []
+        for i, k in enumerate(keys):
+            result = self.change("source", kind="openai_json", name=f"兼容 {i}", url=self.url, key=k)
+            sid = result["source_id"]
+            self.assertNotIn(k, json.dumps(result))
+            self.assertEqual(self.write("/router/models", {"source": sid})[1]["models"][0], "deepseek-flash")
+            ids.append(sid)
+            self.change("add", source=sid, model="deepseek-flash")
+        stale = self.get_config()
+        order = self.change("up", source=ids[1], model="deepseek-flash")
+        self.assertEqual(order["router"]["queues"]["llm"][0]["source"], ids[1])
+        self.assertEqual(self.write("/router", {"op": "mode", "mode": "decision"}, version=stale)[0], 409)
+        result = self.write("/router/probe", {"source": ids[1], "model": "shared-model"})[1]
+        self.assertEqual(result["grade"], "fast", result)
+        self.assertEqual(self.provider.calls, [("shared-model", "Bearer " + keys[1])])
+        self.assertEqual(self.get_config()["saved"]["openai_json"]["service_connection"]["model"], "deepseek-flash")
+        self.change("mode", mode="decision")
+        self.change("add", source="laya", model="typed-decisions")
+        self.change("direct", enabled=True)
+        self.assertEqual(self.get_config()["saved"]["backend"], "structured")
+        self.change("direct", enabled=False)
+        self.assertEqual(self.get_config()["saved"]["backend"], "laya")
+        self.change("mode", mode="llm")
+        reloaded = DecisionConfigStore(self.root, "after-restart")
+        public = routing.public(reloaded, reloaded.saved)
+        self.assertEqual([x["source"] for x in public["queues"]["llm"]], ids[::-1])
+        self.assertEqual(public["queues"]["decision"][0]["source"], "laya")
+        self.assertNotIn(keys[0], reloaded.path.read_text(encoding="utf-8"))
+        self.assertEqual(self.write("/router", {"op": "edit", "id": ids[1], "url": "https://example.org",
+                                               "name": "Changed", "key": ""})[0], 400)
+
+    def test_installed_factory_uses_ranked_models_and_twenty_second_budget(self):
+        self.change("mode", mode="llm")
+        for model in ["sample-first", "sample-second"]:
+            sid = self.change("source", kind="openai_json", name=model, url=self.url, key="key-for-" + model)["source_id"]
+            self.change("add", source=sid, model=model)
+        manager = self.server.decision_management
+        backend = manager._make_backend(manager.store.saved)
+        self.addCleanup(backend.close)
+        self.assertEqual([child.config.deadline_ms for _, child in backend.members], [20000, 20000])
+        with patch.object(backend.members[0][1], "bind_actions", side_effect=BindingError("deadline_exceeded")) as first:
+            self.assertEqual(backend.bind_actions("no action", []), [])
+            self.assertEqual(first.call_count, 3)
+        self.assertEqual(self.provider.calls, [("sample-second", "Bearer key-for-sample-second")])
+        self.assertEqual(backend.config.model, "sample-second")
+
+    def test_legacy_selected_model_import(self):
+        cfg = self.get_config()["saved"]
+        cfg["backend"] = "openai_json"
+        cfg["openai_json"]["service_connection"].update(model="deepseek-flash", base_url=self.url)
+        self.assertEqual(self.write("/config", {"config": cfg})[0], 200)
+        public = self.request("/api/v1/ex/decision/router")[1]["router"]
+        self.assertEqual(public["mode"], "llm")
+        self.assertEqual(public["queues"]["llm"], [{"source": "openai_json", "model": "deepseek-flash"}])
+
+
+class RankedCalls(unittest.TestCase):
+    def test_three_timeouts_then_restart_from_first_each_call(self):
+        calls = []
+        class Child:
+            def __init__(self, n): self.n = n
+            def bind_actions(self, *_):
+                calls.append(self.n)
+                if self.n == 1: raise BindingError("deadline_exceeded")
+                return ["ok"]
+        b = RankedBackend([({"source": str(n), "model": "m"}, Child(n)) for n in [1, 2]])
+        for _ in range(2): self.assertEqual(b.bind_actions("text", []), ["ok"])
+        self.assertEqual(calls, [1, 1, 1, 2] * 2)
+        self.assertEqual(b.routing_status()["rank"], 2)
+
+    def test_cancel_and_invalid_reply_do_not_fall_through(self):
+        for code in ["invalid_model_reply", "canceled", "http_401"]:
+            class A:
+                def decide(self, _): raise BindingError(code)
+            class B:
+                def decide(self, _): raise AssertionError("unexpected fallback")
+            with self.assertRaisesRegex(BindingError, code):
+                RankedBackend([({}, A()), ({}, B())]).decide(None)
+
+    def test_draining_origin_skips_alias_and_recovers_next_call(self):
+        from types import SimpleNamespace
+        calls = []
+        class Child:
+            transport_busy = False
+            def __init__(self, name, url):
+                self.name, self.config = name, SimpleNamespace(base_url=url)
+            def decide(self, _):
+                calls.append(self.name)
+                if self.name == "primary" and len(calls) == 1:
+                    self.transport_busy = True
+                    raise BindingError("deadline_exceeded")
+                return self.name
+        a = Child("primary", "http://localhost:8001/v1")
+        rows = [a, Child("alias", "http://127.0.0.1:8001/other"), Child("backup", "http://127.0.0.1:8002")]
+        ranked = RankedBackend([({}, c) for c in rows])
+        self.assertEqual(ranked.decide(None), "backup")
+        self.assertEqual(ranked.decide(None), "backup")
+        a.transport_busy = False
+        self.assertEqual(ranked.decide(None), "primary")
+        self.assertEqual(calls, ["primary", "backup", "backup", "primary"])
+
+    def test_cancel_during_timeout_cannot_reach_backup(self):
+        entered, release = threading.Event(), threading.Event()
+        def first(_):
+            entered.set()
+            release.wait(2)
+            raise BindingError("deadline_exceeded")
+        from types import SimpleNamespace
+        b = RankedBackend([({}, SimpleNamespace(decide=first)), ({}, SimpleNamespace(decide=lambda _: self.fail("fallback after cancel")))])
+        outcome = []
+        def invoke():
+            try: b.decide(None)
+            except BindingError as exc: outcome.append(exc.code)
+        t = threading.Thread(target=invoke)
+        t.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            b.cancel()
+        finally:
+            release.set(); t.join(2)
+        self.assertEqual(outcome, ["canceled"])
+
+    def test_probe_latency_boundaries(self):
+        self.assertEqual([routing.latency(True, v, None) for v in [1499,1500,4999,5000]], ["fast","available","available","slow"])
+        self.assertEqual(routing.latency(False, 20000, "deadline_exceeded"), "timeout")
+        self.assertEqual(routing.latency(False, 30, "http_401"), "error")

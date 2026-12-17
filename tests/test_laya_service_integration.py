@@ -177,7 +177,8 @@ class LayaServiceIntegrationTests(unittest.TestCase):
         self.authorize(service)
         try:
             self.assertTrue(entered.wait(1))
-            self.assertTrue(wait_for(lambda: backend.status()["restart_required"]))
+            self.assertTrue(wait_for(lambda: backend.status()["error_code"] == "deadline_exceeded"))
+            self.assertFalse(backend.status()["restart_required"])
             self.assertTrue(wait_for(lambda: any(d["outcome"] == "discarded" for d in service.status()["decisions"])))
             self.assertEqual(self.plugins["arm"].commands, [])
             self.assertEqual(self.ledger.list_commands().result(1), ())
@@ -186,7 +187,7 @@ class LayaServiceIntegrationTests(unittest.TestCase):
             self.assertTrue(wait_for(lambda: service.status()["stop"]["operation_id"] == receipt["operation_id"]
                                      and service.status()["stop"]["state"] == "proven"))
             release.set()
-            self.assertTrue(backend.status()["restart_required"])
+            self.assertFalse(backend.status()["restart_required"])
             self.assertEqual(self.plugins["arm"].commands, [])
         finally:
             release.set()
