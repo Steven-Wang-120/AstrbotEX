@@ -1,3 +1,4 @@
+import copy
 import json
 import threading
 import tempfile
@@ -23,7 +24,11 @@ class Models(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        assert self.path == "/v1/models"
+        self.server.reads.append((self.path, self.headers.get("Authorization")))
+        if self.path in self.server.responses:
+            return self.reply(*self.server.responses[self.path])
+        if self.path != "/v1/models":
+            return self.reply(404, {})
         self.reply(200, {"data": [{"id": "deepseek-flash"}, {"id": "shared-model"}]})
 
     def do_POST(self):
@@ -38,6 +43,8 @@ class ModelRoutingHTTP(ManagementHTTPFixture, unittest.TestCase):
         super().setUp()
         self.provider = ThreadingHTTPServer(("127.0.0.1", 0), Models)
         self.provider.calls = []
+        self.provider.reads = []
+        self.provider.responses = {}
         self.worker = threading.Thread(target=self.provider.serve_forever, daemon=True)
         self.worker.start()
         self.url = f"http://127.0.0.1:{self.provider.server_port}/v1"
@@ -69,7 +76,8 @@ class ModelRoutingHTTP(ManagementHTTPFixture, unittest.TestCase):
         self.assertEqual(self.provider.calls, [("shared-model", "Bearer " + keys[1])])
         self.assertEqual(self.get_config()["saved"]["openai_json"]["service_connection"]["model"], "deepseek-flash")
         self.change("mode", mode="decision")
-        self.change("add", source="laya", model="typed-decisions")
+        laya = self.change("source", name="local", kind="laya", url=self.url, key="")["source_id"]
+        self.change("add", source=laya, model="typed-decisions")
         self.change("direct", enabled=True)
         self.assertEqual(self.get_config()["saved"]["backend"], "structured")
         self.change("direct", enabled=False)
@@ -78,10 +86,77 @@ class ModelRoutingHTTP(ManagementHTTPFixture, unittest.TestCase):
         reloaded = DecisionConfigStore(self.root, "after-restart")
         public = routing.public(reloaded, reloaded.saved)
         self.assertEqual([x["source"] for x in public["queues"]["llm"]], ids[::-1])
-        self.assertEqual(public["queues"]["decision"][0]["source"], "laya")
+        self.assertEqual(public["queues"]["decision"][0]["source"], laya)
         self.assertNotIn(keys[0], reloaded.path.read_text(encoding="utf-8"))
         self.assertEqual(self.write("/router", {"op": "edit", "id": ids[1], "url": "https://example.org",
                                                "name": "Changed", "key": ""})[0], 400)
+
+    def test_default_and_persisted_unused_templates_are_hidden(self):
+        store = self.server.decision_management.store
+        cfg = copy.deepcopy(store.saved)
+        data = routing.layout(store, cfg)
+        self.assertEqual(data["sources"], [])
+        def legacy(kind):
+            conn = store.defaults()[kind]["service_connection"]
+            return {"id": kind, "kind": kind, "url": conn["base_url"], "auth": conn["auth_mode"],
+                    "legacy": True, "ref": None, "name": routing.NAMES[kind]}
+        jev, laya = legacy("jev"), legacy("laya")
+        data["sources"] = [jev, laya]
+        cfg["model_router"] = data
+        self.assertEqual(routing.public(store, cfg)["sources"], [])
+        for changes in ({"name":"Mine"}, {"url":self.url}, {"legacy":False}, {"id":"explicit"},
+                        {"ref":"jev-" + "1"*32}):
+            kept = dict(jev, **changes)
+            data["sources"] = [kept, laya]
+            self.assertEqual(routing.layout(store, cfg)["sources"], [kept])
+        data["sources"] = [jev, laya]
+        data["queues"]["decision"] = [{"source":"laya", "model":"typed-decisions"}]
+        self.assertEqual(routing.layout(store, cfg)["sources"], [laya])
+        data["queues"]["decision"] = []
+        store._publish(cfg, store.revision + 1)
+        result = self.change("mode", mode="llm")
+        self.assertEqual(result["router"]["sources"], [])
+        self.assertEqual(DecisionConfigStore(self.root, "again").saved["model_router"]["sources"], [])
+        self.assertEqual(self.provider.reads, [])
+
+    def test_jev_discovers_service_names_and_uses_selected_version(self):
+        self.provider.responses["/v1/models"] = (200, {"models":[{"name":"jev-2.41.7"}, {"name":"jev-preview"}], "count":2})
+        d = self.change("connect", name="My service", url=self.url, key="fixture-api-key")
+        self.assertEqual(d["discovered_models"], ["jev-2.41.7", "jev-preview"])
+        s = d["router"]["sources"][0]
+        self.assertNotIn("models", s)
+        self.assertEqual((s["kind"], s["name"]), ("jev", "My service"))
+        self.assertEqual(self.provider.reads, [("/v1/models","Bearer fixture-api-key")])
+        self.change("add", source=s["id"], model="jev-2.41.7")
+        cfg = self.server.decision_management.store.saved
+        self.assertEqual(cfg["jev"]["service_connection"]["model"], "jev-2.41.7")
+        self.assertEqual(cfg["jev"]["service_connection"]["base_url"], self.url[:-3])
+        self.provider.responses["/v1/models"] = (403, {})
+        self.assertEqual(self.write("/router/models", {"source":s["id"]})[1]["code"], "http_403")
+        self.assertEqual(self.provider.reads[-1], ("/v1/models","Bearer fixture-api-key"))
+
+    def test_laya_detects_health_and_checks_reported_loaded_checkpoint(self):
+        from tests.test_laya_backend import health
+        self.provider.responses.update({"/v1/models":(404,{}), "/health":(200,health())})
+        d = self.change("connect", name="My local", url=self.url[:-3], key="")
+        self.assertEqual(d["discovered_models"], ["typed-decisions"])
+        s = d["router"]["sources"][0]
+        self.assertEqual(s["kind"], "laya")
+        self.assertEqual(self.provider.reads, [("/v1/models",None), ("/health",None)])
+        self.provider.responses["/health"] = (200,health(loaded=[]))
+        self.assertEqual(self.write("/router/models", {"source":s["id"]})[1]["code"],"checkpoint_not_loaded")
+        self.provider.responses["/health"] = (200,health(revisions={"typed-decisions":"other"}))
+        self.assertEqual(self.write("/router/models", {"source":s["id"]})[1]["code"],"revision_mismatch")
+
+    def test_detection_failure_does_not_invent_a_source_or_retry_auth(self):
+        for status, body, error in [(401, {}, "http_401"), (200, {"wrong": []},"invalid_model_catalog"),
+                                    (200, {"data":[{"id":"flash"}]}, "llm_catalog_in_decision")]:
+            self.provider.responses["/v1/models"] = (status, body)
+            self.provider.reads.clear()
+            result = self.write("/router", {"op":"connect", "name":"sample", "url":self.url, "key":"fixture-key"})[1]
+            self.assertEqual(result["code"], error)
+            self.assertEqual(self.provider.reads, [("/v1/models","Bearer fixture-key")])
+        self.assertEqual(self.request("/api/v1/ex/decision/router")[1]["router"]["sources"], [])
 
     def test_installed_factory_uses_ranked_models_and_twenty_second_budget(self):
         self.change("mode", mode="llm")

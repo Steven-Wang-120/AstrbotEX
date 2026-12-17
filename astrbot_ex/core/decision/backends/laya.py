@@ -64,6 +64,33 @@ class LayaBackendError(RuntimeError):
         super().__init__("local decision backend rejected: " + self.code)
 
 
+def validate_health(raw, model, revision):
+    keys = {"status", "loaded", "revisions", "device", "device_is_preference",
+            "checkpoint_devices", "cpu_fallbacks"}
+    if not isinstance(raw, dict) or set(raw) != keys or raw["status"] != "ok":
+        raise LayaBackendError("invalid_health")
+    loaded = raw["loaded"]
+    if (not isinstance(loaded, list) or not all(type(value) is str for value in loaded) or
+        len(set(loaded)) != len(loaded) or model not in loaded):
+        raise LayaBackendError("checkpoint_not_loaded")
+    if not isinstance(raw["revisions"], dict) or raw["revisions"].get(model) != revision:
+        raise LayaBackendError("revision_mismatch")
+    devices = raw["checkpoint_devices"]
+    if (not isinstance(devices, dict) or type(raw["device_is_preference"]) is not bool or
+        raw["device_is_preference"] or not isinstance(raw["device"], str) or
+        not re.fullmatch(r"(?:cpu|cuda(?::\d+)?|mps)", raw["device"]) or
+        not isinstance(devices.get(model), str) or
+        not re.fullmatch(r"(?:cpu|cuda(?::\d+)?|mps)", devices[model])):
+        raise LayaBackendError("device_unverified")
+    if not isinstance(raw["cpu_fallbacks"], dict):
+        raise LayaBackendError("invalid_health")
+    fallback = raw["cpu_fallbacks"].get(model)
+    if (not isinstance(fallback, dict) or set(fallback) != {"count", "last_reason"} or
+        type(fallback["count"]) is not int or fallback["count"] < 0 or
+        (fallback["last_reason"] is not None and not isinstance(fallback["last_reason"], str))):
+        raise LayaBackendError("invalid_health")
+
+
 @dataclass(frozen=True, slots=True)
 class LayaConfig:
     enabled: bool = False
@@ -482,30 +509,7 @@ class LayaBackend:
                                    "http_redirect" if 300 <= reply.status < 400 else "invalid_health")
         raw = _strict_json(reply.body)
         self._record_update(call, health=raw)
-        keys = {"status", "loaded", "revisions", "device", "device_is_preference",
-                "checkpoint_devices", "cpu_fallbacks"}
-        if not isinstance(raw, dict) or set(raw) != keys or raw["status"] != "ok":
-            raise LayaBackendError("invalid_health")
-        loaded = raw["loaded"]
-        if (not isinstance(loaded, list) or not all(type(value) is str for value in loaded) or
-            len(set(loaded)) != len(loaded) or self._config.model not in loaded):
-            raise LayaBackendError("checkpoint_not_loaded")
-        if not isinstance(raw["revisions"], dict) or raw["revisions"].get(self._config.model) != self._config.revision:
-            raise LayaBackendError("revision_mismatch")
-        devices = raw["checkpoint_devices"]
-        if (not isinstance(devices, dict) or type(raw["device_is_preference"]) is not bool or
-            raw["device_is_preference"] or not isinstance(raw["device"], str) or
-            not re.fullmatch(r"(?:cpu|cuda(?::\d+)?|mps)", raw["device"]) or
-            not isinstance(devices.get(self._config.model), str) or
-            not re.fullmatch(r"(?:cpu|cuda(?::\d+)?|mps)", devices[self._config.model])):
-            raise LayaBackendError("device_unverified")
-        if not isinstance(raw["cpu_fallbacks"], dict):
-            raise LayaBackendError("invalid_health")
-        fallback = raw["cpu_fallbacks"].get(self._config.model)
-        if (not isinstance(fallback, dict) or set(fallback) != {"count", "last_reason"} or
-            type(fallback["count"]) is not int or fallback["count"] < 0 or
-            (fallback["last_reason"] is not None and not isinstance(fallback["last_reason"], str))):
-            raise LayaBackendError("invalid_health")
+        validate_health(raw, self._config.model, self._config.revision)
         self._record_update(call, health_ok=True)
         return raw
 

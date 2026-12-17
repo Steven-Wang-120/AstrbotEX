@@ -17,6 +17,26 @@ def snapshot(m):
 
 def handle(m, handler, path, body):
     if path == "/router":
+        models = None
+        if body.get("op") == "connect":
+            if set(body) != {"op", "name", "url", "key", "expected_revision", "ex_session"}:
+                routing.reject()
+            with m._lock:
+                m._check_write(body)
+                m._idle()
+                if routing.layout(m.store, m.store.saved)["mode"] != "decision":
+                    routing.reject()
+                if not isinstance(body["key"], str):
+                    routing.reject("invalid_secret_value")
+                if body["key"]:
+                    m.store.secrets.remember(body["key"])
+            if not m._model_slots.acquire(blocking=False):
+                raise ManagementError("model_test_busy", 429)
+            try:
+                kind, models = routing.detect_decision(body["url"], body["key"])
+            finally:
+                m._model_slots.release()
+            body = dict(body, op="source", kind=kind)
         with m._apply_serial, m._lock:
             m._idle()
             before = m.store.revision
@@ -25,7 +45,7 @@ def handle(m, handler, path, body):
             finally:
                 if before != m.store.revision or m.store.storage_uncertain:
                     m.invalidate("configuration_saved")
-            handler._send_json(dict(snapshot(m), source_id=sid))
+            handler._send_json(dict(snapshot(m), source_id=sid, discovered_models=models))
         return
     extra = {"source"} if path == "/router/models" else {"source", "model"}
     if set(body) != {"ex_session", "expected_revision"} | extra:
@@ -41,12 +61,11 @@ def handle(m, handler, path, body):
         raise ManagementError("model_test_busy", 429)
     try:
         if path == "/router/models":
-            models = routing.discover(cfg, s, key)
+            models = routing.discover(s, key)
             handler._send_json(dict(ok=True, models=models, **version))
         else:
             model = routing.model_id(body["model"])
-            choices = routing.fixed_models(cfg, s)
-            if choices is not None and model not in choices:
+            if not routing.compatible(s["kind"], model):
                 routing.reject("unsupported_model")
             cfg = routing.select_config(cfg, s, model)
             if s["kind"] in {"jev", "laya"}:

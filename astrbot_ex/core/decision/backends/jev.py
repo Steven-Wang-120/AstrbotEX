@@ -79,6 +79,11 @@ class JevBackendError(RuntimeError):
         super().__init__("decision backend rejected: " + code)
 
 
+def supports_model(model):
+    return isinstance(model, str) and (model in ("jev-latest", "jev-preview") or
+                                       re.fullmatch(r"jev-\d+\.\d+\.\d+", model) is not None)
+
+
 @dataclass(frozen=True, slots=True)
 class JevConfig:
     base_url: str = "https://api.typesafe.ai"
@@ -101,8 +106,7 @@ class JevConfig:
             service_url(self.base_url)
         except ValueError:
             raise JevBackendError("invalid_service_url") from None
-        if self.model != DEFAULT_MODEL and not (
-                isinstance(self.model, str) and re.fullmatch(r"jev-\d+\.\d+\.\d+", self.model)):
+        if not supports_model(self.model):
             raise JevBackendError("unsupported_model")
         if self.mode not in ("disabled", "shadow", "execute") or type(self.allow_live_http) is not bool:
             raise JevBackendError("invalid_mode")
@@ -174,9 +178,9 @@ def _probability(value):
 
 def _model_matches(requested, returned):
     # A concrete version still requires exact equality. Only the official
-    # rolling alias can resolve to a concrete Jev version.
+    # rolling aliases can resolve to a concrete Jev version.
     return isinstance(returned, str) and (returned == requested or (
-        requested == DEFAULT_MODEL and re.fullmatch(r"jev-\d+\.\d+\.\d+", returned) is not None))
+        requested in ("jev-latest", "jev-preview") and re.fullmatch(r"jev-\d+\.\d+\.\d+", returned) is not None))
 
 
 def _remaining(deadline, cancel):

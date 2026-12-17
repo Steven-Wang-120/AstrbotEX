@@ -31,3 +31,8 @@
 #brainDialog::backdrop {background:#15232c70}
 #brainForm label {display:grid;gap:5px;margin:12px 0}#brainFormError {color:#a02c34}
 @media(max-width:600px){.brain-row>div:last-child{gap:5px}.brain-rank>div:last-child{width:100%}.brain-top{gap:12px}.brain-controls select{min-width:0}}
+
+.brain-advanced summary {cursor:pointer;font-weight:600}
+.brain-advanced .brain-direct {margin:12px 0 6px}
+.brain-direct-status {color:var(--accent,#176457)}
+.brain-catalog-error {color:var(--danger,#a02c34)}

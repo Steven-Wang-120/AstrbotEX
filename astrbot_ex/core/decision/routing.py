@@ -29,25 +29,36 @@ def model_id(value):
 
 
 def layout(store, cfg):
+    defaults = store.defaults()
+    def configured(kind):
+        return (cfg["backend"] == kind or bool(cfg[SECRET_KEYS[kind]]) or
+                cfg[kind] != defaults[kind])
+
     if "model_router" in cfg:
-        return copy.deepcopy(cfg["model_router"])
+        data = copy.deepcopy(cfg["model_router"])
+        used = {r["source"] for rows in data["queues"].values() for r in rows}
+        def placeholder(s):
+            typ = s["kind"]
+            conn = defaults[typ]["service_connection"]
+            return (typ in ("jev", "laya") and s["id"] not in used and not configured(typ)
+                    and s == {"id": typ, "kind": typ, "name": NAMES[typ], "legacy": True,
+                              "url": conn["base_url"], "auth": conn["auth_mode"], "ref": None})
+        data["sources"] = [s for s in data["sources"] if not placeholder(s)]
+        return data
     # Preserve an existing choice even when the device cannot reach the provider.
     current = cfg["backend"]
     data = {"mode": MODE.get(current, "decision"), "direct": current == "structured",
             "sources": [], "queues": {m: [] for m in MODES}}
     for typ in sorted(MODE, key=lambda typ: typ != current):
         conn = cfg[typ]["service_connection"]
-        configured = (typ == current or cfg[SECRET_KEYS[typ]] is not None or
-                      cfg[typ] != store.defaults()[typ])
-        if typ == "openai_json" and not configured:
+        if not configured(typ):
             continue
         data["sources"].append({"id": typ, "kind": typ, "name": NAMES[typ],
                                 "url": conn["base_url"], "ref": cfg[SECRET_KEYS[typ]],
                                 "auth": conn["auth_mode"], "legacy": True})
         if typ == "laya" and conn.get("mode") == "owned":
             data["sources"][-1]["owned"] = copy.deepcopy(cfg["laya"].get("deployment"))
-        if configured:
-            data["queues"][MODE[typ]].append({"source": typ, "model": conn["model"]})
+        data["queues"][MODE[typ]].append({"source": typ, "model": conn["model"]})
     return data
 
 
@@ -58,21 +69,25 @@ def source(data, sid):
     raise ManagementError("unknown_source", 404)
 
 
-def fixed_models(cfg, s):
-    kind = s["kind"]
-    if kind == "openai_json":
-        return None
-    models = [cfg[kind]["service_connection"]["model"]]
+def compatible(kind, model):
     if kind == "jev":
-        from .backends.jev import PINNED_MODEL
-        models.append(PINNED_MODEL)
-    return list(dict.fromkeys(models))
+        from .backends.jev import supports_model
+        return supports_model(model)
+    if kind == "laya":
+        from .backends.laya import PINNED_MODEL
+        return model == PINNED_MODEL
+    return True
+
+
+def service_root(kind, url):
+    # SystemOne adapters append /v1/systemone themselves; accept either URL spelling.
+    url = url.rstrip("/")
+    return url[:-3] if kind in ("jev", "laya") and service_url(url).path.endswith("/v1") else url
 
 
 def public(store, cfg):
     data = layout(store, cfg)
     for s in data["sources"]:
-        s["models"] = fixed_models(cfg, s)
         s["has_key"] = bool(s.pop("ref"))
         s.pop("legacy", None)
         s.pop("owned", None)
@@ -88,7 +103,7 @@ def select_config(cfg, s, model):
     if kind == "laya":
         conn["mode"] = "owned" if "owned" in s else "external"
         cfg[kind]["deployment"] = copy.deepcopy(s.get("owned"))
-    conn.update(base_url=s["url"], model=model, auth_mode=s["auth"])
+    conn.update(base_url=service_root(kind, s["url"]), model=model, auth_mode=s["auth"])
     return cfg
 
 
@@ -195,6 +210,8 @@ def mutate(store, body):
                      url=url, ref=created or s.get("ref"), auth="bearer" if (created or s.get("ref") or typ == "jev") else "none")
             if new:
                 data["sources"].append(s)
+            else:
+                s.pop("legacy", None)
         elif op == "delete" and set(args) == {"id"}:
             s = source(data, args["id"])
             if any(row["source"] == s["id"] for queue in data["queues"].values() for row in queue):
@@ -204,7 +221,7 @@ def mutate(store, body):
         elif op in ("add", "remove", "up", "down") and set(args) == {"source", "model"}:
             s = source(data, args["source"])
             model = model_id(args["model"])
-            if fixed_models(cfg, s) is not None and model not in fixed_models(cfg, s):
+            if op == "add" and not compatible(s["kind"], model):
                 reject("unsupported_model")
             row = {"source": s["id"], "model": model}
             queue = data["queues"][MODE[s["kind"]]]
@@ -244,22 +261,22 @@ def mutate(store, body):
         return s["id"] if op in ("source", "edit") else None
 
 
-def discover(cfg, s, key):
-    fixed = fixed_models(cfg, s)
-    if fixed is not None:
-        return fixed
-    deadline = time.monotonic() + MS / 1000
+def catalog_json(url, path, auth, key, deadline):
+    try:
+        headers = bearer_headers(auth, lambda: key)
+    except ValueError:
+        reject("missing_or_invalid_secret")
     def remaining():
         sec = deadline - time.monotonic()
         if sec <= 0:
             raise TimeoutError
         return sec
     try:
-        with closing(open_connection(s["url"], remaining())) as conn:
+        with closing(open_connection(url, remaining())) as conn:
             conn.connect()
             sock = conn.sock
             sock.settimeout(remaining())
-            conn.request("GET", endpoint(s["url"], "/models"), headers=bearer_headers(s["auth"], lambda: key))
+            conn.request("GET", endpoint(url, path), headers=headers)
             sock.settimeout(remaining())
             with conn.getresponse() as res:
                 if res.status != 200:
@@ -273,16 +290,69 @@ def discover(cfg, s, key):
                     buf.extend(chunk)
                 if len(buf) > 2**20:
                     reject("catalog_too_large")
-                rows = json.loads(buf)["data"]
-                if not isinstance(rows, list) or len(rows) > 4096:
-                    reject("invalid_model_catalog")
-                return list(dict.fromkeys(model_id(row["id"]) for row in rows))
+                return json.loads(buf)
     except TimeoutError:
         raise ManagementError("deadline_exceeded", 504) from None
     except (OSError, http.client.HTTPException):
         raise ManagementError("transport_failure", 502) from None
     except (KeyError, ValueError, TypeError):
         raise ManagementError("invalid_model_catalog", 502) from None
+
+
+def discover(s, key, *, deadline=None):
+    kind = s["kind"]
+    path = {"jev": "/v1/models", "laya": "/health", "openai_json": "/models"}[kind]
+    raw = catalog_json(service_root(kind, s["url"]), path, s["auth"], key,
+                       deadline if deadline is not None else time.monotonic() + MS / 1000)
+    if not isinstance(raw, dict):
+        raise ManagementError("invalid_model_catalog", 502)
+    if kind == "laya":
+        from .backends.laya import BUNDLE_SHA, PINNED_MODEL, LayaBackendError, validate_health
+        try:
+            validate_health(raw, PINNED_MODEL, BUNDLE_SHA)
+        except LayaBackendError as exc:
+            raise ManagementError(exc.code, 502) from None
+        return [m for m in raw["loaded"] if compatible(kind, m)]
+    if kind == "jev" and "models" not in raw and isinstance(raw.get("data"), list):
+        raise ManagementError("llm_catalog_in_decision", 422)
+    field, name = ("models", "name") if kind == "jev" else ("data", "id")
+    rows = raw.get(field)
+    if not isinstance(rows, list) or len(rows) > 4096:
+        raise ManagementError("invalid_model_catalog", 502)
+    names = []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get(name), str) or not re.fullmatch(r"[!-~]{1,200}", row[name]):
+            raise ManagementError("invalid_model_catalog", 502)
+        if compatible(kind, row[name]):
+            names.append(row[name])
+    if rows and not names:
+        raise ManagementError("no_compatible_model", 422)
+    return list(dict.fromkeys(names))
+
+
+def detect_decision(url, key):
+    try:
+        service_url(url)
+    except ValueError:
+        reject("invalid_service_url")
+    deadline = time.monotonic() + MS / 1000
+    s = {"url": url, "auth": "bearer" if key else "none", "kind": "jev"}
+    try:
+        models = discover(s, key, deadline=deadline)
+    except ManagementError as exc:
+        if exc.code not in {"http_404", "http_405"}:
+            raise
+    else:
+        if not key:
+            reject("missing_or_invalid_secret")
+        return "jev", models
+    s["kind"] = "laya"
+    try:
+        return "laya", discover(s, key, deadline=deadline)
+    except ManagementError as exc:
+        if exc.code in {"http_404", "http_405"}:
+            raise ManagementError("decision_catalog_missing", 422) from None
+        raise
 
 
 def latency(ok, elapsed, error):
