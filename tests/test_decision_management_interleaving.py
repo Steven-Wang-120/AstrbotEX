@@ -87,12 +87,13 @@ class DecisionManagementInterleavingTests(http_fixture.ManagementHTTPFixture, un
         def factory(deployment):
             return OwnedLayaService(deployment, process_factory=processes,
                 probe_factory=ProbeFixture, warmup=warmup)
+        self.post_error = 'deadline_exceeded'
         def transport(manager, generation):
             def request(method, path, body, deadline, cancel, max_bytes):
                 if method == 'GET':
                     return laya_fixture.reply(laya_fixture.health())
                 self.post_calls.append({'generation': generation, 'body': body})
-                raise LayaBackendError('deadline_exceeded')
+                raise LayaBackendError(self.post_error)
             return request
         settings = ManagementSettings(laya_deployment=deployment, allow_test_execution=True,
             test_isolation=True, laya_service_factory=factory, laya_transport_factory=transport)
@@ -186,7 +187,24 @@ class DecisionManagementInterleavingTests(http_fixture.ManagementHTTPFixture, un
             release.set()
         self.assert_idle()
 
-    def test_post_timeout_quarantine_crosses_instances_and_http_recovery_requires_new_goal(self):
+    def test_ordinary_inference_timeout_does_not_quarantine_or_dispatch(self):
+        owner = self.actor()
+        self.laya_config()
+        self.assertEqual(self.operation(self.begin('/service/start'))['state'], 'succeeded')
+        self.assertEqual(self.operation(self.begin('/mode', {'mode': 'execute'}))['state'], 'succeeded')
+        service = self.server.decision_service
+        service.submit_goal(goal_fixture.goal_payload(service.goals, 1))
+        self.assertTrue(decision_fixture.wait_for(lambda: bool(self.post_calls) and
+                                                  bool(service.status()['decisions'])))
+        self.assertFalse(self.server.decision_management.laya.status()['restart_required'])
+        self.assertEqual(self.operation(self.begin('/stop'))['state'], 'succeeded')
+        self.assertEqual(owner.commands, [])
+        self.assertEqual(self.server.action_ledger.list_commands().result(1), ())
+
+    def test_post_transport_failure_quarantine_crosses_instances_and_http_recovery_requires_new_goal(self):
+        # Ordinary inference timeouts are retryable in the ranked router.
+        # Ambiguous transport failures still quarantine this service generation.
+        self.post_error = 'transport_failure'
         owner = self.actor()
         self.laya_config()
         self.assertEqual(self.operation(self.begin('/service/start'))['state'], 'succeeded')

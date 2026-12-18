@@ -1,5 +1,7 @@
 """JetMax uses the same actor, goal, dispatcher and ledger authorities as other EX owners."""
 import json
+import os
+import threading
 from pathlib import Path
 
 from astrbot_ex.core.actions.ledger import OwnerBinding
@@ -46,34 +48,73 @@ class Runtime:
         self.decision = server.decision_service
         self.registry = server.controller.runtime.registry
         self.ledger = server.action_ledger
+        self._catalog_lock = threading.Lock()
+        self._cached_catalog = None
+        self.fixed_wrist_source = None
+        config = self.data_root / "profiles/default/jetmax_real.json"
+        if config.is_file() and "fixed_wrist" in read_json(config):
+            from astrbot_ex.fixed_wrist.bridge import ReadingSource
+            self.fixed_wrist_source = ReadingSource(self.data_root / "fixed_wrist", read_json(config)["fixed_wrist"])
         self.observations = LiveObservations(self.read_worldstate)
+        if self.fixed_wrist_source:
+            self.observations.fixed_wrist_age_ms = self.fixed_wrist_source.max_age_ms
+            self.observations.decision_frames = self.decision.observations
 
     def read_worldstate(self):
         slot = self.registry.get("worldstate")
         if slot and slot.runtime_started and slot.has_method("capture_observation"):
             # The store copies frames and summary under one lock. No actor wait under dispatch locks.
-            return slot.plugin.capture_observation()
+            reading = slot.plugin.capture_observation()
+            return self.fixed_wrist_source.merge(reading) if self.fixed_wrist_source else reading
         return None
 
     def catalog(self):
         default = DEFAULT_ROOT / "real_profile.json"
         path = self.data_root / "profiles/default/jetmax_real.json"
-        profile = read_json(path if path.is_file() else default)
-        if profile.get("sensor_origin") != "real" or profile.get("group", "C") not in ("A", "C"):
-            raise ValueError("invalid_real_profile")
+        profile_path = path if path.is_file() else default
         declared = []
         for reference in sorted((DEFAULT_ROOT / "manifests").glob("*.json")):
             record = self.server.local_plugins.records.get(reference.stem)
             actual = record.root / "plugin.json" if record else self.data_root / "plugins/control" / reference.stem / "plugin.json"
             declared.append(actual if record or actual.is_file() else reference)
-        return Registry.load(manifests=declared).freeze(profile)
+        # Watch directory entries as well as each loaded file. A replacement,
+        # in-place edit, deletion or plugin/profile switch invalidates the cache.
+        roots = (profile_path, *declared)
+        def signature(paths):
+            result = []
+            for dependency in paths:
+                try:
+                    st = os.stat(dependency)
+                except FileNotFoundError:
+                    result.append(None)
+                else:
+                    result.append((st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns, st.st_mtime_ns))
+            return result
 
-    def project(self, catalog, identity):
+        with self._catalog_lock:
+            if self._cached_catalog:
+                old_roots, dependencies, previous, cached = self._cached_catalog
+                if roots == old_roots and signature(dependencies) == previous:
+                    return cached
+            dependencies = tuple({DEFAULT_ROOT, *DEFAULT_ROOT.rglob("*"), *roots})
+            before = signature(dependencies)
+            profile = read_json(profile_path)
+            if profile.get("sensor_origin") != "real" or profile.get("group", "C") not in ("A", "C"):
+                raise ValueError("invalid_real_profile")
+            catalog = Registry.load(manifests=declared).freeze(profile)
+            if signature(dependencies) != before:
+                raise ValueError("catalog_changed_during_load")
+            self._cached_catalog = (roots, dependencies, before, catalog)
+            return catalog
+
+    def project(self, catalog, identity, *, action_id=None):
         actions = catalog.actions
         facts = {}
         capabilities = self.server.capability_catalog.snapshot()
         sdk_actions = set()
         for aid, action in actions.items():
+            if action_id is not None and aid != action_id:
+                continue
             owner = action["owner_plugin"]
             slot = self.registry.get(owner)
             if not slot or not slot.enabled or not slot.has_method("jetmax_port_facts"):
@@ -88,8 +129,13 @@ class Runtime:
         journal_ready = not (health.blocked or health.faulted or health.closed)
         gate = journal_ready and self.decision.mode == "execute" and self.server.action_service.control_mode == "decision"
         result = catalog.project(identity, catalog.profile.get("group", "C"), execution_gate=gate,
-                                 profile_ready=True, runtime=facts, capabilities=capabilities)
+                                 profile_ready=True, runtime=facts, capabilities=capabilities, action_id_filter=action_id)
+        locked = getattr(getattr(self.server, "action_dispatcher", None), "locked_resources", frozenset())
         for entry in result["actions"]:
+            denied = locked.intersection(actions[entry["action_id"]]["resources"])
+            if denied:
+                entry["readiness"]["blocked_reasons"].extend("resource_locked:" + r for r in sorted(denied))
+                entry["readiness"]["permitted"] = False
             if not journal_ready:
                 entry["readiness"]["blocked_reasons"].append("segment_journal_unavailable")
             if entry["action_id"] not in sdk_actions:

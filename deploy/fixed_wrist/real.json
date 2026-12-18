@@ -1,0 +1,262 @@
+{
+  "sensor_origin": "real",
+  "vision_annotations_ready": true,
+  "camera_to_base": {
+    "kind": "turntable",
+    "transform": "fixed_wrist.T_turntable_rgb",
+    "axis": "arm_base"
+  },
+  "calibrated_workspace": {
+    "bounds": "fixed_wrist.tcp_box_m",
+    "support": "fixed_wrist.table_plane"
+  },
+  "action_limits": {
+    "jetmax_basic_actions.approach.v1": {
+      "clearance_m": [
+        0.01,
+        0.15
+      ],
+      "timeout_ms": [
+        1,
+        60000
+      ]
+    },
+    "jetmax_basic_actions.grasp.v1": {
+      "target_grip_deg": [
+        10,
+        83
+      ],
+      "timeout_ms": [
+        1,
+        60000
+      ]
+    },
+    "jetmax_basic_actions.place.v1": {
+      "release_deg": [
+        10,
+        10
+      ]
+    }
+  },
+  "fixed_wrist": {
+    "mode": "observe",
+    "camera_serial": "CV2TC510009H",
+    "wrist_device": "/dev/v4l/by-id/usb-icSpring_icspring_camera-video-index0",
+    "driver_limits": {
+      "arm_base": [
+        35,
+        970
+      ],
+      "arm_shoulder": [
+        224,
+        668
+      ],
+      "arm_elbow": [
+        472,
+        668
+      ],
+      "gripper": [
+        10,
+        83
+      ]
+    },
+    "T_turntable_rgb": [
+      [
+        0.001908779868097718,
+        -0.15713710578849355,
+        0.9875749523675809,
+        -0.0013979345580496644
+      ],
+      [
+        -0.009880084608456881,
+        0.987525584979455,
+        0.15714834691817053,
+        -0.04611361462173763
+      ],
+      [
+        -0.9999493689620208,
+        -0.01005728568748672,
+        0.000332441055521826,
+        0.1305582633565555
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "T_tcp_wrist": null,
+    "wrist_intrinsics": null,
+    "table_plane": [
+      -0.00512218559037201,
+      -0.0009166845628890949,
+      0.9999864613604477,
+      0.0
+    ],
+    "geometry": {
+      "base_height": 0.0844,
+      "shoulder_radius": 0.00814,
+      "upper_arm": 0.1284,
+      "forearm": 0.138,
+      "tcp_radial": 0.0157,
+      "tcp_down": 0.0853
+    },
+    "raw_at_zero": [
+      504.1666666666667,
+      495.3606469215655,
+      468.07000588128676
+    ],
+    "raw_per_rad": [
+      243.416994316737,
+      -234.53024829409696,
+      252.46412282355323
+    ],
+    "transit_raw_box": [
+      [
+        35,
+        970
+      ],
+      [
+        224,
+        668
+      ],
+      [
+        472,
+        668
+      ]
+    ],
+    "tcp_box_m": [
+      [
+        0.1,
+        0.3
+      ],
+      [
+        -0.18,
+        0.18
+      ],
+      [
+        0.022,
+        0.24
+      ]
+    ],
+    "tool_below_tcp_m": 0.012,
+    "clearance_margin_m": 0.01,
+    "surface_error_m": 0.008,
+    "pad_overlap_margin_m": 0.012,
+    "holdout_error_m": 0.004,
+    "pad_size_m": [
+      0.042,
+      0.00558,
+      0.012
+    ],
+    "gap_px_mm": null,
+    "close_deg_mm": [
+      [
+        10,
+        152.0
+      ],
+      [
+        30,
+        127.5
+      ],
+      [
+        45,
+        99.0
+      ],
+      [
+        57,
+        84.0
+      ],
+      [
+        75,
+        36.0
+      ],
+      [
+        83,
+        23.0
+      ]
+    ],
+    "open_deg_mm": null,
+    "step_mm": 6.0,
+    "preload_mm": 5.0,
+    "prelift_m": 0.015,
+    "lift_m": 0.03,
+    "hold_s": 2.0,
+    "pressure_timeout_s": 60.0,
+    "duration_ms": 4000,
+    "settle_raw": 8,
+    "fixture_id": "jetmax_real_table_front_v1",
+    "profile_evidence_sha256": "aaa098525fc662eb7e0626b3e77d7aa5f2bf26a26263263c31be04fa5529c7ce",
+    "preview_clearance_m": 0.065,
+    "max_wrist_correction_m": null,
+    "max_camera_skew_ms": null,
+    "gap_error_mm": null,
+    "max_slip_m": 0.01,
+    "release_deg": 10,
+    "capture_timing_verified": false,
+    "wrist_header_frame": "astrex_usb_camera_optical",
+    "base_header_frame": "gemini305_CV2TC510009H_rgb_optical",
+    "aligned_depth_topic": "/jetmax_real/gemini305/fixed_wrist/aligned_z_m",
+    "aligned_depth_frame": "gemini305_CV2TC510009H_rgb_optical",
+    "driver_config_sha256": "8153f0510d806f2a98ef24985aba960fe3909b3d9062c611c0e995a1ff3a0622",
+    "model_hashes": {
+      "task": "0e9a3714827d3414fb33322b8a2c23e72f65180470d4585e277d89324d1f7188",
+      "pads": "5f2bf2b3ec632ef6c9a08693dd0aa6f1bbc5f6b20c4afb14db36bc40b5ae6a1c",
+      "general": "a7cd8f929e1903d78a12a48efecab430209f18dc46cb96c3599a5980c63c423c"
+    },
+    "base_info_topic": "/jetmax_real/gemini305/fixed_wrist/camera_info",
+    "base_rgb_topic": "/jetmax_real/gemini305/fixed_wrist/rgb/compressed",
+    "return_tcp_z_m": 0.06,
+    "pad_axis_tcp": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "wrist_rgb_topic": "/camera/color/image_raw/compressed",
+    "keepout_boxes_m": [],
+    "link_radii_m": [
+      0.022,
+      0.022,
+      0.03
+    ],
+    "vision_mode": "auto",
+    "max_frame_age_ms": 1000,
+    "depth_bias_m": 0.003,
+    "mask_erode_px": 2,
+    "max_pwm_close_deg": 83,
+    "require_closing_gap_check": false,
+    "observe_surface_error_m": 0.008,
+    "auto_open_before_approach": true,
+    "planner_host": "onboard",
+    "target_geometry": "rgbd",
+    "contact_extra_deg": 1,
+    "axis_tolerance_raw": [
+      5,
+      7,
+      7
+    ]
+  },
+  "workspace_camera_id": "camera1",
+  "action_defaults": {
+    "jetmax_basic_actions.approach.v1": {
+      "approach_mode": "calibrated_pose",
+      "clearance_m": 0.065,
+      "timeout_ms": 55000
+    },
+    "jetmax_basic_actions.grasp.v1": {
+      "target_grip_deg": 83,
+      "lift_profile_ref": "table",
+      "timeout_ms": 60000
+    },
+    "jetmax_basic_actions.place.v1": {
+      "release_deg": 10
+    }
+  },
+  "lift_profiles": {
+    "table": [
+      0.015,
+      0.03
+    ]
+  }
+}

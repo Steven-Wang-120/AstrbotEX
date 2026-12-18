@@ -203,9 +203,14 @@ class ObservationStore:
                 elapsed = now - old["received_monotonic_ns"]
                 if elapsed < 0:
                     raise RuntimeError("request_observation_future_receive_time")
-                # Envelope age may already include time before snapshot assembly;
-                # retaining it plus receive elapsed is intentionally conservative.
-                age = old["age_ms"] + elapsed / 1_000_000
+                # snapshot() has already added the time between ingest and snapshot.
+                # Use the immutable ingest age for this exact exposure. For a
+                # superseded exposure retain the conservative historical bound.
+                frame = self._frames.get(old["source_id"])
+                initial_age = old["age_ms"]
+                if frame is not None and json.loads(frame.envelope_json)["observation_id"] == old["observation_id"]:
+                    initial_age = frame.initial_age_ms
+                age = initial_age + elapsed / 1_000_000
                 if age > spec["max_age_ms"]:
                     raise RuntimeError("request_observation_expired")
                 item = {**old, "age_ms": age}

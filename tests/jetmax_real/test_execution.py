@@ -54,7 +54,7 @@ class Harness:
         self.dispatches = []
         self.runtime = SimpleNamespace(catalog=lambda:self.cat, observations=self.obs, registry={},
             decision=SimpleNamespace(backend=Model({"action_id":ARM,"params":PARAMS})),
-            project=lambda c,i:dict(execution_gate=self.gate, group=self.group,
+            project=lambda c,i,**kwargs:dict(execution_gate=self.gate, group=self.group,
                 actions=[dict(action_id=ARM,readiness={"permitted":self.gate})]),
             facts=lambda exe:self.ledger.step_facts(exe,"goal-"+exe).result(1),
             cancel=lambda *args:None, start=self.start)

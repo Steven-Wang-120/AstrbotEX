@@ -184,7 +184,7 @@
           "target_deg": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 89
+            "maximum": 90
           },
           "delta_deg": {
             "type": "integer",

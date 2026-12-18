@@ -36,6 +36,7 @@ class ExecutionAdapter:
         self.lock = threading.RLock()
         self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="jetmax-step")
         self.active = {}
+        self.fixed_wrist_handoffs = {}
         self.closed = False
         with closing(self.db()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS steps(
@@ -191,7 +192,12 @@ class ExecutionAdapter:
             backend = self.runtime.decision.backend
             if not hasattr(backend,"epoch"):
                 raise ValueError("model_backend_unavailable")
-            work = JetMaxStep.capture(catalog,backend,self.runtime.observations,group)
+            work = JetMaxStep.capture(catalog, backend, self.runtime.observations, group, text=text)
+            if ("fixed_wrist" in (catalog.profile or {}) and (text.strip() in ("接近基座相机的方块", "抓取基座相机的方块") or text.strip().startswith("放回 "))
+                    and getattr(backend, "structured_only", False)):
+                from astrbot_ex.fixed_wrist.binding import decorate
+                decorate(work.reading, self.runtime.decision.observations, publish=True,
+                         max_age_ms=self.runtime.fixed_wrist_source.max_age_ms)
             result = work.bind(text)
             with self.lock:
                 if self.closed or execution not in self.active:
@@ -206,9 +212,10 @@ class ExecutionAdapter:
                     if self.closed or execution not in self.active or self.runtime.decision.backend is not backend or work.epoch != backend.epoch:
                         raise ValueError("backend_changed")
                     live_catalog = self.runtime.catalog()
-                    if live_catalog.versions != catalog.versions:
+                    if live_catalog is not catalog and live_catalog.versions != catalog.versions:
                         raise ValueError("owner_contract_changed")
-                    row = next(r for r in self.runtime.project(catalog,identity)["actions"] if r["action_id"] == action)
+                    projection = self.runtime.project(catalog, identity, action_id=action)
+                    row = next(r for r in projection["actions"] if r["action_id"] == action)
                     if not row["readiness"]["permitted"]:
                         raise ValueError("execution_not_authorized")
                     work.binder_recheck(result)
@@ -342,9 +349,22 @@ class ExecutionAdapter:
                     camera_port = "camera" if camera == "camera1" else "camera2"
                     for port in (camera_port,"joint_base","joint_shoulder","joint_elbow","joint_gripper"):
                         self.runtime.observations.check_source(sample,port,stamp)
-            return dict(catalog=work.catalog,observations=self.runtime.observations,scope=json.loads(row["scope"]),
+            observations = self.runtime.observations
+            vision = getattr(self, "annotated_vision", None)
+            if owner == "jetmax_basic_actions" and "fixed_wrist" in (work.catalog.profile or {}):
+                from astrbot_ex.fixed_wrist.control import FixedWrist
+                from .fixed_wrist.segment import SegmentObservations
+                from .core.actions.ledger import OwnerBinding
+                dispatcher = self.runtime.server.action_service.dispatcher
+                owner_binding = OwnerBinding(owner, command["plugin_generation"])
+                def pin(port, stamp):
+                    dispatcher.record_segment_frame(command["command_id"], owner_binding, port, stamp,
+                                                    max_age_ms=observations.max_age_ms)
+                observations = SegmentObservations(observations, work.reading, pin, work.catalog.profile["fixed_wrist"])
+                vision = FixedWrist(work.catalog.profile, work.reading, self.fixed_wrist_handoffs)
+            return dict(catalog=work.catalog,observations=observations,scope=json.loads(row["scope"]),
                         step=info["current_step_ref"],execution=execution,group=info["group"],archive=self.archive,
-                        record_stop=record_stop,check_handoff=check_handoff,vision=getattr(self,"annotated_vision",None))
+                        record_stop=record_stop,check_handoff=check_handoff,vision=vision)
 
     def verify(self, execution, work, binding, physical):
         try:

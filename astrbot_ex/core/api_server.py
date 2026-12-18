@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from astrbot_ex import jetmax_permissions
 from astrbot_ex.worldstate import api as worldstate_api
 from astrbot_ex.worldstate.service import Worldstate
 from astrbot_ex.core.astrbot_bridge import AstrBotBridge
@@ -184,6 +185,8 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         if self.server.decision_management.handle_http(self):
             return
         path = self._path()
+        if jetmax_permissions.management(self, 'GET'):
+            return
         if worldstate_api.management(self, 'GET') or self._voice_api(path, 'GET'):
             return
         backup_filename = self._match_backup_filename(path)
@@ -413,6 +416,8 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         if not self._authorize_http():
             return
         if self.server.decision_management.handle_http(self):
+            return
+        if jetmax_permissions.management(self, 'POST'):
             return
         if worldstate_api.management(self, 'POST'):
             return
@@ -1548,6 +1553,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
     server.decision_service = decision_service
     server.decision_management = decision_management
     server.action_dispatcher = dispatcher
+    server.joint_permissions = jetmax_permissions.JointPermissions(dispatcher)
     server.action_ledger = ledger
     server.capability_catalog = catalog
     server.interaction_core = interaction_core

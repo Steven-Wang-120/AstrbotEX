@@ -218,6 +218,7 @@ function parseHash() {
   }
   if (parts[0] === "connections") return { page: "connections" };
   if (parts[0] === "decision") return { page: "decision" };
+  if (parts[0] === "machine") return { page: "machine" };
   if (parts[0] === "worldstate") return { page: "worldstate" };
   if (parts[0] === "actions") return { page: "actions" };
   if (parts[0] === "environments") return { page: "environments" };
@@ -233,6 +234,7 @@ function writeHash(push = false) {
   if (state.activePage === "plugins") hash = `#/plugins/${state.activePluginTab}`;
   else if (state.activePage === "connections") hash = "#/connections";
   else if (state.activePage === "decision") hash = "#/decision";
+  else if (state.activePage === "machine") hash = "#/machine";
   else if (state.activePage === "worldstate") hash = "#/worldstate";
   else if (state.activePage === "actions") hash = "#/actions";
   else if (state.activePage === "environments") hash = "#/environments";
@@ -270,6 +272,7 @@ function switchPage(page, options = {}) {
   if (fab) fab.hidden = page !== "plugins";
   if (page === "decision") window.DecisionPage?.enter();
   if (page === "actions") window.ActionsPage?.enter();
+  if (page === "machine") window.MachinePage?.enter();
   if (page === "worldstate") window.WorldstatePage.enter();
   if (page === "plugins") renderPluginGrid();
   if (page === "logs") renderEvents();
@@ -1810,6 +1813,7 @@ function bindActions() {
 
 async function applyRoute(route) {
   if (route.page === "decision") { switchPage("decision", { silent: true }); return; }
+  if (route.page === "machine") { switchPage("machine", { silent: true }); return; }
   if (route.page === "worldstate") { switchPage("worldstate", { silent: true }); return; }
   if (route.page === "actions") { switchPage("actions", { silent: true }); return; }
   if (route.page === "connection" && route.connectionId) {

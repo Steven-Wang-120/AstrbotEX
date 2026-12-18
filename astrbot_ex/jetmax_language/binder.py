@@ -56,9 +56,8 @@ class JetMaxBinder:
     def _request(self, reading, epoch, payload, instruction, schema):
         if getattr(self.backend, "structured_only", False):
             raise StepProblem("unsupported", "structured_action_required")
-        model_name = self.backend.config.model.casefold().rsplit("/", 1)[-1]
-        if model_name != "qwen3-vl-8b-instruct":
-            raise StepProblem("rejected", "wrong_jetmax_model")
+        if not callable(getattr(self.backend, "request_step_json", None)):
+            raise StepProblem("unsupported", "jetmax_step_json_required")
         data = reading.as_dict()
         lost = data.get("missing_images", {})
         if any(why != "no_fresh_rgb" for why in lost.values()):
@@ -92,7 +91,7 @@ class JetMaxBinder:
         check()
         return reply, refs
 
-    def bind(self, step_text, reading, *, structured_action=None, expected_epoch=None):
+    def bind(self, step_text, reading, *, structured_action=None, expected_epoch=None, refresh_absolute=None):
         epoch = self.backend.epoch if expected_epoch is None else expected_epoch
         action_id = None
         try:
@@ -101,7 +100,42 @@ class JetMaxBinder:
                 raise StepProblem("need_intent", "single_step_text_required")
             check_step_text(step_text)
             actions = self.catalog.actions
-            if structured_action is not None:
+            selection = None
+            if (structured_action is None and refresh_absolute is None
+                    and (self.catalog.profile or {}).get("fixed_wrist", {}).get("target_geometry") == "rgbd"
+                    and (getattr(self.backend, "structured_only", False)
+                         or (callable(getattr(self.backend, "request_step_json", None))
+                             and reading.snapshot.get("fixed_wrist", {}).get("camera1", {}).get("validated_exposure")))):
+                from .pick_target import select_action
+                selection = select_action(self, step_text, reading, epoch)
+                if selection:
+                    reading, candidate, refs = selection
+                    self.selected_reading = reading
+            if (not selection and structured_action is None and getattr(self.backend, "structured_only", False)
+                    and "fixed_wrist" in (self.catalog.profile or {})):
+                profile = self.catalog.profile
+                region = profile["fixed_wrist"].get("fixture_id")
+                phrases = {} if profile["fixed_wrist"].get("target_geometry") == "rgbd" else {
+                    "接近基座相机的方块": "approach", "抓取基座相机的方块": "grasp"}
+                if region:
+                    phrases["放回 " + region] = "place"
+                stage = phrases.get(step_text.strip())
+                if not stage:
+                    raise StepProblem("need_intent", "unknown_fixed_wrist_instruction")
+                aid = "jetmax_basic_actions." + stage + ".v1"
+                params = dict(profile.get("action_defaults", {}).get(aid, {}))
+                if stage == "place":
+                    params["destination_region_ref"] = region
+                else:
+                    front = reading.snapshot.get("cameras", {}).get("camera1", {})
+                    matches = [obj for obj in front.get("objects", []) if obj.get("label") == "方块"]
+                    if len(matches) != 1:
+                        raise StepProblem("need_intent" if matches else "wait_observation", "unique_block_required")
+                    params["target_ref"] = matches[0]["target_ref"]
+                structured_action = {"action_id": aid, "params": params}
+            if selection:
+                pass  # Candidate is bound to local defaults and a revalidated measured object.
+            elif structured_action is not None:
                 if not getattr(self.backend, "structured_only", False):
                     raise StepProblem("rejected", "structured_backend_required")
                 candidate, refs = structured_action, [{"source":"structured_action"}]
@@ -127,6 +161,10 @@ class JetMaxBinder:
             if not isinstance(action_id, str) or action_id not in actions:
                 raise StepProblem("unsupported", "unknown_action")
             entry = actions[action_id]
+            if (not selection and structured_action is None
+                    and (self.catalog.profile or {}).get("fixed_wrist", {}).get("target_geometry") == "rgbd"
+                    and action_id in {"jetmax_basic_actions." + key + ".v1" for key in ("approach", "grasp", "place")}):
+                raise StepProblem("need_intent", "explicit_scene_decision_required")
             params = candidate["params"]
             if not isinstance(params, dict):
                 raise StepProblem("rejected", "invalid_action_params")
@@ -138,11 +176,13 @@ class JetMaxBinder:
             if not entry["manifest_verified"]:
                 raise StepProblem("unsupported" if entry["manifest_reason"] == "owner_manifest_missing" else "rejected",
                                   entry["manifest_reason"])
-            if structured_action is None:
+            if structured_action is None and not selection:
                 check_named_joint(step_text, entry)
                 defaults = (self.catalog.profile or {}).get("action_defaults", {}).get(action_id, {})
                 refs.extend(ground_params(step_text, params, dict(entry["units"], delta_raw="raw"), defaults))
-            params, more_refs = self._validate(entry, copy.deepcopy(params), reading, step_text if structured_action is None else None)
+            if refresh_absolute is not None:
+                reading = refresh_absolute(entry, params)
+            params, more_refs = self._validate(entry, copy.deepcopy(params), reading, step_text if structured_action is None and not selection else None)
             self._identity(reading, epoch)
             result = binding_result(self.catalog, reading, "bound", action_id=action_id,
                                     params=params, evidence=[*refs, *more_refs])
@@ -162,6 +202,19 @@ class JetMaxBinder:
         profile = self.catalog.profile or {}
         snapshot = reading.snapshot
         need = set(entry["preconditions"])
+        if (profile.get("fixed_wrist", {}).get("target_geometry") == "rgbd"
+                and entry["owner_plugin"] == "jetmax_basic_actions"):
+            # Onboard grasp includes approach. The owner checks the selected 3-D
+            # point, plans the lift and verifies presence before lifting. A place
+            # needs the live grasp ticket and a newly checked return route.
+            if action_id == "jetmax_basic_actions.grasp.v1":
+                need -= {"same_target_aligned", "validated_lift_path"}
+                need.add("calibrated_workspace")
+            elif action_id == "jetmax_basic_actions.place.v1":
+                need -= {"held_object_evidence", "validated_release_path"}
+                sources_for_place = snapshot.get("fixed_wrist", {}).get("camera1")
+                if not sources_for_place or not sources_for_place.get("validated_exposure"):
+                    raise StepProblem("wait_observation", "exposure_unavailable")
         data = reading.as_dict()
         sources = set(data.get("policy", {}).get("required_sources", []))
         refs = []

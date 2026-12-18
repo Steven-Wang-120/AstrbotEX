@@ -9,6 +9,7 @@ from contextlib import closing
 
 from .backends.connection import bearer_headers, endpoint, open_connection, service_url
 from .config import ManagementError, SECRET_KEYS
+from .backends.openai_json import REASONING_EFFORTS
 
 MS = 20000
 MODES = ("decision", "llm")
@@ -56,6 +57,9 @@ def layout(store, cfg):
         data["sources"].append({"id": typ, "kind": typ, "name": NAMES[typ],
                                 "url": conn["base_url"], "ref": cfg[SECRET_KEYS[typ]],
                                 "auth": conn["auth_mode"], "legacy": True})
+        if typ == "openai_json":
+            data["sources"][-1].update(reasoning_effort=cfg[typ].get("reasoning_effort", "default"),
+                                       deadline_ms=cfg[typ]["deadline_ms"])
         if typ == "laya" and conn.get("mode") == "owned":
             data["sources"][-1]["owned"] = copy.deepcopy(cfg["laya"].get("deployment"))
         data["queues"][MODE[typ]].append({"source": typ, "model": conn["model"]})
@@ -99,6 +103,9 @@ def select_config(cfg, s, model):
     cfg.pop("model_router", None)
     kind = cfg["backend"] = s["kind"]
     cfg[SECRET_KEYS[kind]] = s["ref"]
+    if kind == "openai_json":
+        cfg[kind].update(reasoning_effort=s.get("reasoning_effort", "default"),
+                         deadline_ms=s.get("deadline_ms", MS))
     conn = cfg[kind]["service_connection"]
     if kind == "laya":
         conn["mode"] = "owned" if "owned" in s else "external"
@@ -119,6 +126,15 @@ def owned_config(cfg):
     return None
 
 
+def validate_inference(kind, settings):
+    if not ({"reasoning_effort", "deadline_ms"} & settings.keys()):
+        return
+    deadline = settings.get("deadline_ms", MS)
+    if (kind != "openai_json" or settings.get("reasoning_effort", "default") not in REASONING_EFFORTS
+            or type(deadline) is not int or not 100 <= deadline <= 120000):
+        reject("invalid_inference_options")
+
+
 def validate_layout(store, data):
     if (not isinstance(data, dict) or set(data) != {"mode","direct","sources","queues"} or
             data["mode"] not in MODES or type(data["direct"]) is not bool or
@@ -128,12 +144,13 @@ def validate_layout(store, data):
     ids = {}
     for s in data["sources"]:
         basic = {"id","kind","name","url","auth","ref"}
-        if (not isinstance(s, dict) or not basic <= set(s) <= basic | {"legacy","owned"} or
+        if (not isinstance(s, dict) or not basic <= set(s) <= basic | {"legacy","owned","reasoning_effort","deadline_ms"} or
                 s["kind"] not in MODE or not isinstance(s["id"], str) or
                 not re.fullmatch(r"[a-z0-9_]{1,64}", s["id"]) or s["id"] in ids or
                 not isinstance(s["name"], str) or not 1 <= len(s["name"].strip()) <= 80 or
                 s["auth"] not in ("none","bearer") or "owned" in s and s["id"] != "laya"):
             reject("invalid_model_source")
+        validate_inference(s["kind"], s)
         service_url(s["url"])
         if s["ref"] is not None:
             store.secrets._path(s["ref"])
@@ -183,12 +200,16 @@ def mutate(store, body):
             data["mode"] = args["mode"]
         elif op == "direct" and set(args) == {"enabled"} and type(args["enabled"]) is bool:
             data["direct"] = args["enabled"]
-        elif op in ("source", "edit") and set(args) == ({"kind", "name", "url", "key"} if op == "source" else {"id", "name", "url", "key"}):
+        elif op in ("source", "edit") and set(args) - {"reasoning_effort","deadline_ms"} == ({"kind", "name", "url", "key"} if op == "source" else {"id", "name", "url", "key"}):
             new = op == "source"
             if new and len(data["sources"]) >= MAX_SOURCES:
                 reject("too_many_sources")
             s = {} if new else source(data, args["id"])
             typ = args["kind"] if new else s["kind"]
+            validate_inference(typ, args)
+            for field in ("reasoning_effort", "deadline_ms"):
+                if field in args:
+                    s[field] = args[field]
             if typ not in MODE or not isinstance(args["name"], str) or not 1 <= len(args["name"].strip()) <= 80:
                 reject()
             url = args["url"]

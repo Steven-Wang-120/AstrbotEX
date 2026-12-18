@@ -178,6 +178,48 @@ class ViewsTest(unittest.TestCase):
                 self.ws.poll()
                 self.assertIsNone(inbox.take_latest())
 
+    def test_heartbeat_survives_slow_source_and_expires_unchanged_feedback(self):
+        import threading
+        gate = threading.Event()
+        entered = threading.Event()
+        def slow(*args):
+            entered.set()
+            gate.wait(2)
+            raise ValueError("late_source")
+        self.configure("independent", source("plugin:left:vision","frame_id"),
+                       source(self.right, "objects[].score", ttl=40))
+        with patch.object(self.ws, "_sample", side_effect=slow):
+            try:
+                self.publish("right", 1, .5)
+                self.ws.poll(heartbeat=True)
+                self.assertTrue(entered.wait(1))
+                topic = "worldstate.views.independent"
+                first = self.bus.get_latest(topic)
+                self.assertEqual(first.payload["sources"][1]["values"]["objects[].score"], [.5])
+                limit = time.monotonic() + .8
+                while time.monotonic() < limit:
+                    last = self.bus.get_latest(topic)
+                    if last.seq >= first.seq + 2:
+                        break
+                    time.sleep(.005)
+                self.assertGreaterEqual(last.seq, first.seq + 2)
+                self.assertEqual(last.payload["sources"][1]["reason"], "stale")
+                self.assertEqual(first.payload["sources"][1]["received_monotonic_ns"],
+                                 last.payload["sources"][1]["received_monotonic_ns"])
+            finally:
+                gate.set()
+
+    def test_servo_age_and_pwm_are_independent(self):
+        keys = ["ros:jetmax_joint_interfaces/msg/JointState:/axis/" + axis
+                for axis in ("arm_base", "arm_elbow", "gripper")]
+        with self.ws.poll_lock:
+            self.configure("joints", *(source(k, "joint") for k in keys))
+            for idx, key in enumerate(keys):
+                data = dict(joint=key.split("/")[-1], feedback_valid=idx == 0, receipt_age_ms=350 if not idx else None)
+                self.ws._record(key, ["driver"], (data,time.monotonic_ns(),1,None), "state")
+            self.assertEqual([r["reason"] for r in self.ws.read("joints")["sources"]],
+                             ["stale", "feedback_invalid", None])
+
     def test_saved_chinese_name_reloads_as_utf8(self):
         self.ws.change(0, dict(id="room", name="室内温度", consumers=["ex"],
                                sources=[source(self.left, "temperature")]))

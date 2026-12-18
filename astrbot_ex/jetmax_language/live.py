@@ -40,6 +40,9 @@ class LiveObservations:
             raise ObservationUnavailable("worldstate_unavailable")
         sample = LiveReading(copy.deepcopy(raw["snapshot"]), {}, dict(raw["received_monotonic_ns"]),
                              raw["session"], raw["generation"], policy or {})
+        if getattr(self, "decision_frames", None) is not None:
+            from astrbot_ex.fixed_wrist.binding import decorate
+            decorate(sample, self.decision_frames, max_age_ms=self.fixed_wrist_age_ms)
         if not include_images:
             return sample
         for camera, jpeg in raw["images"].items():
@@ -85,7 +88,18 @@ class LiveObservations:
             if reading.snapshot["sources"][port]["source_epoch"] != current.snapshot["sources"][port]["source_epoch"]:
                 raise ObservationUnavailable("source_epoch_changed:" + port)
         for target in target_refs:
-            resolve_target(current.snapshot, target, camera_id=target["camera_id"], source_epoch=target["source_epoch"])
+            args = dict(camera_id=target["camera_id"], source_epoch=target["source_epoch"])
+            if target["camera_id"] == "camera1" and reading.snapshot.get("fixed_wrist"):
+                original = resolve_target(reading.snapshot, target, **args)
+                if original.get("role") == "target" and "number" in original and "center_m" in original:
+                    from .pick_target import reidentify
+                    from .models import StepProblem
+                    try:
+                        reidentify(reading, current, original)
+                    except StepProblem as exc:
+                        raise ObservationUnavailable(exc.reason) from exc
+                    continue
+            resolve_target(current.snapshot, target, **args)
 
     def after(self, original, event_id, done_ns, required):
         if not event_id or type(done_ns) is not int or done_ns < 0 or not required:

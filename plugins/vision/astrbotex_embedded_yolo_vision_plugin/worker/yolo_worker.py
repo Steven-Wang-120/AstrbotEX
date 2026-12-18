@@ -28,6 +28,9 @@ def emit(kind: str, payload: dict[str, Any] | None = None, **fields: Any) -> Non
 
 
 def run(config: dict[str, Any]) -> int:
+    if config.get("runtime_mode") == "fixed_wrist_stdio":
+        from fixed_wrist import serve
+        return serve(config)
     weights = Path(str(config.get("weights", ""))).expanduser()
     if not str(weights):
         emit("worker_error", error="weights is required", exit_code=EXIT_CONFIG)

@@ -88,6 +88,16 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256
+              },
+              "track_session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "observation_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
               }
             },
             "required": [
@@ -134,9 +144,11 @@
         "cancel"
       ],
       "requires_runtime_state": [],
-      "requires_observations": [],
+      "requires_observations": [
+        "fixed_wrist_targets"
+      ],
       "danger": "high",
-      "max_duration_ms": 15000,
+      "max_duration_ms": 60000,
       "cancel_timeout_ms": 5000
     },
     {
@@ -174,6 +186,16 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256
+              },
+              "track_session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "observation_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
               }
             },
             "required": [
@@ -188,7 +210,7 @@
           "target_grip_deg": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 89
+            "maximum": 90
           },
           "lift_profile_ref": {
             "type": "string",
@@ -219,9 +241,11 @@
         "cancel"
       ],
       "requires_runtime_state": [],
-      "requires_observations": [],
+      "requires_observations": [
+        "fixed_wrist_targets"
+      ],
       "danger": "high",
-      "max_duration_ms": 15000,
+      "max_duration_ms": 60000,
       "cancel_timeout_ms": 5000
     },
     {
@@ -268,7 +292,7 @@
           "release_deg": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 89
+            "maximum": 90
           }
         },
         "required": [
@@ -289,7 +313,7 @@
       "requires_runtime_state": [],
       "requires_observations": [],
       "danger": "high",
-      "max_duration_ms": 15000,
+      "max_duration_ms": 60000,
       "cancel_timeout_ms": 5000
     }
   ],
@@ -468,11 +492,28 @@
               "jetmax.arm_shoulder",
               "jetmax.arm_elbow",
               "jetmax.gripper"
+            ],
+            "jetmax_basic_actions.approach.v1": [
+              "jetmax.arm_base",
+              "jetmax.arm_shoulder",
+              "jetmax.arm_elbow",
+              "jetmax.gripper"
             ]
           }
         }
       }
     ]
   },
-  "observation_guide": "guide.md"
+  "observation_guide": "guide.md",
+  "observation_sources": {
+    "fixed_wrist_targets": {
+      "topic": "jetmax_basic_actions.fixed_wrist_targets",
+      "max_age_ms": 1000,
+      "required_fields": [
+        "stream_id",
+        "frame_id",
+        "objects"
+      ]
+    }
+  }
 }

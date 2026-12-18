@@ -47,6 +47,23 @@ def _profile_blockers(entry, profile, group):
         reasons.append("profile_sensor_origin_unavailable")
     if entry["owner_plugin"] == "jetmax_basic_actions" and profile.get("vision_annotations_ready") is not True:
         reasons.append("vision_annotations_pending")
+    if entry["owner_plugin"] == "jetmax_basic_actions" and "fixed_wrist" in profile:
+        measured = profile["fixed_wrist"]
+        if not isinstance(measured, dict) or measured.get("mode") != "commissioned":
+            reasons.append("fixed_wrist_observe_only")
+        if isinstance(measured, dict):
+            from astrbot_ex.fixed_wrist import optional_fields
+            try:
+                optional = optional_fields(measured)
+                reasons.extend("measurement_pending:" + key for key, value in measured.items()
+                               if value is None and key not in optional)
+                if measured.get("mode") == "commissioned":
+                    from astrbot_ex.fixed_wrist.planner import Planner
+                    Planner(measured)
+            except (KeyError, TypeError, ValueError) as exc:
+                reasons.append("invalid_fixed_wrist:" + str(exc))
+        if entry["action_id"].split(".")[1] == "search":
+            reasons.append("fixed_wrist_search_unavailable")
     if entry["owner_plugin"] == "jetmax_navigation":
         if not isinstance(profile.get("chassis"),dict):
             reasons.append("chassis_calibration_missing")
@@ -60,6 +77,8 @@ def _profile_blockers(entry, profile, group):
     ranges = limits.get(entry["action_id"]) if isinstance(limits, dict) else None
     ranges = ranges if isinstance(ranges, dict) else {}
     for field, spec in _numeric_fields(entry["schema"]):
+        if field.startswith("destination_pose.") and profile.get("fixed_wrist", {}).get("fixture_id"):
+            continue  # Only the surveyed region is accepted by the fixed-wrist executor.
         if not _valid_range(ranges.get(field), spec):
             reasons.append("profile_range_unavailable:" + field)
     guards = entry["preconditions"]
@@ -216,7 +235,7 @@ class FrozenCatalog:
         return {"skill_ref": skill_ref, "catalog_version": catalog_version, **skill}
 
     def project(self, binding, group, *, execution_gate=False, profile_ready=False, runtime=None,
-                capabilities=None):
+                capabilities=None, action_id_filter=None):
         """Project trusted ConnectionManager identity, EX capabilities and per-action port evidence.
 
         capabilities is a CapabilityCatalog.snapshot(); runtime maps action IDs to
@@ -235,6 +254,8 @@ class FrozenCatalog:
             raise ValueError("invalid runtime proof")
         actions = []
         for action_id, entry in content["actions"].items():
+            if action_id_filter is not None and action_id_filter != action_id:
+                continue
             profile_blockers = (_profile_blockers(entry, content["profile"], group) if profile_ready
                                 else ["profile_unavailable"])
             status = _readiness(entry, runtime.get(action_id, {}), caps.get(entry["owner_plugin"]),
