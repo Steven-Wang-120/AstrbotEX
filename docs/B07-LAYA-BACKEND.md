@@ -124,9 +124,9 @@ v2 `health_probe()` 仅 readiness GET（owned 启动使用）；`probe()` 为固
 
 官方单 worker 与 admission/gate 不能证明所有取消场景的远端工作结束：客户端断连通常继续推理，ASGI 取消也可能先释放 gate 而 torch 线程继续。没有取消路由、请求 ID 或准确 busy 查询。
 
-最多一个在途调用/transport worker，迟到结果按 epoch 失效。`cancel/close` 仅取消本地等待，不声称 GPU 或物理动作已停。固定 deadline 覆盖准备、health、POST、解析与等待，无自动重试/回退。
+最多一个在途调用/transport worker，迟到结果按 epoch 失效。`cancel/close` 仅取消本地等待，不声称 GPU 或物理动作已停。固定 deadline 覆盖准备、health、POST、解析与等待。适配器本身不重试；管理页面配置的模型顺位由上层统一调度，每次 20,000 ms，普通超时最多三次。同一实例的本地请求尚未退出时不叠发，优先尝试独立备选。
 
-POST 尝试后 timeout/cancel/transport/响应校验不确定锁存 `restart_required`（remote_work_unresolved 语义），拒绝新决定。发送前失败不锁存；完整已知拒绝 `400/401/403/404/405/413/415/422/503` 不自动锁存，其余未知失败保守隔离。health、迟到结果、等待、重建客户端不能解除锁存。
+普通推理超时使本地调用失效，旧 worker 退出后允许再次调用；这不证明远端 GPU 已经停止。POST 尝试后显式 cancel/transport/响应校验不确定仍锁存 `restart_required`（remote_work_unresolved 语义），拒绝新决定。发送前失败不锁存；完整已知拒绝 `400/401/403/404/405/413/415/422/503` 不自动锁存，其余未知失败保守隔离。health、迟到结果、等待、重建客户端不能解除锁存。
 
 恢复先由 EX 停止入口取得同 operation_id 的 `state=proven`，disabled/空闲复核后关闭旧后端。owned 只终止并确认归属句柄退出，再固定身份启动、预热新代次、可信 `replace_backend()`。external 由服务所有者提供重启/更强完成证据，EX 不调用 owned start/stop 冒充恢复。恢复不重放旧 Goal/请求，仍需新授权和新 Goal。Actor StopEvidence 与模型进程退出证明不能互换。
 
