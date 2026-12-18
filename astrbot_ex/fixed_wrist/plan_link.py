@@ -97,6 +97,8 @@ def serve(plans):
 
 
 def checked_route(planner, raw, xyz, base, wrist):
+    if planner.p.get("planner_host") == "onboard":
+        return planner.route(raw, xyz)
     path = base.get("planner_socket")
     if not path or (wrist is not None and path != wrist.get("planner_socket")):
         raise ValueError("workstation_planner_unavailable")

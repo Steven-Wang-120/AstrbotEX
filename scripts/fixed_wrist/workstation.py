@@ -1,4 +1,4 @@
-"""Run the two pinned heads locally on Nano frames or a frozen replay manifest."""
+"""Run the pinned segmentation heads locally on Nano frames or a frozen replay manifest."""
 
 import argparse
 import base64

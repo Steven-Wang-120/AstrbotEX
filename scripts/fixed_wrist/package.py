@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from astrbot_ex.fixed_wrist import active_cameras, frame_age_ms
+from astrbot_ex.fixed_wrist import capture_cameras, frame_age_ms
 
 IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", "tests")
 
@@ -56,11 +56,16 @@ def assemble(args):
     shutil.copy2(cfg / "start-capture", nano)
     requirements = (ROOT / "requirements.txt").read_text()
     (nano / "requirements.txt").write_text(requirements.rstrip() + "\nPillow>=9.2\nnumpy>=1.21\n")
+    vision = args.control / "plugins/vision/jetmax_gemini_yolo"
+    shutil.copy2(vision / "requirements.txt", nano / "requirements-vision.txt")
+    shutil.copy2(vision / "ULTRALYTICS_LICENSE.txt", nano)
     shutil.copytree(ROOT / "dashboard", nano / "dashboard", ignore=IGNORE)
     data = nano / "data"
     profiles = data / "profiles/default"
     profiles.mkdir(parents=True)
     real = json.loads((cfg / "real.json").read_bytes())
+    if hashlib.sha256((cfg / "driver.yaml").read_bytes()).hexdigest() != real["fixed_wrist"]["driver_config_sha256"]:
+        raise ValueError("driver_config_hash_mismatch")
     limits = real["fixed_wrist"]["driver_limits"]
     for joint, bounds in limits.items():
         if joint == "gripper":
@@ -86,7 +91,7 @@ def assemble(args):
     bindings = json.loads((world / "bindings.example.json").read_bytes())
     profile = json.loads((cfg / "real.json").read_bytes())["fixed_wrist"]
     for key, row in bindings.items():
-        if key == "camera2" and key not in active_cameras(profile):
+        if key == "camera2" and key not in capture_cameras(profile):
             row["enabled"] = False
         elif key in ("camera", "camera2"):
             row["topic"] = profile[
@@ -111,6 +116,7 @@ def assemble(args):
     (nano / "deploy/fixed_wrist/basic.commissioned.json").write_text(
         json.dumps(basic_cfg, indent=2)
     )
+    (basic / "config.json").write_text(json.dumps(basic_cfg, indent=2) + "\n")
     primitive = data / "plugins/control/jetmax_joint/config.json"
     joint_cfg = json.loads(primitive.read_bytes())
     # Commission only the actions in this calibrated package. The EX dispatcher
@@ -138,12 +144,18 @@ def assemble(args):
     shutil.copytree(ROOT / worker, station / worker, ignore=IGNORE)
     (station / "weights").mkdir()
     config = json.loads((cfg / "workstation.json").read_bytes())
-    for head in ("pads", "task"):
+    for head in ("general", "pads", "task"):
         spec = config[head]
+        if spec["sha256"] != profile["model_hashes"][head]:
+            raise ValueError("profile_weight_mismatch:" + head)
         p = args.weights / spec["file"]
+        if not p.is_file():
+            raise ValueError(f"missing {head} segmentation weights: {p}")
         if hashlib.sha256(p.read_bytes()).hexdigest() != spec["sha256"]:
             raise ValueError("weight_hash_mismatch:" + head)
         shutil.copy2(p, station / "weights")
+    shutil.copytree(station / worker, nano / worker, ignore=IGNORE)
+    shutil.copytree(station / "weights", nano / "weights")
     for role in (nano, station):
         lines = [
             hashlib.sha256(p.read_bytes()).hexdigest() + "  " + str(p.relative_to(role))

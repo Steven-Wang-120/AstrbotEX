@@ -148,7 +148,7 @@
         "fixed_wrist_targets"
       ],
       "danger": "high",
-      "max_duration_ms": 15000,
+      "max_duration_ms": 60000,
       "cancel_timeout_ms": 5000
     },
     {
@@ -245,7 +245,7 @@
         "fixed_wrist_targets"
       ],
       "danger": "high",
-      "max_duration_ms": 15000,
+      "max_duration_ms": 60000,
       "cancel_timeout_ms": 5000
     },
     {
@@ -313,7 +313,7 @@
       "requires_runtime_state": [],
       "requires_observations": [],
       "danger": "high",
-      "max_duration_ms": 15000,
+      "max_duration_ms": 60000,
       "cancel_timeout_ms": 5000
     }
   ],
@@ -492,6 +492,12 @@
               "jetmax.arm_shoulder",
               "jetmax.arm_elbow",
               "jetmax.gripper"
+            ],
+            "jetmax_basic_actions.approach.v1": [
+              "jetmax.arm_base",
+              "jetmax.arm_shoulder",
+              "jetmax.arm_elbow",
+              "jetmax.gripper"
             ]
           }
         }
@@ -502,7 +508,7 @@
   "observation_sources": {
     "fixed_wrist_targets": {
       "topic": "jetmax_basic_actions.fixed_wrist_targets",
-      "max_age_ms": 200,
+      "max_age_ms": 1000,
       "required_fields": [
         "stream_id",
         "frame_id",

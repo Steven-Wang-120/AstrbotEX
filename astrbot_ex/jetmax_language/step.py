@@ -74,6 +74,8 @@ class JetMaxStep:
             model_input = replace(original, images={}, snapshot={})
         result = binder.bind(text, model_input, structured_action=structured_action, expected_epoch=self.epoch,
                              refresh_absolute=refresh if numeric else None)
+        if result["state"] == "bound" and hasattr(binder, "selected_reading"):
+            self.reading = binder.selected_reading
         if result["state"] == "bound" and fresh is not None:
             self.reading = fresh
         self.accepted = canonical(result) if result["state"] == "bound" else None

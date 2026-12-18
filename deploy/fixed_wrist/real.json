@@ -1,9 +1,43 @@
 {
   "sensor_origin": "real",
-  "vision_annotations_ready": false,
-  "camera_to_base": null,
-  "calibrated_workspace": null,
-  "action_limits": {},
+  "vision_annotations_ready": true,
+  "camera_to_base": {
+    "kind": "turntable",
+    "transform": "fixed_wrist.T_turntable_rgb",
+    "axis": "arm_base"
+  },
+  "calibrated_workspace": {
+    "bounds": "fixed_wrist.tcp_box_m",
+    "support": "fixed_wrist.table_plane"
+  },
+  "action_limits": {
+    "jetmax_basic_actions.approach.v1": {
+      "clearance_m": [
+        0.01,
+        0.15
+      ],
+      "timeout_ms": [
+        1,
+        60000
+      ]
+    },
+    "jetmax_basic_actions.grasp.v1": {
+      "target_grip_deg": [
+        10,
+        83
+      ],
+      "timeout_ms": [
+        1,
+        60000
+      ]
+    },
+    "jetmax_basic_actions.place.v1": {
+      "release_deg": [
+        10,
+        10
+      ]
+    }
+  },
   "fixed_wrist": {
     "mode": "observe",
     "camera_serial": "CV2TC510009H",
@@ -60,11 +94,6 @@
       0.9999864613604477,
       0.0
     ],
-    "block_size_m": [
-      0.084,
-      0.035,
-      0.084
-    ],
     "geometry": {
       "base_height": 0.0844,
       "shoulder_radius": 0.00814,
@@ -85,16 +114,16 @@
     ],
     "transit_raw_box": [
       [
-        345,
-        675
+        35,
+        970
       ],
       [
-        305,
-        450
+        224,
+        668
       ],
       [
         472,
-        600
+        668
       ]
     ],
     "tcp_box_m": [
@@ -154,7 +183,7 @@
     "prelift_m": 0.015,
     "lift_m": 0.03,
     "hold_s": 2.0,
-    "pressure_timeout_s": 25.0,
+    "pressure_timeout_s": 60.0,
     "duration_ms": 4000,
     "settle_raw": 8,
     "fixture_id": "jetmax_real_table_front_v1",
@@ -173,7 +202,8 @@
     "driver_config_sha256": "8153f0510d806f2a98ef24985aba960fe3909b3d9062c611c0e995a1ff3a0622",
     "model_hashes": {
       "task": "0e9a3714827d3414fb33322b8a2c23e72f65180470d4585e277d89324d1f7188",
-      "pads": "5f2bf2b3ec632ef6c9a08693dd0aa6f1bbc5f6b20c4afb14db36bc40b5ae6a1c"
+      "pads": "5f2bf2b3ec632ef6c9a08693dd0aa6f1bbc5f6b20c4afb14db36bc40b5ae6a1c",
+      "general": "a7cd8f929e1903d78a12a48efecab430209f18dc46cb96c3599a5980c63c423c"
     },
     "base_info_topic": "/jetmax_real/gemini305/fixed_wrist/camera_info",
     "base_rgb_topic": "/jetmax_real/gemini305/fixed_wrist/rgb/compressed",
@@ -190,14 +220,43 @@
       0.022,
       0.03
     ],
-    "vision_mode": "gemini_only",
+    "vision_mode": "auto",
     "max_frame_age_ms": 1000,
     "depth_bias_m": 0.003,
     "mask_erode_px": 2,
     "max_pwm_close_deg": 83,
     "require_closing_gap_check": false,
-    "target_shape": "box",
     "observe_surface_error_m": 0.008,
-    "auto_open_before_approach": true
+    "auto_open_before_approach": true,
+    "planner_host": "onboard",
+    "target_geometry": "rgbd",
+    "contact_extra_deg": 1,
+    "axis_tolerance_raw": [
+      5,
+      7,
+      7
+    ]
+  },
+  "workspace_camera_id": "camera1",
+  "action_defaults": {
+    "jetmax_basic_actions.approach.v1": {
+      "approach_mode": "calibrated_pose",
+      "clearance_m": 0.065,
+      "timeout_ms": 55000
+    },
+    "jetmax_basic_actions.grasp.v1": {
+      "target_grip_deg": 83,
+      "lift_profile_ref": "table",
+      "timeout_ms": 60000
+    },
+    "jetmax_basic_actions.place.v1": {
+      "release_deg": 10
+    }
+  },
+  "lift_profiles": {
+    "table": [
+      0.015,
+      0.03
+    ]
   }
 }

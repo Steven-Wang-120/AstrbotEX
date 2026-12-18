@@ -53,6 +53,16 @@ class JointPermissions:
 
 
 def management(handler, method):
+    if handler._path() == "/api/v1/ex/jetmax/machine":
+        from .fixed_wrist.machine import settings
+        try:
+            body = handler._read_json() if method == "POST" else None
+            if method == "POST" and not isinstance(body, dict):
+                raise ValueError("invalid_machine_settings")
+            handler._send_json(settings(handler.server, body))
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            handler._send_json(dict(ok=False, error=str(exc)), 409)
+        return True
     if handler._path() != PATH:
         return False
     server = handler.server

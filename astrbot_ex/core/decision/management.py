@@ -471,7 +471,7 @@ class DecisionManagement:
                 config = copy.deepcopy(config)
                 config["laya"].update(enabled=False, execution_enabled=False)
         backend_config = self.store.backend_config(name, config)
-        if ranked:
+        if ranked and name != "openai_json":
             backend_config = replace_config(backend_config, deadline_ms=20000,
                                             **({"max_retries": 0} if name == "jev" else {}))
         reference = config[SECRET_KEYS[name]]

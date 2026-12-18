@@ -5,10 +5,6 @@
   "task": {
     "file": "office-5cls.pt",
     "sha256": "0e9a3714827d3414fb33322b8a2c23e72f65180470d4585e277d89324d1f7188",
-    "classes": [
-      "sim_block",
-      "cube"
-    ],
     "imgsz": 416,
     "conf": 0.25,
     "iou": 0.45
@@ -20,6 +16,13 @@
       "gripper_left",
       "gripper_right"
     ],
+    "imgsz": 416,
+    "conf": 0.25,
+    "iou": 0.45
+  },
+  "general": {
+    "file": "yolov8n-seg.pt",
+    "sha256": "a7cd8f929e1903d78a12a48efecab430209f18dc46cb96c3599a5980c63c423c",
     "imgsz": 416,
     "conf": 0.25,
     "iou": 0.45

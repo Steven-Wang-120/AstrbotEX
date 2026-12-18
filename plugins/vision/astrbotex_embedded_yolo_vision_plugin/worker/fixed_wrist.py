@@ -17,17 +17,30 @@ import numpy as np
 from ultralytics import YOLO
 
 from packet_builder import normalized_detection
+from color_features import dominant_color
+
+
+def mask_iou(encoded, mask):
+    other = cv2.imdecode(np.frombuffer(base64.b64decode(encoded), np.uint8), 0) > 0
+    return np.count_nonzero(other & (mask > 0)) / max(1, np.count_nonzero(other | (mask > 0)))
+
+
+def overlap(a, b):
+    lo, hi = np.maximum(a[:2], b[:2]), np.minimum(a[2:], b[2:])
+    area = float(np.prod(np.maximum(0, hi - lo)))
+    return area / max(1, (a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - area)
 
 
 class StationDetector:
     def __init__(self, config):
         self.cache = OrderedDict()
-        self.single_camera = config.get("vision_mode") == "gemini_only"
-        self.previous_target = None
+        self.previous = {}
         self.max_track_gap_ns = config.get("max_frame_age_ms", 1000) * 1_000_000
         self.device = config["device"]
         self.heads = []
-        for name in ("task", "pads"):
+        for name in ("general", "task", "pads"):
+            if name == "general" and name not in config:
+                continue
             spec = config[name]
             path = Path(config["weights_dir"]) / spec["file"]
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -36,27 +49,23 @@ class StationDetector:
             self.heads.append((name, YOLO(str(path)), digest, spec))
 
     def associate_target(self, identity, objects, captured_ns):
-        # Detection indices are local to one image. Only continue an unambiguous
-        # track across overlapping boxes in the same optical stream.
-        targets = [o for o in objects if o["class_name"] in ("cube", "sim_block")]
-        previous, self.previous_target = self.previous_target, None
-        if len(targets) != 1:
-            return
-        row = targets[0]
-        box = np.asarray(row["bbox_xyxy"], dtype=float)
-        stream = (identity["source_epoch"], identity["stream_id"], row["class_name"])
-        key = uuid.uuid4().hex
-        if (previous is not None and previous[0] == stream
-                and 0 < captured_ns - previous[3] <= self.max_track_gap_ns):
-            old = previous[1]
-            overlap = np.maximum(0, np.minimum(box[2:], old[2:]) - np.maximum(box[:2], old[:2]))
-            intersection = float(np.prod(overlap))
-            union = np.prod(box[2:] - box[:2]) + np.prod(old[2:] - old[:2]) - intersection
-            if union > 0 and intersection / union >= 0.25:
-                key = previous[2]
-        self.previous_target = stream, box, key, captured_ns
-        row["track_id"] = key
-        row["target_ref"]["object_id"] = key
+        # Short-term continuity only. Reuse a track only on a mutual unique match.
+        stream = (identity["camera_id"], identity["source_epoch"], identity["stream_id"])
+        stamp, previous = self.previous.get(stream, (0, {}))
+        if not 0 < captured_ns - stamp <= self.max_track_gap_ns:
+            previous = {}
+        rows = [o for o in objects if o["role"] == "target"]
+        matches = [[key for key, box in previous.items() if overlap(box, row["bbox_xyxy"]) >= .35]
+                   for row in rows]
+        current = {}
+        for index, (row, keys) in enumerate(zip(rows, matches), 1):
+            key = (keys[0] if len(keys) == 1 and sum(keys[0] in m for m in matches) == 1
+                   else uuid.uuid4().hex)
+            row.update(number=index, track_id=key)
+            row["target_ref"]["object_id"] = key
+            current[key] = row["bbox_xyxy"]
+        self.previous = {k: v for k, v in self.previous.items() if k[0] != stream[0]}
+        self.previous[stream] = captured_ns, current
 
     def detect(self, request):
         identity = request["identity"]
@@ -104,7 +113,7 @@ class StationDetector:
                 zip(result.boxes, result.masks.data.cpu().numpy())
             ):
                 label = result.names[int(box.cls.item())]
-                if label not in spec["classes"]:
+                if head == "pads" and label not in spec["classes"]:
                     continue
                 if mask.shape != (h, w):
                     raise ValueError("mask_resolution_mismatch")
@@ -125,9 +134,19 @@ class StationDetector:
                     target_ref=dict(identity, object_id=obj),
                     mask_png=base64.b64encode(png).decode("ascii"),
                 )
+                row.update(role="pad" if head == "pads" else "target", model=head,
+                           color=dominant_color(frame, pixels))
+                # Keep both hypotheses for the same segmented item, never fuse by class alone.
+                if head == "task":
+                    duplicate = next((o for o in objects if o["model"] == "general"
+                                      and overlap(o["bbox_xyxy"], row["bbox_xyxy"]) >= .70
+                                      and mask_iou(o["mask_png"], pixels) >= .65), None)
+                    if duplicate is not None:
+                        duplicate.setdefault("alternatives", []).append(
+                            dict(model=head, class_name=label, confidence=row["confidence"]))
+                        continue
                 objects.append(row)
-        if self.single_camera and camera == "camera1":
-            self.associate_target(identity, objects, request.get("captured_ns", time.monotonic_ns()))
+        self.associate_target(identity, objects, request.get("captured_ns", time.monotonic_ns()))
         reply = dict(
             identity=identity,
             sha256=image_hash,

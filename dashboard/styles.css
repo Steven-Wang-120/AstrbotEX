@@ -1987,3 +1987,32 @@ body {
 .joint-list button:disabled { cursor: default; opacity: .7; }
 #jointNotice { color: var(--warn); font-size: 13px; margin: 10px 0 0; }
 #jointNotice:empty { display: none; }
+
+/* JetMax hardware profile */
+#machineNav[hidden], #machineSettings[hidden] { display: none; }
+#page-machine { max-width: 1150px; }
+#page-machine .page-head, .machine-heading, .machine-footer, #machineSettings label {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px;
+}
+#page-machine .page-head a, #machineCount, .machine-row .is-online { color: var(--accent); font-weight: 600; }
+#page-machine h1, #machineSettings h2 { margin: 0; }
+#machineSettings h2 { font-size: 17px; }
+#page-machine p, .machine-footer { font-size: 13px; color: var(--ink-2); line-height: 1.6; margin: 12px 0; }
+#page-machine .machine-kicker { color: var(--accent); letter-spacing: .14em; font: 12px var(--font-mono); }
+#machineSettings { display: grid; gap: 16px; }
+#machineSettings .panel { padding: 22px; min-width: 0; }
+#machineSettings label, .machine-row { border-top: 1px solid var(--line-soft); padding: 12px 0; font-size: 14px; }
+#machineSettings h2, .machine-heading { margin-bottom: 12px; }
+.machine-heading h2 { margin: 0 !important; }
+#machineSettings .config-input { width: min(48%, 200px); margin: 0; }
+.machine-row { display: grid; grid-template-columns: minmax(94px, auto) 1fr auto; gap: 12px; align-items: center; }
+.machine-row small { font-family: var(--font-mono); color: var(--ink-2); overflow-wrap: anywhere; }
+.machine-row span { font-variant-numeric: tabular-nums; }
+.machine-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.machine-footer { flex-wrap: wrap; }
+.machine-footer button { background: var(--accent); color: white; border-radius: 9px; padding: 10px 23px; }
+@media(max-width: 850px) {
+  .machine-columns { grid-template-columns: 1fr; }
+  #machineCameras .machine-row { grid-template-columns: 1fr auto; }
+  #machineCameras small { grid-column: 1/-1; grid-row: 2; }
+}

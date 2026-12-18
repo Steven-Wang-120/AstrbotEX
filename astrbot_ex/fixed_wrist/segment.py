@@ -12,6 +12,7 @@ class SegmentObservations:
     def __init__(self, observations, initial, record, profile=None):
         self.cameras = active_cameras(profile or {})
         self.max_age_ms = frame_age_ms(profile or {})
+        self.dynamic = (profile or {}).get("target_geometry") == "rgbd"
         self.source = observations
         self.initial = deepcopy(initial.snapshot["fixed_wrist"])
         self.session = (initial.session, initial.generation)
@@ -46,7 +47,7 @@ class SegmentObservations:
             keys.append(deepcopy(row["identity"]))
         anchor = np.asarray(self.initial["camera1"].get("surface_m"), dtype=float)
         point = np.asarray(rows["camera1"].get("surface_m"), dtype=float)
-        if (
+        if self.dynamic or (
             anchor.shape == point.shape == (3,)
             and np.linalg.norm(point[:2] - anchor[:2]) <= 0.035
         ):

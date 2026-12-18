@@ -10,7 +10,7 @@ from pathlib import Path
 
 from astrbot_ex.jetmax_language.posterior import CAMERA_PORTS
 
-from . import active_cameras, frame_age_ms
+from . import capture_cameras, frame_age_ms
 
 
 def boot_id():
@@ -55,7 +55,8 @@ def accept(directory, frame, reply):
 
 class ReadingSource:
     def __init__(self, directory, profile=None):
-        self.cameras = active_cameras(profile or {})
+        self.profile = profile or {}
+        self.cameras = capture_cameras(self.profile)
         self.max_age_ms = frame_age_ms(profile or {})
         self.directory = Path(directory)
         self.boot = boot_id()
@@ -92,6 +93,16 @@ class ReadingSource:
             jpeg = base64.b64decode(row.pop("jpeg"), validate=True)
             if hashlib.sha256(jpeg).hexdigest() != row["sha256"]:
                 raise ValueError("image_metadata_mismatch")
+            if camera == "camera2" and self.profile.get("vision_mode") == "auto":
+                primary = rows.get("camera1", {})
+                skew = self.profile.get("max_camera_skew_ms")
+                if (not skew or row.get("reasons") or not row.get("auxiliary")
+                        or row.get("models") != primary.get("models")
+                        or not self.profile.get("wrist_intrinsics") or not self.profile.get("T_tcp_wrist")
+                        or not row.get("validated_exposure") or row.get("driver") != primary.get("driver")
+                        or row.get("profile_hash") != primary.get("profile_hash")
+                        or abs(row["captured_ns"] - primary.get("captured_ns", 0)) > skew * 1e6):
+                    continue
             objects = row["objects"]
             for obj in objects:
                 if (
@@ -100,7 +111,7 @@ class ReadingSource:
                 ):
                     x, y, z = row["center_camera_m"]
                     obj["camera_position_m"] = dict(x_m=x, y_m=y, z_m=z, valid=True)
-                if obj["class_name"] in ("cube", "sim_block"):
+                if obj["class_name"] in ("cube", "sim_block") and "number" not in obj:
                     obj["label"] = "方块"
             snap["cameras"][camera] = dict(
                 ident,

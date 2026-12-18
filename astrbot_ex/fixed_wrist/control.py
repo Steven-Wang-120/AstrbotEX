@@ -41,6 +41,12 @@ class FixedWrist:
             ):
                 raise ValueError("worldstate_generation_changed")
             rows = read.snapshot.get("fixed_wrist", {})
+            if (floor and self.p.get("target_geometry") == "rgbd"
+                    and any(k not in rows or rows[k]["captured_ns"] <= floor for k in self.cameras)):
+                # A moving arm has no paired observation. Wait for a new settled
+                # exposure under the existing parent deadline.
+                job.canceled.wait(.01)
+                continue
             if not all(k in rows for k in self.cameras):
                 raise ValueError("dual_observation_missing")
             base, wrist = rows["camera1"], rows.get("camera2") if not self.single_camera else None
@@ -95,14 +101,16 @@ class FixedWrist:
                 .get("value")
             )
             startup = preopen and self.last_pwm is None and base.get("exposure_pwm_unwritten") is True
-            if self.single_camera and ((self.last_pwm is None and not startup)
-                                       or base.get("exposure_pwm_deg") != self.last_pwm):
+            if (self.single_camera or self.p.get("target_geometry") == "rgbd") and (
+                    (self.last_pwm is None and not startup) or base.get("exposure_pwm_deg") != self.last_pwm):
                 raise ValueError("capture_pwm_changed")
             if any(
                 np.max(np.abs(array(r["raw"], (3,)) - raw)) > self.p["settle_raw"]
                 for r in frames
             ):
                 raise ValueError("capture_pose_changed")
+            if self.p.get("target_geometry") == "rgbd":
+                return base, wrist, raw
             if self.single_camera and self.target_key(base) != self.target:
                 raise ValueError("target_moved_or_lost")
             point = array(base.get("surface_m"), (3,))
@@ -192,11 +200,10 @@ class FixedWrist:
 
     def move(self, job, phase, xyz):
         base, wrist, raw = self.sample(job, self.floor)
-        for _ in range(3):
-            trajectory = checked_route(self.planner, raw, xyz, base, wrist)
-            if not trajectory:
-                break
-            port, goal = trajectory[0]
+        trajectory = checked_route(self.planner, raw, xyz, base, wrist)
+        for port, goal in trajectory:
+            i = JOINT_NAMES.index(port.removesuffix("_move"))
+            self.planner.check_segment(raw, i, goal["target_raw"])
             if phase == "descend" and not self.single_camera:
                 self.aligned(wrist)
             base, wrist, raw = self.send(job, phase, port, goal, (base, wrist))
@@ -241,6 +248,9 @@ class FixedWrist:
         if self.p.get("mode") != "commissioned":
             raise ValueError("fixed_wrist_observe_only")
         self.planner = Planner(self.p)
+        if self.p.get("target_geometry") == "rgbd":
+            from .onboard import execute
+            return execute(self, job, name, params)
         initial = self.initial.snapshot["fixed_wrist"]
         key = (tuple(job.access["scope"]), self.initial.session)
         ticket = self.handoffs.pop(key, None)

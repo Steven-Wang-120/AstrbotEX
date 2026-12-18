@@ -56,6 +56,11 @@ def decorate(reading, registry, *, publish=False, max_age_ms=200):
                     observation_id=item["observation_id"],
                     track_session=epoch,
                 )
+                for row in base.get("objects", ()):
+                    ref = row.get("target_ref", {})
+                    if (all(ref.get(k) == v for k, v in ident.items())
+                            and ref.get("object_id") == obj["target_ref"]["object_id"]):
+                        row["target_ref"] = obj["target_ref"]
                 if obj["target_ref"]["object_id"] == (base.get("target_ref") or {}).get(
                     "object_id"
                 ):

@@ -22,7 +22,7 @@ from rclpy.qos import qos_profile_sensor_data
 from jetmax_joint_interfaces.msg import JointState
 from sensor_msgs.msg import CompressedImage, Image, CameraInfo
 
-from astrbot_ex.fixed_wrist import active_cameras
+from astrbot_ex.fixed_wrist import active_cameras, capture_cameras
 from astrbot_ex.fixed_wrist.bridge import accept, boot_id
 from astrbot_ex.fixed_wrist.kinematics import JOINT_NAMES
 
@@ -43,7 +43,7 @@ class NanoCapture:
         self.depth = {}
         self.info = {}
         self.lock = threading.Condition()
-        self.epochs = {k: uuid.uuid4().hex for k in active_cameras(profile)}
+        self.epochs = {k: uuid.uuid4().hex for k in capture_cameras(profile)}
         self.sources = {}
         self.last = {}
         self.driver_config = driver_config
@@ -279,7 +279,7 @@ class NanoCapture:
                     verified = (
                         self.p.get("capture_timing_verified") is True
                         and bool(ready)
-                        and (len(self.epochs) == 2 or pwm is not None or unwritten)
+                        and (not coded or len(active_cameras(self.p)) == 2 or pwm is not None or unwritten)
                         and self.driver_config.is_file()
                         and hashlib.sha256(self.driver_config.read_bytes()).hexdigest()
                         == self.p.get("driver_config_sha256")
@@ -321,9 +321,36 @@ class NanoCapture:
         raise RuntimeError("ROS shutdown")
 
 
+def onboard(args, profile):
+    """One detector process on the board. Driver and EX run in separate processes."""
+    import contextlib
+    import os
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root / "plugins/vision/astrbotex_embedded_yolo_vision_plugin/worker"))
+    from astrbot_ex.fixed_wrist.station import observe
+    with contextlib.redirect_stdout(sys.stderr):
+        from fixed_wrist import StationDetector
+        cfg = json.loads((root / "deploy/fixed_wrist/workstation.json").read_text())
+        cfg.update(weights_dir=str(root / "weights"), device=os.getenv("JETMAX_DEVICE", "cpu"),
+                   vision_mode=profile["vision_mode"], max_frame_age_ms=profile["max_frame_age_ms"])
+        detector = StationDetector(cfg)
+    def process(frame):
+        # An uncalibrated optional camera can report its presence without
+        # consuming three inference passes or supplying motion evidence.
+        if (frame["identity"]["camera_id"] == "camera2" and profile["vision_mode"] == "auto"
+                and not all(profile.get(k) for k in ("wrist_intrinsics", "T_tcp_wrist", "max_camera_skew_ms"))):
+            from astrbot_ex.fixed_wrist import digest
+            return dict(identity=frame["identity"], sha256=frame["sha256"], profile_hash=digest(profile),
+                        models={}, objects=[], reasons=["wrist_calibration_missing"])
+        return observe(frame, detector.detect(frame), {"fixed_wrist": profile})
+    return process
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--planner-socket", required=True)
+    target = p.add_mutually_exclusive_group(required=True)
+    target.add_argument("--planner-socket")
+    target.add_argument("--onboard", action="store_true")
     p.add_argument("--events", type=Path)
     p.add_argument("--profile", type=Path, required=True)
     p.add_argument("--driver-config", type=Path, required=True)
@@ -333,10 +360,12 @@ def main():
     if a.max_frames < 0:
         p.error("negative frame count")
     os.umask(0o077)
+    profile = json.loads(a.profile.read_text())["fixed_wrist"]
+    process = onboard(a, profile) if a.onboard else None
     rclpy.init()
     node = rclpy.create_node("jetmax_fixed_wrist_capture")
     c = NanoCapture(
-        node, json.loads(a.profile.read_text())["fixed_wrist"], a.driver_config
+        node, profile, a.driver_config
     )
     thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     thread.start()
@@ -345,13 +374,19 @@ def main():
     try:
         count = 0
         while rclpy.ok() and (not a.max_frames or count < a.max_frames):
-            frame = c.next_frame(seen)
-            frame["planner_socket"] = a.planner_socket
-            print(json.dumps(frame, separators=(",", ":")), flush=True)
-            line = sys.stdin.buffer.readline()
-            if not line:
-                break
-            row = accept(a.data_root / "fixed_wrist", frame, json.loads(line))
+            frame = c.next_frame(seen, paired_only=profile["mode"] == "commissioned")
+            if process:
+                if json.loads(a.profile.read_text())["fixed_wrist"] != profile:
+                    raise RuntimeError("profile_changed_restart_capture")
+                reply = process(frame)
+            else:
+                frame["planner_socket"] = a.planner_socket
+                print(json.dumps(frame, separators=(",", ":")), flush=True)
+                line = sys.stdin.buffer.readline()
+                if not line:
+                    break
+                reply = json.loads(line)
+            row = accept(a.data_root / "fixed_wrist", frame, reply)
             count += 1
             if log:
                 print(
@@ -364,6 +399,9 @@ def main():
                             validated_exposure=row["validated_exposure"],
                             driver=row["driver"],
                             reasons=row["reasons"],
+                            candidates=[{k: obj[k] for k in ("number", "class_name", "model", "color",
+                                "center_m", "projected_width_m", "geometry_error", "pad_contact") if k in obj}
+                                for obj in row["objects"] if obj.get("role") == "target"],
                         )
                     ),
                     file=log,

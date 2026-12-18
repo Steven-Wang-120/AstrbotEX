@@ -193,7 +193,7 @@ class ExecutionAdapter:
             if not hasattr(backend,"epoch"):
                 raise ValueError("model_backend_unavailable")
             work = JetMaxStep.capture(catalog, backend, self.runtime.observations, group, text=text)
-            if ("fixed_wrist" in (catalog.profile or {}) and text.strip() in ("接近基座相机的方块", "抓取基座相机的方块")
+            if ("fixed_wrist" in (catalog.profile or {}) and (text.strip() in ("接近基座相机的方块", "抓取基座相机的方块") or text.strip().startswith("放回 "))
                     and getattr(backend, "structured_only", False)):
                 from astrbot_ex.fixed_wrist.binding import decorate
                 decorate(work.reading, self.runtime.decision.observations, publish=True,

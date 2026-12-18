@@ -389,6 +389,9 @@ if __name__=='__main__':
     cli.add_argument('--remote-root')
     args=cli.parse_args()
     profile=json.loads(args.profile.read_text())['fixed_wrist']
+    # This dedicated dry run uses Gemini alone even when a wrist is available.
+    if profile.get("vision_mode") == "auto":
+        profile = dict(profile, vision_mode="gemini_only")
     if (profile.get('mode')!='observe' or profile['vision_mode']!='gemini_only'
             or profile['driver_limits']['gripper']!=[10,83] or profile['release_deg']!=10):
         cli.error('requires the dedicated observe profile with 10–83 degree limits')

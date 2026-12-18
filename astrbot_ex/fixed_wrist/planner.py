@@ -7,7 +7,7 @@ import re
 import numpy as np
 
 from .kinematics import ArmGeometry, ArmLimits, JetMaxKinematics, JOINT_NAMES
-from . import active_cameras, frame_age_ms
+from . import active_cameras, frame_age_ms, optional_fields
 from .validation import matrix, bounded, integer
 
 
@@ -24,19 +24,18 @@ class Planner:
         if not p:
             raise ValueError("profile_incomplete")
         single_camera = len(active_cameras(p)) == 1
-        optional = set()
-        if single_camera:
-            optional.update(("T_tcp_wrist", "wrist_intrinsics", "max_wrist_correction_m",
-                             "max_camera_skew_ms", "wrist_device", "wrist_rgb_topic",
-                             "wrist_header_frame", "gap_px_mm", "open_deg_mm"))
-            if not p.get("require_closing_gap_check", False):
-                optional.add("gap_error_mm")
+        optional = optional_fields(p)
         if (
             any(v is None for k, v in p.items() if k not in optional)
             or p.get("mode") not in ("observe", "commissioned")
         ):
             raise ValueError("profile_incomplete")
         frame_age_ms(p)
+        if p.get("target_geometry") == "rgbd":
+            integer(p["contact_extra_deg"], 1, 2, "contact_extra_deg")
+            tolerances = array(p["axis_tolerance_raw"], (3,))
+            if np.any(tolerances < 0) or np.any(tolerances > p["settle_raw"]):
+                raise ValueError("invalid_axis_tolerance")
         bounded(p.get("depth_bias_m", 0), -0.02, 0.02, "depth_bias_m")
         integer(p.get("mask_erode_px", 2), 2, 64, "mask_erode_px")
         if p.get("target_shape", "box") not in ("box", "cylinder"):
@@ -61,7 +60,7 @@ class Planner:
         if not np.isclose(np.linalg.norm(array(p["pad_axis_tcp"], (3,))), 1):
             raise ValueError("invalid_pad_axis")
         for key in ("block_size_m", "pad_size_m"):
-            if np.min(array(p[key], (3,))) <= 0:
+            if key not in optional and np.min(array(p[key], (3,))) <= 0:
                 raise ValueError("invalid_dimension:" + key)
         if (not single_camera and not 0 < p["max_camera_skew_ms"] <= 200) or not 0 <= p["release_deg"] <= 90:
             raise ValueError("invalid_camera_skew_or_pwm")

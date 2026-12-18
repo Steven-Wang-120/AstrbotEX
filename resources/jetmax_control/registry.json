@@ -292,6 +292,12 @@
             "port_id": "arm_elbow_move",
             "action_type": "jetmax_joint_interfaces/action/MoveServoRaw",
             "default_endpoint": "/jetmax_hw/arm_elbow/move"
+          },
+          {
+            "kind": "action",
+            "port_id": "gripper_move",
+            "action_type": "jetmax_joint_interfaces/action/SetGripperAngle",
+            "default_endpoint": "/jetmax_hw/gripper/set_angle"
           }
         ]
       },

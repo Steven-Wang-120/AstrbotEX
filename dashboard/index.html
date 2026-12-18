@@ -53,6 +53,9 @@
           <button class="nav-item" data-page="worldstate">
             <span class="nav-num">10</span><span class="nav-label">感知订阅</span>
           </button>
+          <button class="nav-item" data-page="machine" id="machineNav" hidden>
+            <span class="nav-num">11</span><span class="nav-label">机器配置</span>
+          </button>
         </nav>
 
         <div class="sidebar-foot">
@@ -861,6 +864,38 @@
             </div>
           </section>
 
+          <section class="page" id="page-machine" aria-labelledby="machineTitle">
+            <header class="page-head">
+              <div><p class="machine-kicker">JETMAX · 11</p><h1 id="machineTitle">机器配置</h1></div>
+              <a href="#/core">管理关节权限 ↗</a>
+            </header>
+            <p id="machineStatus" role="status">正在读取设备配置…</p>
+            <form id="machineSettings" hidden>
+              <section class="panel">
+                <div class="machine-heading"><h2>相机</h2><strong id="machineCount"></strong></div>
+                <div id="machineCameras"></div>
+                <label>相机模式<select name="vision_mode" class="config-input">
+                  <option value="auto">自动适配</option><option value="gemini_only">仅 Gemini</option>
+                  <option value="dual_camera">双摄必需</option>
+                </select></label>
+                <p>自动模式使用 Gemini 深度定位。腕摄仅在标定有效且曝光同步时提供辅助画面。</p>
+              </section>
+              <div class="machine-columns">
+                <section class="panel"><h2>关节行程</h2><div id="machineAxes"></div>
+                  <p>单轴限位取自驱动。组合姿态仍需通过路径检查。</p></section>
+                <section class="panel"><h2>抓取</h2>
+                  <label>预开角度<output id="machineOpen"></output></label>
+                  <label>接触后收紧<select name="extra_deg" class="config-input">
+                    <option value="1">1°</option><option value="2">2°</option>
+                  </select></label>
+                  <label>抬升高度（mm）<input class="config-input" name="lift_mm" type="number" min="16" max="150" step="1" required></label>
+                  <p>夹爪没有力反馈。执行回执无法证明已夹稳。</p>
+                </section>
+              </div>
+              <div class="machine-footer"><span id="machineNotice" role="status">保存前请停止运行时。保存后重启采集。</span>
+                <button type="submit" class="btn primary">保存配置</button></div>
+            </form>
+          </section>
           <section class="page" id="page-decision">
             <header class="page-head"><div class="page-head-num">08</div><div class="page-head-text">
               <h1>小脑</h1><p>配置决策模型和 LLM 的供应商与调用顺位</p></div></header>
@@ -888,11 +923,12 @@
     <input id="pluginZipInput" type="file" accept=".zip,application/zip" hidden />
     <input id="archiveZipInput" type="file" accept=".zip,application/zip" hidden />
     <script src="./environments.js?v=20261215"></script>
-    <script src="/dashboard/decision.js?v=rank-2"></script>
+    <script src="/dashboard/decision.js?v=rank-3"></script>
     <script src="/dashboard/worldstate.js?v=20261216"></script>
     <script src="/dashboard/actions.js?v=20261215"></script>
     <script src="/dashboard/logs.js?v=20261101"></script>
-    <script src="./app.js?v=20261216"></script>
+    <script src="./app.js?v=20261218"></script>
+    <script src="/dashboard/machine.js?v=20261218"></script>
     <script src="/dashboard/joint-access.js?v=20261218"></script>
   </body>
 </html>

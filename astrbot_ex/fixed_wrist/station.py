@@ -17,7 +17,7 @@ from .measure import (
     wrist_geometry,
     yaw_transform,
 )
-from . import active_cameras, digest
+from . import capture_cameras, digest
 from .planner import Planner
 
 
@@ -41,19 +41,25 @@ def observe(frame, detection, profile):
     )
     try:
         camera = frame["identity"]["camera_id"]
-        if camera not in active_cameras(p):
+        if camera not in capture_cameras(p):
             raise ValueError("disabled_by_profile")
         planner = None
-        if p.get("mode") == "commissioned" or camera == "camera2":
+        if p.get("mode") == "commissioned" or (camera == "camera2" and p.get("target_geometry") != "rgbd"):
             planner = Planner(p)
         raw = frame.get("raw")
         yaw = None if raw is None else (raw[0] - p["raw_at_zero"][0]) / p["raw_per_rad"][0]
-        row = single(detection["objects"], {"cube", "sim_block"})
-        obs["target_ref"] = row["target_ref"]
+        dynamic = p.get("target_geometry") == "rgbd"
+        if not dynamic:
+            row = single(detection["objects"], {"cube", "sim_block"})
+            obs["target_ref"] = row["target_ref"]
         intr = frame["intrinsics"]
         if frame["identity"]["camera_id"] == "camera2":
             if frame["device"] != p["wrist_device"] or intr != p["wrist_intrinsics"]:
                 raise ValueError("wrist_calibration_mismatch")
+            if dynamic:
+                # The wrist is supplementary. Its pixels cannot replace Gemini depth.
+                obs["auxiliary"] = True
+                return obs
             tcp = planner.checked(raw)
             wrist = wrist_geometry(detection, p["gap_px_mm"])
             t = yaw_transform(yaw, tcp) @ matrix(p["T_tcp_wrist"])
@@ -104,10 +110,18 @@ def observe(frame, detection, profile):
             ):
                 raise ValueError("invalid_depth_encoding")
             depth = pixels.astype(float) * 0.001
+            if yaw is None and dynamic:
+                raise ValueError("exposure_joint_feedback_unavailable")
             if yaw is None:
                 obs["surface_camera_m"] = surface(detection, depth, intr, np.eye(4), p).tolist()
                 raise ValueError("exposure_joint_feedback_unavailable")
             t = yaw_transform(yaw) @ matrix(p["T_turntable_rgb"])
+            if dynamic:
+                from .scene import measure_scene
+                obs["rgb_size"] = [intr["width"], intr["height"]]
+                obs["objects"] = measure_scene(frame, detection, depth, t, p)
+                obs["base_gap_mm"] = None
+                return obs
             obs["surface_m"] = surface(detection, depth, intr, t, p).tolist()
             try:
                 geometry_profile = p
@@ -140,15 +154,21 @@ def observe(frame, detection, profile):
                 near = np.r_[
                     obs["center_m"][:2], obs["center_m"][2] + p["preview_clearance_m"]
                 ]
-                obs["preview_path"] = planner.route(raw, near)
+                try:
+                    obs["preview_path"] = planner.route(raw, near)
+                except ValueError as exc:
+                    obs["reasons"].append("preview:" + str(exc))
                 obs["pregrasp_m"] = near.tolist()
                 current = planner.tcp(raw)
-                obs["lift_path_checked"] = bool(
-                    planner.route(raw, current + [0, 0, p["lift_m"]])
-                )
-                obs["release_path_checked"] = bool(
-                    planner.route(raw, np.r_[current[:2], p["return_tcp_z_m"]])
-                )
+                for field, destination in (
+                    ("lift_path_checked", current + [0, 0, p["lift_m"]]),
+                    ("release_path_checked", np.r_[current[:2], p["return_tcp_z_m"]]),
+                ):
+                    try:
+                        planner.route(raw, destination)
+                        obs[field] = True
+                    except ValueError as exc:
+                        obs["reasons"].append(field + ":" + str(exc))
             except ValueError as exc:
                 obs["reasons"].append(str(exc))
             obs["base_gap_mm"] = None
@@ -178,7 +198,7 @@ def overlay(image, detection, observation, frame=None, profile=None):
         )
         cv2.drawContours(out, contours, -1, color, 2)
         x, y, *_ = obj["bbox_xyxy"]
-        cv2.putText(out, obj["class_name"], (x, max(y, 20)), 0, 0.55, color, 1)
+        cv2.putText(out, str(obj.get("number", "")) + " " + obj["class_name"], (x, max(y, 20)), 0, 0.55, color, 1)
     if "pregrasp_m" in observation and frame is not None:
         p = profile["fixed_wrist"]
         yaw = (frame["raw"][0] - p["raw_at_zero"][0]) / p["raw_per_rad"][0]

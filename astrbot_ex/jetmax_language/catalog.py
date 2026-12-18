@@ -52,7 +52,16 @@ def _profile_blockers(entry, profile, group):
         if not isinstance(measured, dict) or measured.get("mode") != "commissioned":
             reasons.append("fixed_wrist_observe_only")
         if isinstance(measured, dict):
-            reasons.extend("measurement_pending:" + key for key, value in measured.items() if value is None)
+            from astrbot_ex.fixed_wrist import optional_fields
+            try:
+                optional = optional_fields(measured)
+                reasons.extend("measurement_pending:" + key for key, value in measured.items()
+                               if value is None and key not in optional)
+                if measured.get("mode") == "commissioned":
+                    from astrbot_ex.fixed_wrist.planner import Planner
+                    Planner(measured)
+            except (KeyError, TypeError, ValueError) as exc:
+                reasons.append("invalid_fixed_wrist:" + str(exc))
         if entry["action_id"].split(".")[1] == "search":
             reasons.append("fixed_wrist_search_unavailable")
     if entry["owner_plugin"] == "jetmax_navigation":
@@ -68,6 +77,8 @@ def _profile_blockers(entry, profile, group):
     ranges = limits.get(entry["action_id"]) if isinstance(limits, dict) else None
     ranges = ranges if isinstance(ranges, dict) else {}
     for field, spec in _numeric_fields(entry["schema"]):
+        if field.startswith("destination_pose.") and profile.get("fixed_wrist", {}).get("fixture_id"):
+            continue  # Only the surveyed region is accepted by the fixed-wrist executor.
         if not _valid_range(ranges.get(field), spec):
             reasons.append("profile_range_unavailable:" + field)
     guards = entry["preconditions"]

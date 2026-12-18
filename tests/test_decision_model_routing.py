@@ -56,6 +56,20 @@ class ModelRoutingHTTP(ManagementHTTPFixture, unittest.TestCase):
         self.assertEqual(code, 200, out)
         return out
 
+    def test_openai_source_keeps_effort_and_deadline(self):
+        self.change("mode", mode="llm")
+        row = self.change("source", name="Picker", kind="openai_json", url=self.url, key="",
+                          reasoning_effort="high", deadline_ms=45000)
+        self.change("add", source=row["source_id"], model="example")
+        store = DecisionConfigStore(self.root, "reload")
+        cfg = store.saved["openai_json"]
+        self.assertEqual((cfg["reasoning_effort"], cfg["deadline_ms"]), ("high", 45000))
+        backend = self.server.decision_management._make_backend(store.saved)
+        self.addCleanup(backend.close)
+        self.assertEqual((backend.config.reasoning_effort, backend.config.deadline_ms), ("high", 45000))
+        self.assertEqual(self.write("/router", dict(op="edit", id=row["source_id"], name="Picker",
+                                                   url=self.url, key="", reasoning_effort="bogus"))[0], 400)
+
     def test_discovery_probe_order_reload_and_mode_isolation(self):
         self.change("mode", mode="llm")
         keys = ["test-secret-one", "test-secret-two"]

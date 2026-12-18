@@ -76,6 +76,11 @@ window.DecisionPage = (() => {
     $('brainProtocolNote').textContent=s?'接口：'+({jev:'SystemOne',laya:'Laya 服务',openai_json:'Chat Completions'})[s.kind]:(data.router.mode==='decision'?'根据服务返回的模型目录自动识别决策接口。':'从 Chat Completions 兼容服务获取模型。');
     form.elements.name.value=s?.name||'';form.url.value=s?.url||'';form.key.placeholder=s?.has_key?'留空保留原密钥':'本机无认证服务可留空';
     $('brainEditorTitle').textContent=edit?'编辑供应商':'新增供应商';$('brainDelete').hidden=!edit;$('brainFormError').textContent='';
+    const llm = data.router.mode === 'llm';
+    $('brainInference').hidden = !llm;
+    $('brainInference').disabled = !llm;
+    form.elements.effort.value = s?.reasoning_effort || 'default';
+    form.elements.seconds.value = (s?.deadline_ms ?? 20000) / 1000;
     $('brainDialog').showModal(); form.elements.name.focus();
   }
   function close(){editor=null;$('brainForm').key.value='';if($('brainDialog').open)$('brainDialog').close();}
@@ -104,7 +109,10 @@ window.DecisionPage = (() => {
         const f=$('brainForm'), s=editor.s;
         const url=f.url.value.trim(), name=f.elements.name.value.trim()||new URL(url).host;
         const op=s?'edit':data.router.mode==='decision'?'connect':'source';
-        const d=await write({op,...(s?{id:s.id}:op==='source'?{kind:'openai_json'}:{}),name,url,key:f.key.value},editor.version);
+        const inference = data.router.mode === 'llm' ? {
+          reasoning_effort:f.elements.effort.value, deadline_ms:Math.round(f.elements.seconds.valueAsNumber * 1000)
+        } : {};
+        const d=await write({op,...inference,...(s?{id:s.id}:op==='source'?{kind:'openai_json'}:{}),name,url,key:f.key.value},editor.version);
         selected=d.source_id;close();
         if(Array.isArray(d.discovered_models)){catalogs.set(selected,d.discovered_models);toast('供应商已保存，已获取 '+d.discovered_models.length+' 个模型');}
         else {toast('供应商已保存');await fetchModels(selected);}
@@ -127,7 +135,7 @@ window.DecisionPage = (() => {
   }
   function init(){
     if(root)return;root=$('brainRoot');
-    root.innerHTML='<div id="brainContent"><p>正在读取配置…</p></div><div id="brainToast" role="status" aria-live="polite" hidden></div><dialog id="brainDialog" aria-labelledby="brainEditorTitle"><form id="brainForm"><h2 id="brainEditorTitle"></h2><p class="brain-note" id="brainProtocolNote"></p><label>供应商名称<input name="name" maxlength="80" class="config-input" placeholder="可选，留空使用服务域名"></label><label>服务 URL<input name="url" type="url" class="config-input" placeholder="https://api.example.com/v1" required></label><label>API Key<input name="key" type="password" class="config-input" autocomplete="new-password"></label><p id="brainFormError" role="alert"></p><div class="brain-controls"><button type="button" id="brainDelete" class="btn btn-ghost" data-op="delete">删除</button><button type="button" class="btn btn-ghost" data-op="close">取消</button><button class="btn btn-primary" type="submit">保存并获取模型</button></div></form></dialog>';
+    root.innerHTML='<div id="brainContent"><p>正在读取配置…</p></div><div id="brainToast" role="status" aria-live="polite" hidden></div><dialog id="brainDialog" aria-labelledby="brainEditorTitle"><form id="brainForm"><h2 id="brainEditorTitle"></h2><p class="brain-note" id="brainProtocolNote"></p><label>供应商名称<input name="name" maxlength="80" class="config-input" placeholder="可选，留空使用服务域名"></label><label>服务 URL<input name="url" type="url" class="config-input" placeholder="https://api.example.com/v1" required></label><label>API Key<input name="key" type="password" class="config-input" autocomplete="new-password"></label><fieldset id="brainInference" hidden><label>思考强度<select name="effort" class="config-input"><option value="default">跟随模型</option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label><label>推理超时（秒）<input class="config-input" type="number" name="seconds" min="0.1" max="120" step="0.001" required></label></fieldset><p id="brainFormError" role="alert"></p><div class="brain-controls"><button type="button" id="brainDelete" class="btn btn-ghost" data-op="delete">删除</button><button type="button" class="btn btn-ghost" data-op="close">取消</button><button class="btn btn-primary" type="submit">保存并获取模型</button></div></form></dialog>';
     root.addEventListener('click',e=>{const b=e.target.closest('[data-op]');if(b)action(b.dataset.op,b.dataset.id,b.dataset.model);});
     root.addEventListener('change',e=>{if(e.target.id==='brainSource')action('source',e.target.value);if(e.target.id==='brainDirect')action('direct');});
     $('brainForm').onsubmit=e=>{e.preventDefault();action('save');};

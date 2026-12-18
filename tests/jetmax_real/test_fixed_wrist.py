@@ -21,7 +21,11 @@ RAW = [500, 500, 500]
 
 def fixture_profile(vision_mode="dual_camera"):
     p = json.loads((ROOT / "deploy/fixed_wrist/real.json").read_text())
+    # Isolate the legacy remote-station fixture from the onboard profile.
+    for key in ("action_defaults", "action_limits"):
+        p[key] = {}
     f = p["fixed_wrist"]
+    f.update(planner_host="station", target_geometry="survey", axis_tolerance_raw=[0, 0, 0])
     f.update(
         mode="commissioned",
         vision_mode=vision_mode,
