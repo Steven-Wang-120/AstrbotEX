@@ -209,16 +209,28 @@ class ViewsTest(unittest.TestCase):
             finally:
                 gate.set()
 
-    def test_servo_age_and_pwm_are_independent(self):
-        keys = ["ros:jetmax_joint_interfaces/msg/JointState:/axis/" + axis
-                for axis in ("arm_base", "arm_elbow", "gripper")]
-        with self.ws.poll_lock:
-            self.configure("joints", *(source(k, "joint") for k in keys))
-            for idx, key in enumerate(keys):
-                data = dict(joint=key.split("/")[-1], feedback_valid=idx == 0, receipt_age_ms=350 if not idx else None)
-                self.ws._record(key, ["driver"], (data,time.monotonic_ns(),1,None), "state")
-            self.assertEqual([r["reason"] for r in self.ws.read("joints")["sources"]],
-                             ["stale", "feedback_invalid", None])
+    def test_device_declares_its_own_clock_and_validity_fields(self):
+        from astrbot_ex.worldstate.projection import parse_view_metadata
+        slot = self.registry.get("left")
+        rule = {"max_age_ms": 200, "age_field": "lag_ms", "valid_field": "valid"}
+        slot.metadata["worldstate"] = parse_view_metadata({"freshness": {self.left: rule}}, "left")
+        self.configure("sensors", source(self.left, "value"), source(self.right, "value"))
+        def emit(owner, n, **fields):
+            self.registry.get(owner).plugin._astrbotex_context.topic_bus.publish_payload(
+                owner + ".detections", source=owner, timestamp=time.time(), seq=n, payload=dict(value=n, **fields))
+        emit("left", 1, valid=True, lag_ms=350)
+        emit("right", 1, valid=False, lag_ms=350)
+        old, regular = self.ws.read("sensors")["sources"]
+        self.assertEqual(old["reason"], "stale")
+        self.assertGreaterEqual(old["age_ms"], 350)
+        self.assertEqual(old["age_basis"], "measurement_estimate")
+        self.assertIsNone(regular["reason"])
+        emit("left", 2, valid=False)
+        self.assertEqual(self.ws.read("sensors")["sources"][0]["reason"], "feedback_invalid")
+        emit("left", 3, valid=True, lag_ms=1)
+        self.assertEqual(self.ws.read("sensors")["sources"][0]["values"]["value"], 3)
+        with self.assertRaises(ValueError):
+            parse_view_metadata({"freshness": {self.right: rule}}, "left")
 
     def test_heartbeat_read_never_renews_repeated_sensor_frame(self):
         self.ws.stop.set()

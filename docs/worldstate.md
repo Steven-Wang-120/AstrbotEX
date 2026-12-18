@@ -72,8 +72,36 @@ For `plugin:lab:front`, EX calls the running plugin's `read_view_source("front")
 
 For EX topics, include `source_epoch` in the payload if frame numbers can restart. EX orders incoming messages by bus commit order and keeps reception time separate from sample time. Distinct frames can be delivered even when their reception times match. Installation labels override plugin labels. If a source or field lacks a friendly label, the editor falls back to its technical key.
 
-Install hardware-specific adapters separately. For JetMax, install the included `plugins/perception/worldstate` directory as a perception plugin. It is disabled by default. Keep any existing bindings and configuration. This preserves the original camera source keys, snapshot and health topics, and observation interface for the control plugin.
+## Shared clock and input handling
 
+EX runs one WorldState service. Every 100 ms it updates `context.topic_bus.worldstate_heartbeat_ns`, even when no views exist. A plugin can publish health when the value changes. Ignore `None` and skip missed ticks. Keep the sample timestamp independent of this clock.
+
+For independent subscription handles, use `SubscriptionInputs` from `astrbot_ex.worldstate.inputs`. Call `add(port, handle)` once per port. From the plugin actor, call `poll()` and process each completed future separately. Its result is a pair of subscription status and the latest item, which can be `None`. One blocked handle cannot queue more reads. New reads share a 5 ms wait budget. Call `reset()` on a runtime or binding change to discard late results. Call `close()` on unload.
+
+Use `worldstate.freshness` in the plugin manifest to declare how to check each source. For example, a sensor can report the time it held a measurement before publication.
+
+```json
+{
+  "worldstate": {
+    "freshness": {
+      "ros:lab_msgs/msg/Reading:/lab/sensor": {
+        "max_age_ms": 200,
+        "valid_field": "valid",
+        "age_field": "elapsed_ms",
+        "epoch_field": "boot_id"
+      }
+    }
+  }
+}
+```
+
+Use the exact source key. The age limit can only shorten the view lifetime. EX adds the reported nonnegative age to the elapsed time. The validity field must be true. A change in the ROS epoch permits frame numbers to restart. Missing required fields and conflicting rules from active plugins invalidate the sample. An EX publisher can declare rules only for its own topics. For EX topics, use `source_epoch` in the payload instead of `epoch_field`.
+
+## JetMax installation
+
+EX can run without any JetMax code. For JetMax, update EX first. In the separate [jetmax_control repository](https://github.com/sssxy-Mr2p5pi/jetmax_control/pull/2), run `python3 scripts/package_plugins.py`. Install `dist/worldstate.zip` through the EX plugin manager. Version 0.4.0 requires the shared clock and input API. Preserve the ROS bindings, topic permissions and view assignments when upgrading.
+
+The plugin exposes `camera1` and `camera2` for raw frames. The outputs `camera1_annotated` and `camera2_annotated` require matching detection results. The plugin also provides the existing snapshot, health and D04 interfaces. Only the YOLO plugin runs inference. A ROS receipt timestamp alone does not qualify an image for the post-action check below.
 
 ## Marked images after an action
 

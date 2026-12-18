@@ -86,6 +86,7 @@ class TopicBus:
         self._receive_order = 0
         self._listeners: set[TopicHandler] = set()
         self.view_access = None
+        self.worldstate_heartbeat_ns: int | None = None
         self._delivery = {}
 
     def publish(self, topic: str, message: TopicMessage) -> None:

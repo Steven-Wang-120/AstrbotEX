@@ -17,7 +17,8 @@ from astrbot_ex.core.topic_bus import TopicMessage
 from astrbot_ex.core.decision.config import atomic_json, storage_recovery_pending
 from .outcomes import Outcomes
 from .projection import FIELD, NAME, paths, pick, source_parts
-from .sources import measurement_age, RosReader, directory, provider_result, provider_sample, topic_fields, topic_jpeg
+from .sources import (RosReader, directory, freshness_policy, measurement_time, provider_result,
+                      provider_sample, topic_fields, topic_jpeg)
 
 
 def checked_view(raw):
@@ -123,6 +124,7 @@ class Worldstate:
             self.errors.clear()
             self.published.clear()
             self.beats.clear()
+            self.bus.worldstate_heartbeat_ns = None
             self.outcomes.reset()
             self._keys()
 
@@ -267,6 +269,8 @@ class Worldstate:
         data, received, frame, jpeg = sample
         if sampled is None:
             sampled = received
+        policy = freshness_policy(self.plugins.registry, key)
+        sampled, ttl, basis = measurement_time(policy, data, sampled, ttl, basis)
         if previous and (received < previous.received or sampled < previous.sampled or
                          str(frame) == previous.frame):
             return
@@ -324,7 +328,7 @@ class Worldstate:
         if kind == "ros":
             if not reader:
                 reader.append(RosReader(self.environment, owner, output))
-            return reader[0].read()
+            return reader[0].read(freshness_policy(self.plugins.registry, key).get("epoch_field"))
         slot = self.plugins.registry.get(owner)
         if (output not in ("vision", "scan") and
                 output not in self.plugins.view_metadata().get(owner, {}).get("outputs", {})):
@@ -412,6 +416,10 @@ class Worldstate:
                 self._flush()
                 self._expire_images()
                 deliveries = []
+                tick = time.monotonic_ns()
+                if heartbeat:
+                    # Shared with provider plugins even if no views are configured.
+                    self.bus.worldstate_heartbeat_ns = tick
                 for view_id, view in self.views.items():
                     payload = self._project(view)
                     # The clock can return the same tick for distinct frames.
@@ -420,7 +428,7 @@ class Worldstate:
                         for r in payload["sources"]
                     ))
                     if heartbeat or signature != self.published.get(view_id):
-                        self.beats[view_id] = time.monotonic_ns()
+                        self.beats[view_id] = tick
                         payload.update(heartbeat_monotonic_ns=self.beats[view_id], heartbeat_age_ms=0)
                         self.published[view_id] = signature
                         self.sequence += 1
@@ -458,9 +466,6 @@ class Worldstate:
                     reason = "publisher_reloaded"
             age = max(0, (now - sample.sampled) // 1000000) if sample else None
             ttl = entry["ttl_ms"]
-            if sample:
-                age, ttl, error = measurement_age(key, sample.data, age, ttl)
-                reason = reason or error
             if sample and not reason and age > min(ttl, sample.ttl if sample.ttl is not None else 60000):
                 reason = "stale"
             values, errors, ages = {}, {}, {}
@@ -626,6 +631,7 @@ class Worldstate:
             self.bus.view_access = None
         self.stop.set()
         self.worker.join()
+        self.bus.worldstate_heartbeat_ns = None
         with self.poll_lock:
             for key in list(self.readers):
                 self._retire_reader(key)

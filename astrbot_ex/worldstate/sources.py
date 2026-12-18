@@ -124,20 +124,29 @@ class RosReader:
         self.last_gid = None
         self.last_binding = None
         self.last_stamp = None
+        self.last_epoch = None
 
-    def read(self):
+    def read(self, epoch_field=None):
         item, status = self.mirror.read()
         if not status["resource_created"] or status["state"] in ("error", "qos_mismatch", "qos_incompatible"):
             raise ValueError(status.get("reason_code") or status["state"])
         epoch = [status["owner_generation"], status["environment_generation"], status["binding_generation"]]
         if epoch != self.last_binding:
             self.last_binding = epoch
-            self.last_gid = self.last_stamp = None
+            self.last_gid = self.last_stamp = self.last_epoch = None
         if item and item.source_id in ("ambiguous_publisher", "publisher_unknown"):
             raise ValueError(item.source_id)
         if item and item.source_id != self.last_gid:
-            self.last_gid, self.last_stamp = item.source_id, None
+            self.last_gid, self.last_stamp, self.last_epoch = item.source_id, None, None
         epoch = [*epoch, self.last_gid]
+        if epoch_field:
+            if item is not None:
+                identity = getattr(item.message, epoch_field, None)
+                if type(identity) not in (int, str) or not 1 <= len(str(identity)) <= 256:
+                    raise ValueError("invalid_source_epoch")
+                if identity != self.last_epoch:
+                    self.last_epoch, self.last_stamp = identity, None
+            epoch.append(self.last_epoch)
         if item is None:
             return epoch, None
         raw = item.message
@@ -154,8 +163,6 @@ class RosReader:
                 raise ValueError("image_too_large")
             jpeg = bytes(raw.data)
         data = normalize(raw)
-        if self.typ == "jetmax_joint_interfaces/msg/JointState":
-            epoch.append(raw.session_id)
         if self.typ == "std_msgs/msg/String" and raw.data.lstrip().startswith(("{", "[")):
             try:
                 data["json"] = normalize(json.loads(raw.data))
@@ -198,14 +205,37 @@ def provider_result(slot, value):
     return [slot.generation, metadata.get("source_epoch")], (normalize(value), received, value.frame_id, None)
 
 
-def measurement_age(key, data, elapsed, ttl):
-    """Separate servo feedback from driver publications and open-loop PWM commands."""
-    if not key.startswith(("ros:jetmax_joint_interfaces/msg/JointState:", "ex:jetmax_joint:jetmax_joint.")):
-        return elapsed, ttl, None
-    ttl = min(ttl, 200)
-    if data.get("joint") == "gripper":
-        return elapsed, ttl, None
-    lag = data.get("receipt_age_ms")
-    if type(lag) not in (int, float) or lag < 0 or data.get("feedback_valid") is not True:
-        return elapsed, ttl, "feedback_invalid"
-    return elapsed + lag, ttl, None
+def freshness_policy(registry, key):
+    """An EX publisher owns its rules. ROS mirrors use enabled plugin declarations."""
+    kind, owner, _ = source_parts(key)
+    if kind == "ex":
+        slots = [registry.get(owner)]
+    elif kind == "ros" and hasattr(registry, "list"):
+        slots = registry.list()
+    else:
+        return {}
+    policy = {}
+    for slot in slots:
+        if not slot or not slot.enabled or slot.state != "ready":
+            continue
+        rule = slot.metadata.get("worldstate", {}).get("freshness", {}).get(key)
+        if rule:
+            if policy and rule != policy:
+                raise ValueError("conflicting_freshness_policies")
+            policy = rule
+    return policy
+
+
+def measurement_time(policy, data, sampled, ttl, basis):
+    """A driver may report time already elapsed before publication."""
+    if "max_age_ms" in policy:
+        ttl = min(policy["max_age_ms"], ttl if ttl is not None else 60000)
+    if "valid_field" in policy and data.get(policy["valid_field"]) is not True:
+        raise ValueError("feedback_invalid")
+    if "age_field" in policy:
+        lag = data.get(policy["age_field"])
+        if type(lag) not in (int, float) or not math.isfinite(lag) or lag < 0 or lag > sampled / 1e6:
+            raise ValueError("feedback_invalid")
+        sampled -= round(lag * 1e6)
+        basis = "measurement_estimate"
+    return sampled, ttl, basis
