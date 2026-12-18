@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+from concurrent.futures import wait
 import copy
 import hashlib
 import json
+import math
 import threading
 import time
 import uuid
 from dataclasses import dataclass
 
+from astrbot_ex.core.latest import LatestWorker
 from astrbot_ex.core.topic_bus import TopicMessage
 from astrbot_ex.core.decision.config import atomic_json, storage_recovery_pending
+from .outcomes import Outcomes
 from .projection import FIELD, NAME, paths, pick, source_parts
-from .sources import RosReader, directory, provider_result, provider_sample, topic_fields, topic_jpeg
+from .sources import measurement_age, RosReader, directory, provider_result, provider_sample, topic_fields, topic_jpeg
 
 
 def checked_view(raw):
@@ -58,6 +62,9 @@ class Sample:
     ttl: int | None
     image: bytes | None
     digest: str | None
+    sampled: int
+    basis: str
+    provider_epoch: tuple | None = None
 
 
 class ViewConflict(ValueError):
@@ -71,12 +78,17 @@ class Worldstate:
         self.poll_lock = threading.Lock()
         self.stop = threading.Event()
         self.readers = {}
+        self.reader_tokens = {}
+        self.read_jobs = {}
+        self.lanes = {}
+        self.beats = {}
         self.samples, self.errors, self.pending = {}, {}, {}
         self.provider_pending = {}
         self.cursors, self.retired = {}, {}
         self.image_offers = OrderedDict()
         self.published, self.sequence = {}, 0
         self.views, self.keys, self.revision = {}, {}, 0
+        self.outcomes = Outcomes(self)
         self.reload()
         bus.view_access = self._view_access
         self.detach = bus.observe(self._message)
@@ -86,9 +98,12 @@ class Worldstate:
     def reload(self):
         with self.poll_lock:
             self._restore()
-            for reader in self.readers.values():
-                reader.close()
-            self.readers.clear()
+            for key in list(self.readers):
+                self._retire_reader(key)
+            for job, _ in self.read_jobs.values():
+                job.cancel()
+            self.read_jobs.clear()
+            self.lanes.clear()
 
     def _restore(self):
         with self.lock:
@@ -107,6 +122,8 @@ class Worldstate:
             self.provider_pending.clear()
             self.errors.clear()
             self.published.clear()
+            self.beats.clear()
+            self.outcomes.reset()
             self._keys()
 
     def _keys(self):
@@ -144,6 +161,7 @@ class Worldstate:
             added = wanted - self.keys.keys()
             self.revision, self.views = revision + 1, views
             self.published.pop(key, None)
+            self.beats.pop(key, None)
             for offer in list(self.image_offers):
                 if offer[0] == key:
                     del self.image_offers[offer]
@@ -209,7 +227,7 @@ class Worldstate:
         if epoch is not None and (type(epoch) not in (int, str) or len(str(epoch)) > 256):
             return
         identity = (msg.publisher_instance, epoch)
-        frame = msg.seq if msg.seq is not None else payload.get("frame_id", msg.receive_order)
+        frame = payload.get("frame_id", msg.seq if msg.seq is not None else msg.receive_order)
         previous = self.cursors.get(key)
         if previous:
             prev_identity, prev_order, prev_frame = previous
@@ -236,9 +254,9 @@ class Worldstate:
         key = f"plugin:{slot.id}:{slot.kind}"
         with self.lock:
             if key in self.keys:
-                self.provider_pending[key] = (slot, value)
+                self.provider_pending[key] = (slot, value, slot.runtime_start_epoch)
 
-    def _record(self, key, epoch, sample, sensor, ttl=None):
+    def _record(self, key, epoch, sample, sensor, ttl=None, *, sampled=None, basis="receipt"):
         epoch = json.dumps(epoch, separators=(",", ":"), ensure_ascii=False)
         previous = self.samples.get(key)
         if previous and previous.epoch != epoch:
@@ -247,14 +265,17 @@ class Worldstate:
         if sample is None:
             return
         data, received, frame, jpeg = sample
-        if previous and (received < previous.received or (str(frame) == previous.frame and
-                       (key.startswith("plugin:") or received == previous.received))):
+        if sampled is None:
+            sampled = received
+        if previous and (received < previous.received or sampled < previous.sampled or
+                         str(frame) == previous.frame):
             return
         if jpeg and (len(jpeg) > 2 * 1024 * 1024 or not jpeg.startswith(b"\xff\xd8") or not jpeg.endswith(b"\xff\xd9")):
             raise ValueError("invalid_jpeg")
         self.samples[key] = Sample(epoch, received, str(frame), data, str(sensor), ttl, jpeg,
-                                   hashlib.sha256(jpeg).hexdigest() if jpeg else None)
+                                   hashlib.sha256(jpeg).hexdigest() if jpeg else None, sampled, basis)
         self.errors.pop(key, None)
+        self.outcomes.observe(key, self.samples[key])
 
     def _ex(self, key, msg):
         if msg.publisher_instance and not self._instance(self.plugins.registry.get(msg.publisher_id), msg):
@@ -264,64 +285,129 @@ class Worldstate:
         frame = data.get("frame_id", msg.seq if msg.seq is not None else msg.receive_order)
         if msg.ttl_ms is not None and (type(msg.ttl_ms) is not int or msg.ttl_ms < 0):
             raise ValueError("invalid_source_ttl")
-        if type(msg.timestamp) not in (int, float):
+        if type(msg.timestamp) not in (int, float) or not math.isfinite(msg.timestamp) or msg.timestamp > time.time() + .05:
             raise ValueError("invalid_source_time")
-        received = min(msg.received_ns, time.monotonic_ns() - int(max(0, time.time() - msg.timestamp) * 1e9))
-        self._record(key, epoch, (data, received, frame, topic_jpeg(encoded)), msg.source, msg.ttl_ms)
+        stamp = data.get("captured_monotonic_ns")
+        if stamp is not None and (type(stamp) is not int or not 0 < stamp <= msg.received_ns):
+            raise ValueError("invalid_capture_time")
+        sampled = stamp or min(msg.received_ns, time.monotonic_ns() - int(max(0, time.time() - msg.timestamp) * 1e9))
+        self._record(key, epoch, (data, msg.received_ns, frame, topic_jpeg(encoded)), msg.source,
+                     msg.ttl_ms, sampled=sampled, basis="capture" if stamp else "publication")
 
     def _flush(self):
         for key, msg in self.pending.items():
             try:
                 self._ex(key, msg)
-            except (ValueError, TypeError, OverflowError) as exc:
+            except (ValueError, TypeError, OverflowError, RecursionError) as exc:
                 self.samples.pop(key, None)
                 self.errors[key] = str(exc)
         self.pending.clear()
 
+    def _retire_reader(self, key):
+        # Open/read/close are serialized on the same lane, never on the clock thread.
+        holder = self.readers.pop(key)
+        self.reader_tokens.pop(key, None)
+        self.lanes[key].submit("close", lambda: holder and holder[0].close())
+
     def _run(self):
-        while not self.stop.wait(0.05):
+        # Publish from the cache at 10 Hz. Skip missed ticks instead of replaying them.
+        period = 100_000_000
+        deadline = time.monotonic_ns() + period
+        while not self.stop.wait(max(0, deadline - time.monotonic_ns()) / 1e9):
             try:
-                self.poll()
+                self.poll(heartbeat=True)
             except Exception as exc:
                 self.plugins.event_bus.emit_throttled("worldstate", str(exc), interval_sec=5, severity="warning")
+            deadline += max(1, (time.monotonic_ns() - deadline) // period + 1) * period
 
-    def poll(self):
+    def _sample(self, key, kind, owner, output, reader, token):
+        if kind == "ros":
+            if not reader:
+                reader.append(RosReader(self.environment, owner, output))
+            return reader[0].read()
+        slot = self.plugins.registry.get(owner)
+        if (output not in ("vision", "scan") and
+                output not in self.plugins.view_metadata().get(owner, {}).get("outputs", {})):
+            raise ValueError("undeclared_output")
+        if not slot or not slot.runtime_started:
+            raise ValueError("provider_unavailable")
+        runtime_epoch = slot.runtime_start_epoch
+        if (output in ("vision", "scan") and slot.runtime_started and
+                slot is self.plugins.registry.get_slot(output)):
+            with self.lock:
+                if self.keys.get(key) is not token:
+                    raise ValueError("publisher_reloaded")
+                entry = self.provider_pending.pop(key, None)
+            if not entry or entry[0] is not slot or entry[2] != runtime_epoch:
+                return (slot.generation, runtime_epoch), None
+            epoch, sample = provider_result(slot, entry[1])
+        else:
+            epoch, sample = provider_sample(slot, output)
+        return [epoch[0], runtime_epoch, *epoch[1:]], sample
+
+    def _collect(self):
+        for key, (job, token) in list(self.read_jobs.items()):
+            if not job.done():
+                continue
+            del self.read_jobs[key]
+            with self.lock:
+                if self.keys.get(key) is not token:
+                    continue
+                try:
+                    epoch, sample = job.result()
+                    kind, owner, output = source_parts(key)
+                    if kind == "plugin":
+                        slot = self.plugins.registry.get(owner)
+                        if (not slot or not slot.runtime_started or
+                                (slot.generation, slot.runtime_start_epoch) != tuple(epoch[:2])):
+                            raise ValueError("publisher_reloaded")
+                        if sample is None:
+                            continue
+                    self._record(key, epoch, sample, output)
+                    if kind == "plugin" and key in self.samples:
+                        self.samples[key].provider_epoch = (slot.generation, slot.runtime_start_epoch)
+                except Exception as exc:
+                    self.samples.pop(key, None)
+                    self.errors[key] = str(exc)[:240] or type(exc).__name__
+
+    def poll(self, *, heartbeat=False):
         with self.poll_lock:
             with self.lock:
                 keys = self.keys.copy()
                 self._flush()
-            for key in self.readers.keys() - keys.keys():
-                self.readers.pop(key).close()
+            for key, token in list(self.reader_tokens.items()):
+                if keys.get(key) is not token:
+                    self._retire_reader(key)
+                    self.lanes.pop(key, None)
+            for key, (job, token) in list(self.read_jobs.items()):
+                if keys.get(key) is not token:
+                    job.cancel()
+                    del self.read_jobs[key]
+            for key in self.lanes.keys() - keys.keys():
+                del self.lanes[key]
+            self._collect()
             for key, token in keys.items():
                 kind, owner, output = source_parts(key)
+                if kind == "ex" or key in self.read_jobs:
+                    continue
                 try:
-                    if kind == "ex":
-                        continue
-                    if kind == "ros":
-                        if key not in self.readers:
-                            self.readers[key] = RosReader(self.environment, owner, output)
-                        epoch, sample = self.readers[key].read()
-                    else:
-                        slot = self.plugins.registry.get(owner)
-                        if (output not in ("vision", "scan") and
-                                output not in self.plugins.view_metadata().get(owner, {}).get("outputs", {})):
-                            raise ValueError("undeclared_output")
-                        if (output in ("vision", "scan") and slot and slot.runtime_started and
-                                slot is self.plugins.registry.get_slot(output)):
-                            with self.lock:
-                                entry = self.provider_pending.pop(key, None)
-                            epoch, sample = (provider_result(slot, entry[1]) if entry and entry[0] is slot
-                                             else ([slot.generation], None))
-                        else:
-                            epoch, sample = provider_sample(slot, output)
-                    with self.lock:
-                        if self.keys.get(key) is token:
-                            self._record(key, epoch, sample, output)
+                    if kind == "ros" and key not in self.readers:
+                        self.readers[key] = []
+                        self.reader_tokens[key] = token
+                    if key not in self.lanes:
+                        self.lanes[key] = LatestWorker("view-source", capacity=2)
+                    job = self.lanes[key].submit("read", self._sample, key, kind, owner, output,
+                                                 self.readers.get(key), token)
+                    self.read_jobs[key] = (job, token)
                 except Exception as exc:
                     with self.lock:
                         if self.keys.get(key) is token:
                             self.samples.pop(key, None)
                             self.errors[key] = str(exc)[:240] or type(exc).__name__
+            # A single bounded budget for the whole batch, never a timeout per source.
+            if not heartbeat and self.read_jobs:
+                wait([job for job, _ in self.read_jobs.values()], timeout=0.01)
+            self._collect()
             with self.lock:
                 self._flush()
                 self._expire_images()
@@ -333,7 +419,9 @@ class Worldstate:
                         (r["source_epoch"], r["frame"], r["received_monotonic_ns"], r["reason"])
                         for r in payload["sources"]
                     ))
-                    if signature != self.published.get(view_id):
+                    if heartbeat or signature != self.published.get(view_id):
+                        self.beats[view_id] = time.monotonic_ns()
+                        payload.update(heartbeat_monotonic_ns=self.beats[view_id], heartbeat_age_ms=0)
                         self.published[view_id] = signature
                         self.sequence += 1
                         topic = "worldstate.views." + view_id
@@ -357,17 +445,44 @@ class Worldstate:
             fields = entry["fields"] if narrowing is None else narrowing[key]
             sample = self.samples.get(key)
             reason = self.errors.get(key) or (None if sample else "no_sample")
+            if sample and sample.provider_epoch is not None:
+                slot = self.plugins.registry.get(key.split(":", 2)[1])
+                if (not slot or not slot.runtime_started or not slot.enabled or
+                        (slot.generation, slot.runtime_start_epoch) != sample.provider_epoch):
+                    reason = "publisher_reloaded"
             if sample and key.startswith("ex:"):
                 slot = self.plugins.registry.get(key.split(":", 2)[1])
                 instance = json.loads(sample.epoch)[0]
                 if instance != self.session and (not slot or not slot.enabled or
                         getattr(getattr(slot.plugin, "_astrbotex_ros", None), "owner_id", None) != instance):
                     reason = "publisher_reloaded"
-            age = max(0, (now - sample.received) // 1000000) if sample else None
-            if sample and not reason and age > min(entry["ttl_ms"], sample.ttl if sample.ttl is not None else 60000):
+            age = max(0, (now - sample.sampled) // 1000000) if sample else None
+            ttl = entry["ttl_ms"]
+            if sample:
+                age, ttl, error = measurement_age(key, sample.data, age, ttl)
+                reason = reason or error
+            if sample and not reason and age > min(ttl, sample.ttl if sample.ttl is not None else 60000):
                 reason = "stale"
-            values, errors = {}, {}
+            values, errors, ages = {}, {}, {}
+            clocks = sample.data.get("field_clocks") if sample else None
             for f in fields:
+                if isinstance(clocks, dict) and not reason:
+                    # A compound publication may mix sensors. The longest declared
+                    # field prefix wins, including for array element selectors.
+                    path = f.replace("[]", "")
+                    while path and path not in clocks:
+                        path = path.rpartition(".")[0]
+                    if path:
+                        clock = clocks[path]
+                        if not isinstance(clock, list) or len(clock) != 3:
+                            clock = [None, None, "invalid_clock"]
+                        stamp, limit, status = clock
+                        ages[f] = (now - stamp) // 1_000_000 if type(stamp) is int and 0 < stamp <= now else None
+                        if (status != "ok" or ages[f] is None or type(limit) is not int
+                                or ages[f] > min(limit, ttl)):
+                            errors[f] = "field_stale_or_missing"
+                            values[f] = None
+                            continue
                 if reason:
                     values[f] = None
                 elif f == "image":
@@ -381,8 +496,12 @@ class Worldstate:
                         errors[f] = err
             sources.append(dict(key=key, sensor=sample.sensor if sample else None, source_epoch=sample.epoch if sample else None,
                 received_monotonic_ns=sample.received if sample else None, age_ms=age,
-                frame=sample.frame if sample else None, reason=reason, values=values, field_errors=errors))
-        result = dict(view_id=view["id"], revision=view["revision"], session=self.session, sources=sources)
+                sampled_monotonic_ns=sample.sampled if sample else None,
+                age_basis=sample.basis if sample else None,
+                frame=sample.frame if sample else None, reason=reason, values=values, field_errors=errors, field_age_ms=ages))
+        beat = self.beats.get(view["id"])
+        result = dict(view_id=view["id"], revision=view["revision"], session=self.session, sources=sources,
+                      heartbeat_monotonic_ns=beat, heartbeat_age_ms=(now - beat) // 1_000_000 if beat else None)
         if len(json.dumps(result, ensure_ascii=False).encode()) > 128 * 1024:
             for row in sources:
                 row.update(values=dict.fromkeys(row["values"]), reason="view_too_large")
@@ -423,7 +542,8 @@ class Worldstate:
                 if (new["session"], new["revision"]) != (old["session"], old["revision"]):
                     return False
                 for left, right in zip(old["sources"], new["sources"]):
-                    if left["source_epoch"] != right["source_epoch"] or (not left["reason"] and right["reason"]):
+                    if (left["source_epoch"] != right["source_epoch"] or (not left["reason"] and right["reason"])
+                            or right["field_errors"].keys() - left.get("field_errors", {}).keys()):
                         return False
             return True
 
@@ -447,7 +567,7 @@ class Worldstate:
             if sample.ttl is not None:
                 ttl = min(ttl, sample.ttl)
             key = (view["id"], consumer, ref["key"], ref["epoch"], ref["frame"], ref["sha256"])
-            self.image_offers[key] = sample.image, sample.received + ttl * 1_000_000
+            self.image_offers[key] = sample.image, sample.sampled + ttl * 1_000_000
             self.image_offers.move_to_end(key)
         while len(self.image_offers) > 32:
             self.image_offers.popitem(last=False)
@@ -507,6 +627,9 @@ class Worldstate:
         self.stop.set()
         self.worker.join()
         with self.poll_lock:
-            for reader in self.readers.values():
-                reader.close()
-            self.readers.clear()
+            for key in list(self.readers):
+                self._retire_reader(key)
+            for job, _ in self.read_jobs.values():
+                job.cancel()
+            self.read_jobs.clear()
+            self.lanes.clear()

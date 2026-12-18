@@ -5,14 +5,14 @@ from typing import Any
 
 
 def normalized_detection(
-    *, frame_id: int, class_name: str, confidence: float, bbox_xyxy: list[int], image_width: int
+    *, frame_id: int, class_name: str, confidence: float, bbox_xyxy: list[int], image_width: int, instance_index: int = 0
 ) -> dict[str, Any]:
     if len(bbox_xyxy) != 4 or any(not isinstance(v, int) for v in bbox_xyxy):
         raise ValueError("bbox_xyxy must contain four integers")
     center_x = (bbox_xyxy[0] + bbox_xyxy[2]) / 2.0
     target_x = (center_x - image_width / 2.0) / max(image_width / 2.0, 1.0)
     return {
-        "track_id": f"{frame_id}-{0}",
+        "track_id": f"{frame_id}-{instance_index}",
         "class_name": class_name,
         "class": class_name,
         "confidence": float(confidence),

@@ -1,0 +1,13 @@
+{
+  "id": "worldstate_probe",
+  "name": "Temporary WorldState acceptance consumer",
+  "version": "0.1.0",
+  "entry": "main.py",
+  "provides": ["telemetry_provider"],
+  "enabled_default": false,
+  "publishes": [],
+  "subscribes": [
+    {"topic": "worldstate.snapshot", "schema": "worldstate.snapshot.v1"},
+    {"topic": "worldstate.health", "schema": "worldstate.health.v1"}
+  ]
+}

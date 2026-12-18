@@ -1,0 +1,516 @@
+{
+  "id": "worldstate",
+  "name": "JetMax WorldState",
+  "version": "0.3.0",
+  "entry": "main.py",
+  "provides": [
+    "telemetry_provider"
+  ],
+  "enabled_default": false,
+  "ros2": {
+    "schema_version": 1,
+    "ports": [
+      {
+        "id": "camera",
+        "direction": "subscribe",
+        "message_types": [
+          "sensor_msgs/msg/CompressedImage"
+        ],
+        "default_topic": "/camera/color/image_raw/compressed",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 1048576,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "yolo_json",
+        "direction": "subscribe",
+        "message_types": [
+          "std_msgs/msg/String"
+        ],
+        "default_topic": "/yolo/json",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 131072,
+          "max_bytes": 131072
+        }
+      },
+      {
+        "id": "yolo_jpg",
+        "direction": "subscribe",
+        "message_types": [
+          "sensor_msgs/msg/CompressedImage"
+        ],
+        "default_topic": "/yolo/jpg",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 1048576,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "joint_base",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_base/state",
+        "qos_preset": "reliable_volatile",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "joint_shoulder",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_shoulder/state",
+        "qos_preset": "reliable_volatile",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "joint_elbow",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/arm_elbow/state",
+        "qos_preset": "reliable_volatile",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "joint_gripper",
+        "direction": "subscribe",
+        "message_types": [
+          "jetmax_joint_interfaces/msg/JointState"
+        ],
+        "default_topic": "/jetmax_hw/gripper/state",
+        "qos_preset": "reliable_volatile",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "camera2",
+        "direction": "subscribe",
+        "message_types": [
+          "sensor_msgs/msg/CompressedImage"
+        ],
+        "default_topic": "/camera2/image_raw/compressed",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 1048576,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "yolo2_json",
+        "direction": "subscribe",
+        "message_types": [
+          "std_msgs/msg/String"
+        ],
+        "default_topic": "/yolo2/json",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 131072,
+          "max_bytes": 131072
+        }
+      },
+      {
+        "id": "yolo2_jpg",
+        "direction": "subscribe",
+        "message_types": [
+          "sensor_msgs/msg/CompressedImage"
+        ],
+        "default_topic": "/yolo2/jpg",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 1048576,
+          "max_bytes": 1048576
+        }
+      },
+      {
+        "id": "odom",
+        "direction": "subscribe",
+        "message_types": [
+          "nav_msgs/msg/Odometry"
+        ],
+        "default_topic": "/odom",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "slam_tracking",
+        "direction": "subscribe",
+        "message_types": [
+          "std_msgs/msg/Bool"
+        ],
+        "default_topic": "/jetmax/vision/slam_tracking_ok",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "nav2_active",
+        "direction": "subscribe",
+        "message_types": [
+          "std_msgs/msg/Bool"
+        ],
+        "default_topic": "/jetmax/vision/nav2_active",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      },
+      {
+        "id": "clock",
+        "direction": "subscribe",
+        "message_types": [
+          "rosgraph_msgs/msg/Clock"
+        ],
+        "default_topic": "/clock",
+        "qos_preset": "sensor_data",
+        "execution_lane": "sensor",
+        "requires_runtime_running": false,
+        "queue": {
+          "capacity": 1,
+          "overflow": "keep_latest",
+          "max_age_ms": 0,
+          "max_message_bytes": 32768,
+          "max_bytes": 32768
+        }
+      }
+    ]
+  },
+  "publishes": [
+    {
+      "topic": "worldstate.snapshot",
+      "label": "World snapshot",
+      "schema": "worldstate.snapshot.v1"
+    },
+    {
+      "topic": "worldstate.health",
+      "label": "Source health heartbeat",
+      "schema": "worldstate.health.v1"
+    }
+  ],
+  "subscribes": [],
+  "worldstate": {
+    "outputs": {
+      "camera1": {
+        "label": "基座相机",
+        "fields": [
+          "image",
+          "frame_id",
+          "stream_id",
+          "source_stamp_ns"
+        ]
+      },
+      "camera2": {
+        "label": "腕部相机",
+        "fields": [
+          "image",
+          "frame_id",
+          "stream_id",
+          "source_stamp_ns"
+        ]
+      }
+    },
+    "labels": {
+      "ex:worldstate:worldstate.snapshot": {
+        "name": "机器人当前观测",
+        "fields": {
+          "active": [
+            "观测已启用",
+            ""
+          ],
+          "snapshot.all_joints_idle": [
+            "全部关节空闲",
+            ""
+          ],
+          "snapshot.max_joint_skew_ms": [
+            "关节采样最大时间差",
+            "毫秒"
+          ],
+          "snapshot.chassis.chassis_odom_fresh": [
+            "底盘里程计数据有效",
+            ""
+          ],
+          "snapshot.navigation.nav2_active": [
+            "导航已启用",
+            ""
+          ],
+          "snapshot.joints.arm_base.feedback_valid": [
+            "基座关节反馈有效",
+            ""
+          ],
+          "snapshot.joints.arm_base.position_raw.value": [
+            "基座关节实测位置",
+            "刻度"
+          ],
+          "snapshot.joints.arm_shoulder.feedback_valid": [
+            "肩关节反馈有效",
+            ""
+          ],
+          "snapshot.joints.arm_shoulder.position_raw.value": [
+            "肩关节实测位置",
+            "刻度"
+          ],
+          "snapshot.joints.arm_elbow.feedback_valid": [
+            "肘关节反馈有效",
+            ""
+          ],
+          "snapshot.joints.arm_elbow.position_raw.value": [
+            "肘关节实测位置",
+            "刻度"
+          ],
+          "snapshot.joints.gripper.feedback_valid": [
+            "夹爪反馈有效",
+            ""
+          ],
+          "snapshot.joints.gripper.last_written_deg.value": [
+            "夹爪上次写入角度",
+            "度"
+          ]
+        }
+      },
+      "ex:worldstate:worldstate.health": {
+        "name": "感知来源状态",
+        "fields": {
+          "active": [
+            "观测已启用",
+            ""
+          ],
+          "sources.camera.age_ms": [
+            "基座相机数据接收时长",
+            "毫秒"
+          ],
+          "sources.camera2.age_ms": [
+            "腕部相机数据接收时长",
+            "毫秒"
+          ],
+          "sources.odom.age_ms": [
+            "底盘里程计数据接收时长",
+            "毫秒"
+          ],
+          "sources.joint_base.age_ms": [
+            "基座关节数据接收时长",
+            "毫秒"
+          ],
+          "sources.joint_shoulder.age_ms": [
+            "肩关节数据接收时长",
+            "毫秒"
+          ],
+          "sources.joint_elbow.age_ms": [
+            "肘关节数据接收时长",
+            "毫秒"
+          ],
+          "sources.joint_gripper.age_ms": [
+            "夹爪数据接收时长",
+            "毫秒"
+          ]
+        }
+      },
+      "ros:sensor_msgs/msg/CompressedImage:/camera/color/image_raw/compressed": {
+        "name": "基座相机原始画面",
+        "fields": {
+          "image": [
+            "相机画面",
+            ""
+          ]
+        }
+      },
+      "ros:jetmax_joint_interfaces/msg/JointState:/jetmax_hw/arm_base/state": {
+        "name": "基座关节",
+        "fields": {
+          "position_raw": [
+            "驱动上报位置",
+            "刻度"
+          ],
+          "target_raw": [
+            "目标位置",
+            "刻度"
+          ],
+          "target_deg": [
+            "指令角度",
+            "度"
+          ],
+          "feedback_valid": [
+            "反馈有效",
+            ""
+          ],
+          "command_written": [
+            "指令已写入",
+            ""
+          ]
+        }
+      },
+      "ros:jetmax_joint_interfaces/msg/JointState:/jetmax_hw/arm_shoulder/state": {
+        "name": "肩关节",
+        "fields": {
+          "position_raw": [
+            "驱动上报位置",
+            "刻度"
+          ],
+          "target_raw": [
+            "目标位置",
+            "刻度"
+          ],
+          "target_deg": [
+            "指令角度",
+            "度"
+          ],
+          "feedback_valid": [
+            "反馈有效",
+            ""
+          ],
+          "command_written": [
+            "指令已写入",
+            ""
+          ]
+        }
+      },
+      "ros:jetmax_joint_interfaces/msg/JointState:/jetmax_hw/arm_elbow/state": {
+        "name": "肘关节",
+        "fields": {
+          "position_raw": [
+            "驱动上报位置",
+            "刻度"
+          ],
+          "target_raw": [
+            "目标位置",
+            "刻度"
+          ],
+          "target_deg": [
+            "指令角度",
+            "度"
+          ],
+          "feedback_valid": [
+            "反馈有效",
+            ""
+          ],
+          "command_written": [
+            "指令已写入",
+            ""
+          ]
+        }
+      },
+      "ros:jetmax_joint_interfaces/msg/JointState:/jetmax_hw/gripper/state": {
+        "name": "夹爪",
+        "fields": {
+          "position_raw": [
+            "驱动上报位置",
+            "刻度"
+          ],
+          "target_raw": [
+            "目标位置",
+            "刻度"
+          ],
+          "target_deg": [
+            "指令角度",
+            "度"
+          ],
+          "feedback_valid": [
+            "反馈有效",
+            ""
+          ],
+          "command_written": [
+            "指令已写入",
+            ""
+          ]
+        }
+      },
+      "ros:sensor_msgs/msg/CompressedImage:/camera2/image_raw/compressed": {
+        "name": "腕部相机原始画面",
+        "fields": {
+          "image": [
+            "相机画面",
+            ""
+          ]
+        }
+      }
+    }
+  }
+}

@@ -8,6 +8,8 @@ from __future__ import annotations
 import copy
 import uuid
 
+from astrbot_ex.worldstate.outcomes import binding_scope
+
 from astrbot_ex.core.actions.models import TERMINAL_STATUSES
 
 
@@ -100,9 +102,15 @@ class PrimitivePipeline:
             batch = self.batch
             segment = batch.segments[index]
             started = self.service._clock()
+            goals = frozenset((step["goal_id"], step["goal_revision"]) for step in self.steps
+                              if "goal_id" in step and "goal_revision" in step)
         try:
             if self.text_input:
-                bound = self.provider.bind_text(self.backend, segment.text, has_following=index + 1 < len(batch.segments))
+                token = binding_scope.set((batch.ex_session, batch.plan_id, goals))
+                try:
+                    bound = self.provider.bind_text(self.backend, segment.text, has_following=index + 1 < len(batch.segments))
+                finally:
+                    binding_scope.reset(token)
             else:
                 bound = self.provider.bind_structured(segment.structured_action)
             if not isinstance(bound, dict) or not isinstance(bound.get("state"), str):

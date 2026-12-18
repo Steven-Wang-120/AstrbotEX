@@ -6,6 +6,7 @@ import binascii
 import dataclasses
 import typing
 import json
+import math
 import time
 from astrbot_ex.core.models import ScanResult, VisionResult
 
@@ -19,8 +20,8 @@ def topic_fields(payload):
     # The embedded YOLO raw_packet contains a JPEG next to its detection fields.
     # Keep the encoded bytes out of field discovery and model summaries.
     encoded = payload.get("jpeg_base64")
-    if "jpeg_base64" in payload:
-        payload = {k: v for k, v in payload.items() if k != "jpeg_base64"}
+    if "jpeg_base64" in payload or "annotated_jpeg_base64" in payload:
+        payload = {k: v for k, v in payload.items() if k not in ("jpeg_base64", "annotated_jpeg_base64")}
     return normalize(payload), encoded
 
 
@@ -153,6 +154,8 @@ class RosReader:
                 raise ValueError("image_too_large")
             jpeg = bytes(raw.data)
         data = normalize(raw)
+        if self.typ == "jetmax_joint_interfaces/msg/JointState":
+            epoch.append(raw.session_id)
         if self.typ == "std_msgs/msg/String" and raw.data.lstrip().startswith(("{", "[")):
             try:
                 data["json"] = normalize(json.loads(raw.data))
@@ -171,7 +174,7 @@ def provider_sample(slot, output):
     if output not in ("vision", "scan"):
         if not slot.has_method("read_view_source"):
             raise ValueError("provider_unavailable")
-        sample = slot.call("read_view_source", output, timeout=0.15)
+        sample = slot.actor.sample("read_view_source", output).result(timeout=0.15)
         received = sample["received_ns"]
         if type(received) is not int or not 0 < received <= time.monotonic_ns():
             raise ValueError("invalid_source_time")
@@ -179,13 +182,30 @@ def provider_sample(slot, output):
             normalize(sample["data"]), received, sample["frame"], sample.get("image"))
     if slot.kind != output:
         raise ValueError("provider_type_changed")
-    value = slot.call("get_result" if output == "vision" else "get_scan", timeout=0.15)
+    value = slot.actor.sample("get_result" if output == "vision" else "get_scan").result(timeout=0.15)
     return provider_result(slot, value)
 
 
 def provider_result(slot, value):
-    if value is None:
+    metadata = getattr(value, "metadata", None) or {}
+    if value is None or metadata.get("stale") is True:
         raise ValueError("provider_no_sample")
+    if (type(value.timestamp) not in (int, float) or not math.isfinite(value.timestamp)
+            or value.timestamp > time.time() + .05):
+        raise ValueError("invalid_source_time")
     # A cached provider result must retain its age across repeated reads.
     received = time.monotonic_ns() - int(max(0, time.time() - value.timestamp) * 1e9)
-    return [slot.generation], (normalize(value), received, value.frame_id, None)
+    return [slot.generation, metadata.get("source_epoch")], (normalize(value), received, value.frame_id, None)
+
+
+def measurement_age(key, data, elapsed, ttl):
+    """Separate servo feedback from driver publications and open-loop PWM commands."""
+    if not key.startswith(("ros:jetmax_joint_interfaces/msg/JointState:", "ex:jetmax_joint:jetmax_joint.")):
+        return elapsed, ttl, None
+    ttl = min(ttl, 200)
+    if data.get("joint") == "gripper":
+        return elapsed, ttl, None
+    lag = data.get("receipt_age_ms")
+    if type(lag) not in (int, float) or lag < 0 or data.get("feedback_valid") is not True:
+        return elapsed, ttl, "feedback_invalid"
+    return elapsed + lag, ttl, None

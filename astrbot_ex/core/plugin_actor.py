@@ -100,6 +100,7 @@ class PluginActor:
         self.thread_name = f"astrbotex-plugin-{plugin_id}"
         self._mailbox: queue.Queue[_Invocation | object] = queue.Queue()
         self._pending_keys: set[str] = set()
+        self._reads = {}
         self._pending_lock = threading.Lock()
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
@@ -145,6 +146,20 @@ class PluginActor:
             self._thread.start()
         if not self._ready.wait(timeout=self.call_timeout):
             raise TimeoutError(f"plugin actor did not start: {self.thread_name}")
+
+    def sample(self, method: str, *args: str) -> Future:
+        """Coalesce read-only calls even after a caller's deadline expires."""
+        key = (method, args)
+        with self._action_condition:
+            if self._closing or not self.alive:
+                raise RuntimeError("provider_unavailable")
+            existing = self._reads.get(key)
+            if existing is not None and not existing.done():
+                return existing
+            future = self._reads[key] = Future()
+            self._mailbox.put(_Invocation(method, args, {}, future=future))
+            self._action_condition.notify()
+            return future
 
     def call(self, method: str, *args: Any, timeout: float | None = None, **kwargs: Any) -> Any:
         if threading.current_thread() is self._thread:

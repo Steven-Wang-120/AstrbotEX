@@ -1,0 +1,114 @@
+{
+  "camera": {
+    "enabled": true,
+    "topic": "/camera/color/image_raw/compressed",
+    "message_type": "sensor_msgs/msg/CompressedImage",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "yolo_json": {
+    "enabled": true,
+    "topic": "/yolo/json",
+    "message_type": "std_msgs/msg/String",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "yolo_jpg": {
+    "enabled": true,
+    "topic": "/yolo/jpg",
+    "message_type": "sensor_msgs/msg/CompressedImage",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "joint_base": {
+    "enabled": true,
+    "topic": "/jetmax_hw/arm_base/state",
+    "message_type": "jetmax_joint_interfaces/msg/JointState",
+    "qos": {
+      "preset": "reliable_volatile"
+    }
+  },
+  "joint_shoulder": {
+    "enabled": true,
+    "topic": "/jetmax_hw/arm_shoulder/state",
+    "message_type": "jetmax_joint_interfaces/msg/JointState",
+    "qos": {
+      "preset": "reliable_volatile"
+    }
+  },
+  "joint_elbow": {
+    "enabled": true,
+    "topic": "/jetmax_hw/arm_elbow/state",
+    "message_type": "jetmax_joint_interfaces/msg/JointState",
+    "qos": {
+      "preset": "reliable_volatile"
+    }
+  },
+  "joint_gripper": {
+    "enabled": true,
+    "topic": "/jetmax_hw/gripper/state",
+    "message_type": "jetmax_joint_interfaces/msg/JointState",
+    "qos": {
+      "preset": "reliable_volatile"
+    }
+  },
+  "camera2": {
+    "enabled": true,
+    "topic": "/camera2/image_raw/compressed",
+    "message_type": "sensor_msgs/msg/CompressedImage",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "yolo2_json": {
+    "enabled": true,
+    "topic": "/yolo2/json",
+    "message_type": "std_msgs/msg/String",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "yolo2_jpg": {
+    "enabled": true,
+    "topic": "/yolo2/jpg",
+    "message_type": "sensor_msgs/msg/CompressedImage",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "odom": {
+    "enabled": false,
+    "topic": "/odom",
+    "message_type": "nav_msgs/msg/Odometry",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "slam_tracking": {
+    "enabled": false,
+    "topic": "/jetmax/vision/slam_tracking_ok",
+    "message_type": "std_msgs/msg/Bool",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "nav2_active": {
+    "enabled": false,
+    "topic": "/jetmax/vision/nav2_active",
+    "message_type": "std_msgs/msg/Bool",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  },
+  "clock": {
+    "enabled": false,
+    "topic": "/clock",
+    "message_type": "rosgraph_msgs/msg/Clock",
+    "qos": {
+      "preset": "sensor_data"
+    }
+  }
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import deque
 import math
 import queue
 import sqlite3
@@ -167,6 +168,8 @@ class ActionLedger:
     def __init__(self, path: str | Path, *, queue_size: int = 128, publish_progress: bool = False) -> None:
         if queue_size < 1:
             raise ValueError("queue_size must be positive")
+        self._terminal_lock = threading.Lock()
+        self._terminals = deque(maxlen=64)
         self._publish_progress = publish_progress
         self._committed_progress: CommittedProgress | None = None
         self._path = str(path)
@@ -600,12 +603,23 @@ class ActionLedger:
                 if status in (ActionStatus.REJECTED, ActionStatus.SUCCEEDED, ActionStatus.CANCELED) or proven_failure:
                     conn.execute("DELETE FROM resources WHERE command_id=?", (command_id,))
                 snapshot = self._snapshot(conn, command_id)
+                if material is not None:
+                    task = conn.execute("SELECT task_id FROM commands WHERE command_id=?", (command_id,)).fetchone()[0]
                 conn.commit()
+                if material is not None:
+                    # Publish only to a bounded memory cache. No subscriber or
+                    # camera call runs on the SQLite writer. Recovery never replays.
+                    with self._terminal_lock:
+                        self._terminals.append((time.monotonic_ns(), task, snapshot))
                 return snapshot
             except BaseException:
                 conn.rollback()
                 raise
         return self._submit_command_change(work)
+
+    def recent_terminals(self):
+        with self._terminal_lock:
+            return tuple(self._terminals)
 
     @staticmethod
     def _validate_stop(command_id: str, evidence: StopEvidence | None) -> None:

@@ -23,7 +23,11 @@ The environment manager mirrors the latest accepted message from a matching plug
 
 ## Plugin reads
 
-Select the receiving plugin in the Dashboard. Use the plugin context to subscribe to `worldstate.views.<view_id>`. EX publishes updates when data, freshness or the view revision changes.
+Select the receiving plugin in the Dashboard. Use the plugin context to subscribe to `worldstate.views.<view_id>`. EX publishes the latest view every 100 ms. A slow subscriber can miss intermediate views. Use the ledger for action events.
+
+Check `heartbeat_age_ms` to monitor the publisher. A direct read does not advance this clock. Each source has a separate `age_ms` and `age_basis`. A receipt time gives a lower bound on data age. A publication time excludes delays before publication. A local camera read can include buffered input. Only use a timestamp from a known clock domain to estimate exposure time.
+
+For compound snapshots, check `field_age_ms` and `field_errors`. A fresh joint update can accompany an expired camera value. EX returns null for the expired field.
 
 For one read, open the reply inbox before publishing the request. Use a unique `request_id` to correlate the reply. The optional `fields` map selects a subset of the view.
 
@@ -66,6 +70,20 @@ An optional plugin can advertise additional data sources in its own `plugin.json
 
 For `plugin:lab:front`, EX calls the running plugin's `read_view_source("front")` through its actor. Return a dictionary with `data` (field values), `received_ns` (the original local monotonic reception time in nanoseconds), `source_epoch` (an identifier that changes on restart), `frame` (the frame identifier) and optionally `image` (JPEG bytes, maximum 2 MiB). Keep reception times stable across reads of the same sample. The built-in outputs `vision` and `scan` are reserved. Source keys remain valid in saved views even when a plugin is offline.
 
-For EX topics, include `source_epoch` in the payload if frame numbers can restart. EX orders incoming messages by bus commit order and uses reception time for freshness. Distinct frames can be delivered even when their reception times match. Installation labels override plugin labels. If a source or field lacks a friendly label, the editor falls back to its technical key.
+For EX topics, include `source_epoch` in the payload if frame numbers can restart. EX orders incoming messages by bus commit order and keeps reception time separate from sample time. Distinct frames can be delivered even when their reception times match. Installation labels override plugin labels. If a source or field lacks a friendly label, the editor falls back to its technical key.
 
-Install hardware-specific adapters separately. For JetMax, install the `worldstate/` folder from JM-Sense as a perception plugin. Keep any existing bindings and configuration. This preserves the original camera source keys, snapshot and health topics, and observation interface for the control plugin.
+Install hardware-specific adapters separately. For JetMax, install the included `plugins/perception/worldstate` directory as a perception plugin. It is disabled by default. Keep any existing bindings and configuration. This preserves the original camera source keys, snapshot and health topics, and observation interface for the control plugin.
+
+
+## Marked images after an action
+
+1. Configure the embedded YOLO worker with a local YOLOv8 segmentation model.
+2. Enable `publish_topics` and select the `.annotated_packet` topic.
+3. Select `image`, `objects[].track_id` and the required detection fields.
+4. Assign the view to **EX 决策模型**. For A.E.B. access, also select **原会话助手**.
+
+The worker retains the original image in `.raw_packet`. The marked image uses the full instance contours. The `mask_polygon` field contains up to 32 points per object. The worker matches same-class boxes by overlap between adjacent frames. Use the worker epoch with each ID. Occlusion or crossing objects can change the match.
+
+EX keeps the last 64 terminal results in memory. It offers up to four results for the current task and selected goals. The next model request can include the result message and an exact image reference. OpenAI JSON can request the image. Jev and Laya receive the result and reference as data. The original terminal snapshot remains unchanged.
+
+EX accepts the first eligible marked sample that it observes within three seconds of the commit. The frame read must start after the commit. If the camera buffers frames, this check cannot prove when the camera exposed the frame. The control path does not wait for images. A result does not authorize motion or establish physical success.
