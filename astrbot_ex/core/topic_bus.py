@@ -7,6 +7,8 @@ from queue import Empty, Full, Queue
 from threading import RLock
 from typing import Any, Callable
 
+from .latest import LatestWorker
+
 
 @dataclass(slots=True)
 class TopicMessage:
@@ -84,6 +86,8 @@ class TopicBus:
         self._receive_order = 0
         self._listeners: set[TopicHandler] = set()
         self.view_access = None
+        self.worldstate_heartbeat_ns: int | None = None
+        self._delivery = {}
 
     def publish(self, topic: str, message: TopicMessage) -> None:
         self._stage_publish(topic, message)()
@@ -102,7 +106,18 @@ class TopicBus:
             for inbox in inboxes:
                 inbox._put(message)
             for handler in handlers:
-                handler(message)
+                latest_only = topic.startswith("worldstate.views.") or topic in {"worldstate.health", "worldstate.snapshot"}
+                if latest_only and not getattr(handler, "_inbox", False):
+                    # A slow subscriber may skip frames, but cannot delay other subscribers.
+                    with self._lock:
+                        if handler not in self._listeners and handler not in self._subscribers.get(topic, {}).values():
+                            continue
+                        lane = self._delivery.get(handler)
+                        if lane is None:
+                            lane = self._delivery[handler] = LatestWorker("view-delivery", 64)
+                        lane.submit(topic, handler, message)
+                else:
+                    handler(message)
         return deliver
 
     def publish_payload(
@@ -137,6 +152,7 @@ class TopicBus:
         def close():
             with self._lock:
                 self._listeners.discard(handler)
+                self._release_delivery(handler)
         return close
 
     def subscribe(self, topic: str, handler: TopicHandler) -> Callable[[], None]:
@@ -169,12 +185,17 @@ class TopicBus:
         inbox._close = close
         return inbox
 
+    def _release_delivery(self, handler):
+        if handler in self._delivery and handler not in self._listeners and not any(
+                handler in group.values() for group in self._subscribers.values()):
+            self._delivery.pop(handler).cancel_pending()
+
     def unsubscribe(self, topic: str, token: int) -> None:
         with self._lock:
             handlers = self._subscribers.get(topic)
             if not handlers:
                 return
-            handlers.pop(token, None)
+            self._release_delivery(handlers.pop(token, None))
             if not handlers:
                 self._subscribers.pop(topic, None)
 
@@ -225,7 +246,11 @@ class PluginTopicBus:
         if not topic.startswith(("worldstate.views.", "worldstate.reply.")):
             return self.bus.subscribe_inbox(topic, max_messages=max_messages)
         inbox = TopicInbox(topic, max_messages)
-        inbox._close = self.subscribe(topic, inbox._put)
+        def deliver(message):
+            if self._can_read(message):
+                inbox._put(message)
+        deliver._inbox = True
+        inbox._close = self.bus.subscribe(topic, deliver)
         return inbox
 
     def get_latest(self, topic):

@@ -6,6 +6,7 @@ import binascii
 import dataclasses
 import typing
 import json
+import math
 import time
 from astrbot_ex.core.models import ScanResult, VisionResult
 
@@ -19,8 +20,8 @@ def topic_fields(payload):
     # The embedded YOLO raw_packet contains a JPEG next to its detection fields.
     # Keep the encoded bytes out of field discovery and model summaries.
     encoded = payload.get("jpeg_base64")
-    if "jpeg_base64" in payload:
-        payload = {k: v for k, v in payload.items() if k != "jpeg_base64"}
+    if "jpeg_base64" in payload or "annotated_jpeg_base64" in payload:
+        payload = {k: v for k, v in payload.items() if k not in ("jpeg_base64", "annotated_jpeg_base64")}
     return normalize(payload), encoded
 
 
@@ -123,20 +124,29 @@ class RosReader:
         self.last_gid = None
         self.last_binding = None
         self.last_stamp = None
+        self.last_epoch = None
 
-    def read(self):
+    def read(self, epoch_field=None):
         item, status = self.mirror.read()
         if not status["resource_created"] or status["state"] in ("error", "qos_mismatch", "qos_incompatible"):
             raise ValueError(status.get("reason_code") or status["state"])
         epoch = [status["owner_generation"], status["environment_generation"], status["binding_generation"]]
         if epoch != self.last_binding:
             self.last_binding = epoch
-            self.last_gid = self.last_stamp = None
+            self.last_gid = self.last_stamp = self.last_epoch = None
         if item and item.source_id in ("ambiguous_publisher", "publisher_unknown"):
             raise ValueError(item.source_id)
         if item and item.source_id != self.last_gid:
-            self.last_gid, self.last_stamp = item.source_id, None
+            self.last_gid, self.last_stamp, self.last_epoch = item.source_id, None, None
         epoch = [*epoch, self.last_gid]
+        if epoch_field:
+            if item is not None:
+                identity = getattr(item.message, epoch_field, None)
+                if type(identity) not in (int, str) or not 1 <= len(str(identity)) <= 256:
+                    raise ValueError("invalid_source_epoch")
+                if identity != self.last_epoch:
+                    self.last_epoch, self.last_stamp = identity, None
+            epoch.append(self.last_epoch)
         if item is None:
             return epoch, None
         raw = item.message
@@ -171,7 +181,7 @@ def provider_sample(slot, output):
     if output not in ("vision", "scan"):
         if not slot.has_method("read_view_source"):
             raise ValueError("provider_unavailable")
-        sample = slot.call("read_view_source", output, timeout=0.15)
+        sample = slot.actor.sample("read_view_source", output).result(timeout=0.15)
         received = sample["received_ns"]
         if type(received) is not int or not 0 < received <= time.monotonic_ns():
             raise ValueError("invalid_source_time")
@@ -179,13 +189,53 @@ def provider_sample(slot, output):
             normalize(sample["data"]), received, sample["frame"], sample.get("image"))
     if slot.kind != output:
         raise ValueError("provider_type_changed")
-    value = slot.call("get_result" if output == "vision" else "get_scan", timeout=0.15)
+    value = slot.actor.sample("get_result" if output == "vision" else "get_scan").result(timeout=0.15)
     return provider_result(slot, value)
 
 
 def provider_result(slot, value):
-    if value is None:
+    metadata = getattr(value, "metadata", None) or {}
+    if value is None or metadata.get("stale") is True:
         raise ValueError("provider_no_sample")
+    if (type(value.timestamp) not in (int, float) or not math.isfinite(value.timestamp)
+            or value.timestamp > time.time() + .05):
+        raise ValueError("invalid_source_time")
     # A cached provider result must retain its age across repeated reads.
     received = time.monotonic_ns() - int(max(0, time.time() - value.timestamp) * 1e9)
-    return [slot.generation], (normalize(value), received, value.frame_id, None)
+    return [slot.generation, metadata.get("source_epoch")], (normalize(value), received, value.frame_id, None)
+
+
+def freshness_policy(registry, key):
+    """An EX publisher owns its rules. ROS mirrors use enabled plugin declarations."""
+    kind, owner, _ = source_parts(key)
+    if kind == "ex":
+        slots = [registry.get(owner)]
+    elif kind == "ros" and hasattr(registry, "list"):
+        slots = registry.list()
+    else:
+        return {}
+    policy = {}
+    for slot in slots:
+        if not slot or not slot.enabled or slot.state != "ready":
+            continue
+        rule = slot.metadata.get("worldstate", {}).get("freshness", {}).get(key)
+        if rule:
+            if policy and rule != policy:
+                raise ValueError("conflicting_freshness_policies")
+            policy = rule
+    return policy
+
+
+def measurement_time(policy, data, sampled, ttl, basis):
+    """A driver may report time already elapsed before publication."""
+    if "max_age_ms" in policy:
+        ttl = min(policy["max_age_ms"], ttl if ttl is not None else 60000)
+    if "valid_field" in policy and data.get(policy["valid_field"]) is not True:
+        raise ValueError("feedback_invalid")
+    if "age_field" in policy:
+        lag = data.get(policy["age_field"])
+        if type(lag) not in (int, float) or not math.isfinite(lag) or lag < 0 or lag > sampled / 1e6:
+            raise ValueError("feedback_invalid")
+        sampled -= round(lag * 1e6)
+        basis = "measurement_estimate"
+    return sampled, ttl, basis

@@ -178,6 +178,175 @@ class ViewsTest(unittest.TestCase):
                 self.ws.poll()
                 self.assertIsNone(inbox.take_latest())
 
+    def test_heartbeat_survives_slow_source_and_expires_unchanged_feedback(self):
+        import threading
+        gate = threading.Event()
+        entered = threading.Event()
+        def slow(*args):
+            entered.set()
+            gate.wait(2)
+            raise ValueError("late_source")
+        self.configure("independent", source("plugin:left:vision","frame_id"),
+                       source(self.right, "objects[].score", ttl=40))
+        with patch.object(self.ws, "_sample", side_effect=slow):
+            try:
+                self.publish("right", 1, .5)
+                self.ws.poll(heartbeat=True)
+                self.assertTrue(entered.wait(1))
+                topic = "worldstate.views.independent"
+                first = self.bus.get_latest(topic)
+                self.assertEqual(first.payload["sources"][1]["values"]["objects[].score"], [.5])
+                limit = time.monotonic() + .8
+                while time.monotonic() < limit:
+                    last = self.bus.get_latest(topic)
+                    if last.seq >= first.seq + 2:
+                        break
+                    time.sleep(.005)
+                self.assertGreaterEqual(last.seq, first.seq + 2)
+                self.assertEqual(last.payload["sources"][1]["reason"], "stale")
+                self.assertEqual(first.payload["sources"][1]["received_monotonic_ns"],
+                                 last.payload["sources"][1]["received_monotonic_ns"])
+            finally:
+                gate.set()
+
+    def test_device_declares_its_own_clock_and_validity_fields(self):
+        from astrbot_ex.worldstate.projection import parse_view_metadata
+        slot = self.registry.get("left")
+        rule = {"max_age_ms": 200, "age_field": "lag_ms", "valid_field": "valid"}
+        slot.metadata["worldstate"] = parse_view_metadata({"freshness": {self.left: rule}}, "left")
+        self.configure("sensors", source(self.left, "value"), source(self.right, "value"))
+        def emit(owner, n, **fields):
+            self.registry.get(owner).plugin._astrbotex_context.topic_bus.publish_payload(
+                owner + ".detections", source=owner, timestamp=time.time(), seq=n, payload=dict(value=n, **fields))
+        emit("left", 1, valid=True, lag_ms=350)
+        emit("right", 1, valid=False, lag_ms=350)
+        old, regular = self.ws.read("sensors")["sources"]
+        self.assertEqual(old["reason"], "stale")
+        self.assertGreaterEqual(old["age_ms"], 350)
+        self.assertEqual(old["age_basis"], "measurement_estimate")
+        self.assertIsNone(regular["reason"])
+        emit("left", 2, valid=False)
+        self.assertEqual(self.ws.read("sensors")["sources"][0]["reason"], "feedback_invalid")
+        emit("left", 3, valid=True, lag_ms=1)
+        self.assertEqual(self.ws.read("sensors")["sources"][0]["values"]["value"], 3)
+        with self.assertRaises(ValueError):
+            parse_view_metadata({"freshness": {self.right: rule}}, "left")
+
+    def test_heartbeat_read_never_renews_repeated_sensor_frame(self):
+        self.ws.stop.set()
+        self.ws.worker.join()
+        key = "ex:sensor:sensor.packet"
+        self.configure("age", source(key, "value", ttl=50))
+        def frame(seq):
+            self.bus.publish_payload("sensor.packet", source="sensor", seq=seq, timestamp=time.time(),
+                                     payload=dict(frame_id=3, value=seq, source_epoch="a"))
+        frame(1)
+        self.assertIsNone(self.ws.read("age")["heartbeat_age_ms"])
+        self.ws.poll(heartbeat=True)
+        before = self.ws.read("age")
+        time.sleep(.065)
+        frame(2)
+        self.assertGreaterEqual(self.ws.read("age")["heartbeat_age_ms"], 50)
+        self.ws.poll(heartbeat=True)
+        after = self.ws.read("age")
+        self.assertLess(after["heartbeat_age_ms"], after["sources"][0]["age_ms"])
+        self.assertEqual(before["sources"][0]["received_monotonic_ns"], after["sources"][0]["received_monotonic_ns"])
+        self.assertEqual(after["sources"][0]["reason"], "stale")
+
+    def test_stalled_subscriber_and_five_stalled_readers_do_not_starve_sixth(self):
+        import threading
+        gate, fast, slow = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+        def stuck(message):
+            slow.set()
+            gate.wait(3)
+        def sample(key, *args):
+            if key.endswith("fast"):
+                return [1], ({"data": "live"}, time.monotonic_ns(), 1, None)
+            gate.wait(3)
+            return [1], None
+        topic = "worldstate.views.six"
+        self.addCleanup(self.bus.subscribe(topic, stuck))
+        self.addCleanup(self.bus.subscribe(topic, lambda msg: fast.set() if
+            msg.payload["sources"][-1]["values"]["data"] == "live" else None))
+        with patch.object(self.ws, "_sample", side_effect=sample):
+            keys = ["ros:std_msgs/msg/String:/s" + str(i) for i in range(5)] + ["ros:std_msgs/msg/String:/fast"]
+            self.configure("six", *(source(k, "data") for k in keys))
+            self.assertTrue(slow.wait(1))
+            self.assertTrue(fast.wait(1))
+            started = time.monotonic()
+            self.ws.close()
+            self.assertLess(time.monotonic() - started, .5)
+
+    def test_committed_action_exact_post_frame_reaches_model_and_obeys_scope(self):
+        import base64
+        from tests.test_action_ledger import BINDING, command, ActionLedger, ActionStatus
+        from astrbot_ex.core.decision.backends.openai_json import OpenAIJsonBackend
+        from astrbot_ex.worldstate.outcomes import binding_scope
+        ledger = ActionLedger(self.root / "outcome.db")
+        self.addCleanup(ledger.close)
+        outcomes = self.ws.outcomes
+        outcomes.ledger = ledger
+        key = "ex:cam:cam.marked"
+        self.configure("marked", source(key, "image"))
+        def frame(i, stamp):
+            raw = b"\xff\xd8" + bytes([i]) + b"\xff\xd9"
+            self.bus.publish_payload("cam.marked", timestamp=time.time(), source="cam", seq=i,
+                payload=dict(frame_id=i, source_epoch="boot", annotated=True, captured_monotonic_ns=stamp,
+                             jpeg_base64=base64.b64encode(raw).decode()))
+            self.ws.read("marked")
+            return raw
+        scope = ("session", "task", {("goal", 1)})
+        old = time.monotonic_ns()
+        ledger.admit(command("one"), ["arm"], BINDING, task_id="task").result()
+        ledger.report("one", BINDING, ActionStatus.ACCEPTED).result()
+        ledger.report("one", BINDING, ActionStatus.RUNNING).result()
+        self.assertFalse(outcomes.read(*scope))
+        end = ledger.report("one", BINDING, ActionStatus.SUCCEEDED,
+                            details={"message": "completed", "private": "omit"}).result()
+        frame(1, old)
+        self.assertEqual(outcomes.read(*scope)[0]["post_action"]["state"], "pending")
+        raw = frame(2, time.monotonic_ns())
+        frame(3, time.monotonic_ns())
+        self.assertFalse(outcomes.read("other", *scope[1:]))
+        self.assertFalse(outcomes.read("session", "other", scope[2]))
+        self.assertFalse(outcomes.read("session", "task", {("goal", 2)}))
+        backend = OpenAIJsonBackend()
+        backend.worldstate = self.ws
+        def exchange(messages, *args):
+            if len(messages) == 2:
+                entry = json.loads(messages[1]["content"])["action_results"][0]
+                self.assertEqual(entry["message"], "completed")
+                self.assertNotIn("private", str(entry))
+                self.assertEqual(entry["terminal_snapshot_id"], end.details["terminal_snapshot_id"])
+                self.assertEqual(entry["post_action"]["ref"]["frame"], "2")
+                return {"read_images": [dict(view_id="marked", ref=entry["post_action"]["ref"])]}
+            url = messages[-1]["content"][-1]["image_url"]["url"]
+            self.assertEqual(base64.b64decode(url.split(",")[1]), raw)
+            return {"actions": []}
+        token = binding_scope.set(scope)
+        try:
+            with patch.object(backend, "_run_request", side_effect=lambda _, request: request(exchange)):
+                self.assertEqual(backend.bind_actions("inspect", [{"id": "look"}]), [])
+        finally:
+            binding_scope.reset(token)
+        self.configure("marked", source(key, "image"), audiences=("astrbot",))
+        self.assertEqual(outcomes.read(*scope)[0]["post_action"]["state"], "expired_or_revoked")
+        self.assertFalse(ledger.events().result()[-1].acknowledged)
+
+    def test_compound_source_ages_fields_independently(self):
+        key = "ex:agg:agg.snapshot"
+        self.configure("multi", source(key, "camera.objects[].id", "arm.value"))
+        now = time.monotonic_ns()
+        self.bus.publish_payload("agg.snapshot", source="agg", timestamp=time.time(),
+            payload=dict(camera={"objects": [{"id": 1}]}, arm={"value": 2},
+                         field_clocks={"camera": [now - 800_000_000, 200, "ok"],
+                                       "arm": [now, 200, "ok"]}))
+        row = self.ws.read("multi")["sources"][0]
+        self.assertEqual(row["values"], {"camera.objects[].id": None, "arm.value": 2})
+        self.assertGreaterEqual(row["field_age_ms"]["camera.objects[].id"], 800)
+        self.assertEqual(row["field_errors"], {"camera.objects[].id": "field_stale_or_missing"})
+
     def test_saved_chinese_name_reloads_as_utf8(self):
         self.ws.change(0, dict(id="room", name="室内温度", consumers=["ex"],
                                sources=[source(self.left, "temperature")]))

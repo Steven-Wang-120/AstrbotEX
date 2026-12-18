@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from forwarder import AEBForwarder
+from astrbot_ex.core.latest import LatestWorker
 from protocol import validate_packet
 from topic_adapter import TopicAdapter
 from worker_launcher import launch
@@ -43,6 +44,7 @@ class Plugin:
         self._stop_reader = threading.Event()
         self._latest = LatestPacket()
         self._last_packet: dict[str, Any] | None = None
+        self._send = LatestWorker("yolo-forward", capacity=2, idle_timeout=None)
         self._forwarder = AEBForwarder(self.config, self._emit)
         self._topics = TopicAdapter(context, self.config, self._emit)
         self._status: dict[str, Any] = {"worker_state": "stopped", "restart_count": 0, "last_error": None, "packets_forwarded": 0, "frames_dropped": 0, "last_frame_id": None}
@@ -61,16 +63,20 @@ class Plugin:
 
     def on_unload(self) -> None:
         self._stop_worker("plugin unloaded")
-        self._forwarder.close()
+        self._send.cancel_pending()
+        self._send.submit("close", self._forwarder.close)
+        self._send.close()
 
     def on_worker_step(self) -> None:
         packet = self._latest.take()
         self._status["frames_dropped"] = self._latest.dropped
         if packet is not None:
             try:
-                self._forwarder.publish(packet)
-                self._topics.publish(packet)
-                self._status["packets_forwarded"] += 1
+                packet = dict(packet)
+                annotated = packet.pop("annotated_jpeg_base64", None)
+                self._last_packet = packet
+                self._send.submit("frame", self._forward, packet)
+                self._topics.publish(packet, annotated)
                 self._status["last_frame_id"] = packet.get("frame_id")
             except Exception as exc:
                 self._status["last_error"] = str(exc)
@@ -85,6 +91,14 @@ class Plugin:
             elif code not in (0, None):
                 self._status["worker_state"] = "failed"
 
+    def _forward(self, packet):
+        try:
+            self._forwarder.publish(packet)
+            self._status["packets_forwarded"] += 1
+        except Exception as exc:
+            self._status["last_error"] = str(exc)
+            self._emit("A.E.B forwarding failed", severity="warning", error=str(exc))
+
     def get_status(self) -> dict[str, Any]:
         status = dict(self._status)
         status["worker_running"] = self._worker is not None and self._worker.poll() is None
@@ -98,7 +112,7 @@ class Plugin:
         except ImportError:
             return {"frame_id": 0, "timestamp": time.time(), "entities": [], "metadata": {"source": self.id, "stale": True}}
         packet = self._latest_snapshot()
-        if packet is None:
+        if packet is None or time.time() - packet["timestamp"] > float(self.config.get("max_age_ms", 1500)) / 1000:
             return VisionResult(frame_id=0, timestamp=time.time(), metadata={"source": self.id, "stale": True})
         entities = []
         for index, obj in enumerate(packet.get("objects", [])):
@@ -106,7 +120,7 @@ class Plugin:
             bbox_value = tuple(int(value) for value in bbox) if isinstance(bbox, list) and len(bbox) == 4 else None
             metadata = {"target_x": obj.get("target_x"), "target_valid": obj.get("target_valid", True)}
             entities.append(Entity(id=str(obj.get("track_id", f"obj-{index}")), type=str(obj.get("class_name", obj.get("class", "target"))), confidence=float(obj.get("confidence", obj.get("score", 0.0)) or 0.0), bbox_px=bbox_value, metadata=metadata))
-        return VisionResult(frame_id=int(packet.get("frame_id", 0)), timestamp=float(packet.get("timestamp", time.time())), entities=entities, metadata={"source": packet.get("source", self.id), **dict(packet.get("metadata", {}))})
+        return VisionResult(frame_id=int(packet.get("frame_id", 0)), timestamp=float(packet.get("timestamp", time.time())), entities=entities, metadata={"source": packet.get("source", self.id), "source_epoch": packet.get("source_epoch"), **dict(packet.get("metadata", {}))})
 
     def _latest_snapshot(self) -> dict[str, Any] | None:
         with self._latest._lock:
@@ -167,6 +181,9 @@ class Plugin:
         if self._reader is not None and self._reader.is_alive():
             self._reader.join(timeout=0.5)
         self._reader = None
+        self._latest.take()
+        self._last_packet = None
+        self._send.cancel_pending()
         self._status["worker_state"] = "stopped"
         self._emit("worker stopped", reason=reason)
 
