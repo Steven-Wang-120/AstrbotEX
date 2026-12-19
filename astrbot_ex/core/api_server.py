@@ -1577,6 +1577,7 @@ def build_server(host: str, port: int, tick_hz: float, *,
         server.worldstate = Worldstate(data_root / "profiles/default/worldstate_views.json",
                                       server.local_plugins, environment_manager, topic_bus)
         runtime.perception_core.on_observation = server.worldstate.provider_update
+        server.worldstate.outcomes.ledger = ledger
         decision_management.worldstate = server.worldstate
         action_service.update_versions()
 

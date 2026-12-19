@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+import time
 import unittest
 
 from astrbot_ex.core.event_bus import EventBus
@@ -94,6 +96,32 @@ class PerceptionCoreTest(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "vision boom"):
             self.core().update(RobotState(), WorldState())
+
+    def test_blocked_vision_does_not_starve_scan_or_fill_mailbox(self):
+        gate = threading.Event()
+        entered = threading.Event()
+
+        class SlowVision(MockVisionProvider):
+            def get_result(self):
+                entered.set()
+                gate.wait(3)
+                return super().get_result()
+
+        slot = self.registry.register("vision", SlowVision())
+        self.registry.register("scan", MockScanProvider())
+        core = self.core()
+        try:
+            start = time.monotonic()
+            for _ in range(12):
+                world = core.update(RobotState(), WorldState())
+            self.assertTrue(entered.wait(.5))
+            self.assertLess(time.monotonic() - start, 1)
+            self.assertTrue(world.perception_degraded)
+            self.assertEqual(world.entities, [])
+            self.assertIsNotNone(world.task_state["scan_frame_id"])
+            self.assertEqual(slot.actor._mailbox.qsize(), 0)
+        finally:
+            gate.set()
 
     def test_runtime_accepts_injected_perception_core(self) -> None:
         self.registry.register("vision", MockVisionProvider())

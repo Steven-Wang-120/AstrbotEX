@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
+import uuid
+import base64
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
 from camera_sources import FrameSource
-from packet_builder import build_packet, normalized_detection
+from packet_builder import build_packet
+from instances import Instances
 
 
 EXIT_CONFIG = 10
@@ -65,31 +67,34 @@ def run(config: dict[str, Any]) -> int:
         return EXIT_RUNTIME
 
     frame_id = 0
+    epoch = uuid.uuid4().hex
+    tracker = Instances()
     try:
         while True:
             frame_started = time.monotonic()
+            # Local receive time precedes inference and encoding. A network camera
+            # without a source timestamp cannot establish exposure time.
             frame = source_reader.read()
+            received_ns, received_wall = time.monotonic_ns(), time.time()
             frame_id += 1
             height, width = frame.shape[:2]
             result = model.predict(frame, device=config.get("device", "cpu"), conf=float(config.get("confidence", 0.25)), imgsz=int(config.get("imgsz", 640)), verbose=False)[0]
-            objects: list[dict[str, Any]] = []
-            boxes = getattr(result, "boxes", None)
-            names = getattr(result, "names", {}) or {}
-            if boxes is not None:
-                xyxy = boxes.xyxy.cpu().tolist() if hasattr(boxes.xyxy, "cpu") else boxes.xyxy.tolist()
-                confs = boxes.conf.cpu().tolist() if hasattr(boxes.conf, "cpu") else boxes.conf.tolist()
-                classes = boxes.cls.cpu().tolist() if hasattr(boxes.cls, "cpu") else boxes.cls.tolist()
-                for idx, bbox in enumerate(xyxy):
-                    class_id = int(classes[idx])
-                    class_name = str(names.get(class_id, class_id))
-                    objects.append(normalized_detection(frame_id=frame_id, class_name=class_name, confidence=float(confs[idx]), bbox_xyxy=[int(v) for v in bbox], image_width=width))
+            objects, contours = tracker.update(result, frame_id, width)
+            annotated = None
             jpeg_b64 = None
             if frame_id % frame_interval == 0:
                 encoded, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, int(config.get("jpeg_quality", 85))])
                 if encoded and len(buffer) <= max_frame_bytes:
-                    import base64
                     jpeg_b64 = base64.b64encode(buffer.tobytes()).decode("ascii")
-            packet = build_packet(frame_id=frame_id, source=str(config.get("stream_id", "front-camera-yolo")), image_width=width, image_height=height, objects=objects, model=weights.name, model_version=model_version, jpeg_b64=jpeg_b64)
+                marked = tracker.draw(frame, objects, contours)
+                ok, buf = cv2.imencode(".jpg", marked, [cv2.IMWRITE_JPEG_QUALITY, int(config.get("jpeg_quality", 85))])
+                if ok and len(buf) <= min(max_frame_bytes, 2 * 1024 * 1024):
+                    annotated = base64.b64encode(buf.tobytes()).decode("ascii")
+            packet = build_packet(timestamp=received_wall, frame_id=frame_id, source=str(config.get("stream_id", "front-camera-yolo")), image_width=width, image_height=height, objects=objects, model=weights.name, model_version=model_version, jpeg_b64=jpeg_b64)
+            packet.update(source_epoch=epoch, captured_monotonic_ns=received_ns,
+                          capture_basis="local_frame_read", read_started_ns=int(frame_started * 1e9))
+            if annotated:
+                packet["annotated_jpeg_base64"] = annotated
             emit("packet", packet=packet, stats={"fps": round(1.0 / max(time.monotonic() - frame_started, 1e-6), 2), "detection_count": len(objects)})
     except KeyboardInterrupt:
         emit("worker_stopped", reason="signal")

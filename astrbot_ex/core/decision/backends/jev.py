@@ -402,6 +402,10 @@ class JevBackend:
         }
         service = getattr(self, "worldstate", None)
         if service and frozen.snapshot_id != "provider-probe":
+            from astrbot_ex.worldstate.outcomes import for_snapshot
+            outcomes = for_snapshot(service, frozen)
+            if outcomes:
+                request["state"]["action_results"] = outcomes
             context = service.model_context()
             if context:
                 request["state"]["perception"] = context
