@@ -306,7 +306,15 @@ class ViewsTest(unittest.TestCase):
                             details={"message": "completed", "private": "omit"}).result()
         frame(1, old)
         self.assertEqual(outcomes.read(*scope)[0]["post_action"]["state"], "pending")
-        raw = frame(2, time.monotonic_ns())
+        # Windows monotonic clock ticks may be coarser than the action and frame
+        # operations. Ensure the test frame starts strictly after the commit.
+        commit_ns = ledger.recent_terminals()[-1][0]
+        deadline = time.perf_counter() + 1
+        while time.monotonic_ns() <= commit_ns and time.perf_counter() < deadline:
+            time.sleep(.001)
+        stamp = time.monotonic_ns()
+        self.assertGreater(stamp, commit_ns)
+        raw = frame(2, stamp)
         frame(3, time.monotonic_ns())
         self.assertFalse(outcomes.read("other", *scope[1:]))
         self.assertFalse(outcomes.read("session", "other", scope[2]))
