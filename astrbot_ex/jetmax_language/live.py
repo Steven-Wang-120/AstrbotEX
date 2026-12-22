@@ -1,4 +1,4 @@
-"""One request's data from the active worldstate plugin. No historical observation store."""
+"""One request's data from the active control provider. No historical observation store."""
 from dataclasses import dataclass
 import time
 import copy
@@ -37,11 +37,11 @@ class LiveObservations:
     def read(self, policy=None, *, include_images=True):
         raw = self.source()
         if not raw or not raw.get("snapshot") or not raw.get("session"):
-            raise ObservationUnavailable("worldstate_unavailable")
+            raise ObservationUnavailable("control_observation_unavailable")
         sample = LiveReading(copy.deepcopy(raw["snapshot"]), {}, dict(raw["received_monotonic_ns"]),
                              raw["session"], raw["generation"], policy or {})
         if getattr(self, "decision_frames", None) is not None:
-            from astrbot_ex.fixed_wrist.binding import decorate
+            from astrbot_ex.jetmax_language.binding import decorate
             decorate(sample, self.decision_frames, max_age_ms=self.fixed_wrist_age_ms)
         if not include_images:
             return sample
@@ -81,7 +81,7 @@ class LiveObservations:
     def validate_current(self, reading, *, required_sources, max_age_ms=None, target_refs=()):
         current = self.read(include_images=False)
         if (reading.session, reading.generation) != (current.session, current.generation):
-            raise ObservationUnavailable("worldstate_generation_changed")
+            raise ObservationUnavailable("control_generation_changed")
         for port in required_sources:
             for sample in (reading, current):
                 self.check_source(sample, port, max_age_ms=max_age_ms)

@@ -234,6 +234,8 @@ class Plugin:
 
 外部机器人插件通过 `create_primitive_provider(observations, registry)` 提供动作目录及参数绑定。在插件管理中安装 ZIP、配置 ROS 端口并启用。JetMax 的四个元动作和 ROS 包由 [JetMax-Control](https://github.com/sssxy-Mr2p5pi/jetmax_control) 维护。
 
+JetMax 抓取使用 [Control 的实机配置与采集脚本](https://github.com/sssxy-Mr2p5pi/jetmax_control/tree/codex/jetmax-control-split-20261222/deploy/fixed_wrist)。关节插件直接接收各轴反馈。WorldState 可选择读取设备输出，关闭观测视图不会停止关节反馈。机器配置页通过基础动作插件读取和更新配置。保存配置不会解锁关节。
+
 已有上层结构化动作时，选择 `structured` 后端，通过 A.E.B 在指令段中传入 `structured_action`。使用模型从文本填参时，选择 `openai_json` 并配置兼容的服务地址、模型和凭据。两条路径均由已启用的元动作插件校验参数，再交给 EX 执行。
 
 ### 上层结构化动作

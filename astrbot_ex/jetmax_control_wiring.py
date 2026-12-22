@@ -36,7 +36,6 @@ class ExecutionAdapter:
         self.lock = threading.RLock()
         self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="jetmax-step")
         self.active = {}
-        self.fixed_wrist_handoffs = {}
         self.closed = False
         with closing(self.db()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS steps(
@@ -195,9 +194,9 @@ class ExecutionAdapter:
             work = JetMaxStep.capture(catalog, backend, self.runtime.observations, group, text=text)
             if ("fixed_wrist" in (catalog.profile or {}) and (text.strip() in ("接近基座相机的方块", "抓取基座相机的方块") or text.strip().startswith("放回 "))
                     and getattr(backend, "structured_only", False)):
-                from astrbot_ex.fixed_wrist.binding import decorate
+                from astrbot_ex.jetmax_language.binding import decorate
                 decorate(work.reading, self.runtime.decision.observations, publish=True,
-                         max_age_ms=self.runtime.fixed_wrist_source.max_age_ms)
+                         max_age_ms=self.runtime.observations.fixed_wrist_age_ms)
             result = work.bind(text)
             with self.lock:
                 if self.closed or execution not in self.active:
@@ -300,7 +299,7 @@ class ExecutionAdapter:
                           command_refs=[f["command_id"] for f in facts],goal_refs=["goal-"+execution] if facts else [],
                           resource_state=physical.get("held_resources",[]),observation=None)
             if p.get("refresh_observation"):
-                raw = self.runtime.read_worldstate()
+                raw = self.runtime.read_control_observation()
                 result["observation"] = raw["snapshot"] if raw else None
             self.add_search(result,scope,execution,p.get("search_step_ref"))
             return result
@@ -351,20 +350,15 @@ class ExecutionAdapter:
                         self.runtime.observations.check_source(sample,port,stamp)
             observations = self.runtime.observations
             vision = getattr(self, "annotated_vision", None)
-            if owner == "jetmax_basic_actions" and "fixed_wrist" in (work.catalog.profile or {}):
-                from astrbot_ex.fixed_wrist.control import FixedWrist
-                from .fixed_wrist.segment import SegmentObservations
+            def pin(port, stamp, max_age_ms):
                 from .core.actions.ledger import OwnerBinding
-                dispatcher = self.runtime.server.action_service.dispatcher
                 owner_binding = OwnerBinding(owner, command["plugin_generation"])
-                def pin(port, stamp):
-                    dispatcher.record_segment_frame(command["command_id"], owner_binding, port, stamp,
-                                                    max_age_ms=observations.max_age_ms)
-                observations = SegmentObservations(observations, work.reading, pin, work.catalog.profile["fixed_wrist"])
-                vision = FixedWrist(work.catalog.profile, work.reading, self.fixed_wrist_handoffs)
+                self.runtime.server.action_service.dispatcher.record_segment_frame(
+                    command["command_id"], owner_binding, port, stamp, max_age_ms=max_age_ms)
             return dict(catalog=work.catalog,observations=observations,scope=json.loads(row["scope"]),
                         step=info["current_step_ref"],execution=execution,group=info["group"],archive=self.archive,
-                        record_stop=record_stop,check_handoff=check_handoff,vision=vision)
+                        record_stop=record_stop,check_handoff=check_handoff,vision=vision,
+                        initial=getattr(work, "reading", None),record_frame=pin)
 
     def verify(self, execution, work, binding, physical):
         try:

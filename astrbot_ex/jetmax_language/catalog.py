@@ -51,17 +51,6 @@ def _profile_blockers(entry, profile, group):
         measured = profile["fixed_wrist"]
         if not isinstance(measured, dict) or measured.get("mode") != "commissioned":
             reasons.append("fixed_wrist_observe_only")
-        if isinstance(measured, dict):
-            from astrbot_ex.fixed_wrist import optional_fields
-            try:
-                optional = optional_fields(measured)
-                reasons.extend("measurement_pending:" + key for key, value in measured.items()
-                               if value is None and key not in optional)
-                if measured.get("mode") == "commissioned":
-                    from astrbot_ex.fixed_wrist.planner import Planner
-                    Planner(measured)
-            except (KeyError, TypeError, ValueError) as exc:
-                reasons.append("invalid_fixed_wrist:" + str(exc))
         if entry["action_id"].split(".")[1] == "search":
             reasons.append("fixed_wrist_search_unavailable")
     if entry["owner_plugin"] == "jetmax_navigation":

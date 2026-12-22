@@ -1438,3 +1438,19 @@ class DispatcherTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_segment_expiration_exception_is_scoped_to_one_running_decision():
+    from types import SimpleNamespace as NS
+    live = NS(command=NS(decision_id="current", action_id="grasp"), status=ActionStatus.RUNNING,
+              stop_requested=False, send_revoked=False, segment_frame=("elbow", 1, 200),
+              owner=NS(manifest=NS(by_id=lambda _: NS(requires_observations=["fixed_wrist_targets"]))))
+    dispatcher = NS(_lock=threading.RLock(), _live={"one": live})
+    check = ActionDispatcher.uses_segment_frames
+    assert check(dispatcher, "current", "grasp")
+    assert not check(dispatcher, "old", "grasp")
+    assert not check(dispatcher, "current", "place")
+    for changes in ({"status": ActionStatus.ACCEPTED}, {"segment_frame": None},
+                    {"stop_requested": True}, {"send_revoked": True}):
+        dispatcher._live["one"] = NS(**(vars(live) | changes))
+        assert not check(dispatcher, "current", "grasp")

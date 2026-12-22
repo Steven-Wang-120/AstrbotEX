@@ -433,6 +433,15 @@ class ActionDispatcher:
                 return False
             return self._observations_fresh(live, owner, now)
 
+    def uses_segment_frames(self, decision_id: str, action_id: str) -> bool:
+        """A running, frame-pinned parent has finished admission for this exact target."""
+        with self._lock:
+            return any(live.command.decision_id == decision_id and live.command.action_id == action_id
+                       and live.status == ActionStatus.RUNNING and live.segment_frame is not None
+                       and not live.stop_requested and not live.send_revoked
+                       and set(live.owner.manifest.by_id(action_id).requires_observations) == {"fixed_wrist_targets"}
+                       for live in self._live.values())
+
     def record_segment_frame(self, command_id: str, binding: OwnerBinding, port: str, stamp: int, *, max_age_ms: int = 200) -> None:
         """Framework-only. Accept the current paired exposure for this running arm owner."""
         with self._lock:

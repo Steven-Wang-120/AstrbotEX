@@ -145,9 +145,15 @@ class DecisionService:
     def notify(self) -> None:
         with self._condition:
             self._dirty = True  # a single coalescing bit, never one future per frame
-            snapshot = self._dispatch_snapshot or self._last_snapshot
-            if snapshot and self.mode == "execute" and any(
-                    "target" in params or "target_ref" in params for params in snapshot.goal["parameters"].values()):
+            # Never apply a previous dispatch's target expiry to a later goal.
+            current, _, phase = self.goals.current()
+            snapshot = None
+            if self.mode == "execute" and current is not None and phase == "active":
+                snapshot = next((item for item in (self._dispatch_snapshot, self._last_snapshot)
+                                 if item and current.revision == item.versions.goal_revision
+                                 and current.payload()["goal_id"] == item.goal["goal_id"]), None)
+            if snapshot and any("target" in params or "target_ref" in params
+                                for params in snapshot.goal["parameters"].values()):
                 # Invalidate target-bound queued starts before their Actor guard.
                 entries = {e["owner"]: e for e in self.catalog.snapshot().entries}
                 for owner in snapshot.owners:
@@ -163,6 +169,11 @@ class DecisionService:
                             continue
                         action = next(a for a in entry["manifest"]["actions"] if a["action_id"] == aid)
                         _, reason = self.observations.relevant(action, params, dangerous=action["danger"] == "high")
+                        if reason == "observation_expired" and self.actions.dispatcher.uses_segment_frames(
+                                snapshot.snapshot_id, aid):
+                            # Initial exposure admitted the parent. The B03 send gate
+                            # checks a new port-specific exposure on every segment.
+                            continue
                         if reason:
                             self.request_stop(reason)
                             break

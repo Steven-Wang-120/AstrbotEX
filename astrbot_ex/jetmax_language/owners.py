@@ -1,11 +1,8 @@
 """B07 owners consume scoped B03 ports. Registration does not grant motion."""
-import asyncio
 import threading
 import time
 
 from .navigation import execute_navigation
-from .models import ObservationUnavailable
-from .search import SearchFrame, run_search
 
 
 def port_facts(context, entry, enabled, handles=None):
@@ -105,57 +102,13 @@ class Job:
         params = self.command["params"]
         if self.command["owner"] == "jetmax_navigation":
             return execute_navigation(self,name,params)
-        vision = self.access.get("vision")
-        if self.profile.get("vision_annotations_ready") is not True or vision is None:
-            raise ValueError("vision_annotations_pending")
-        self.access["check_handoff"]()
-        if hasattr(vision, "execute_fixed_wrist"):
-            return vision.execute_fixed_wrist(self, name, params)
-        if name == "search":
-            parent = self
-            class Views:
-                async def settle(self, view, *, move):
-                    parent.check()
-                    # The annotation adapter returns approved raw-joint segments and measured settle time.
-                    for port,goal in vision.view_segments(view,params["scan_viewpoints_ref"]) if move else ():
-                        parent.segment(port,goal)
-                    return vision.measured_settle(parent.deadline,parent.canceled)
-
-                async def capture(self,view,camera,query,stopped):
-                    while True:
-                        parent.check()
-                        try:
-                            reading = parent.read()
-                            frame = SearchFrame.from_reading(reading,parent.access["execution"],parent.access["step"],
-                                      camera_id=camera, match=lambda obj:vision.match(query,obj))
-                            if min(frame.received_ns, frame.detection_ns, frame.measured_ns) >= stopped:
-                                return frame
-                        except ObservationUnavailable as exc:
-                            if str(exc) not in {"unpaired_or_missing_rgb", "incomplete_detection_set",
-                                                "missing_measured_base_pose"}:
-                                raise
-                        await asyncio.sleep(.025)
-
-            result=asyncio.run(run_search(self.access["archive"],self.access["scope"],self.access["execution"],
-                         self.access["step"],catalog=self.access["catalog"],params=params,group=self.access["group"],
-                         owner=Views(),authorize_move=lambda:not self.canceled.is_set()))
-            if result["search_outcome"]=="incomplete":
-                raise ValueError(result["reason"] or "search_incomplete")
-            return dict(search_outcome=result["search_outcome"],verification_sources=["camera","yolo_json","joint_base"])
-        if name=="place" and not (params.get("destination_pose") or params.get("destination_region_ref")):
-            raise ValueError("missing_destination")
-        target = params.get("target_ref")
-        segments = vision.approved_segments(name,params,self.read(),self.profile)
-        if not segments:
-            raise ValueError("no_approved_path")
-        for port,goal in segments:
-            self.check()
-            vision.check_preconditions(name,target,self.read())
-            self.segment(port,goal)
-        return vision.measured_result(name,params,self.read())
+        raise ValueError("missing_action_implementation")
 
 
 class ActionOwner:
+    def build_job(self, cmd, access):
+        return Job(self.context, cmd, access)
+
     def __init__(self, context):
         self.context = context
         self.id = context.plugin_id
@@ -205,9 +158,7 @@ class ActionOwner:
             if cmd["action_id"] in {"jetmax_navigation.mecanum_move_relative.v1", "jetmax_navigation.mecanum_move_velocity.v1"}:
                 return {"status":"rejected","reason":"controlled_velocity_unavailable"}
             access=self.context.jetmax_execution(cmd)
-            if self.id=="jetmax_basic_actions" and access.get("vision") is None:
-                return {"status":"rejected","reason":"vision_annotations_pending"}
-            self.job=Job(self.context,cmd,access)
+            self.job = self.build_job(cmd, access)
         return "accepted"
 
     def on_worker_step(self):

@@ -87,7 +87,7 @@ def choose(binder, text, reading, epoch):
 
 def refresh_target(binder, old, obj):
     """Re-acquire a unique, stationary 3-D candidate, not a recycled display number."""
-    from astrbot_ex.fixed_wrist.binding import decorate
+    from astrbot_ex.jetmax_language.binding import decorate
     source = binder.observations
     now = source.read(old.policy, include_images=False)
     source.check_source(now, "yolo_json", max_age_ms=source.fixed_wrist_age_ms)

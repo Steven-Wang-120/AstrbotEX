@@ -50,23 +50,26 @@ class Runtime:
         self.ledger = server.action_ledger
         self._catalog_lock = threading.Lock()
         self._cached_catalog = None
-        self.fixed_wrist_source = None
+        self.observations = LiveObservations(self.read_control_observation)
         config = self.data_root / "profiles/default/jetmax_real.json"
-        if config.is_file() and "fixed_wrist" in read_json(config):
-            from astrbot_ex.fixed_wrist.bridge import ReadingSource
-            self.fixed_wrist_source = ReadingSource(self.data_root / "fixed_wrist", read_json(config)["fixed_wrist"])
-        self.observations = LiveObservations(self.read_worldstate)
-        if self.fixed_wrist_source:
-            self.observations.fixed_wrist_age_ms = self.fixed_wrist_source.max_age_ms
+        self.device_profile = read_json(config).get("fixed_wrist") if config.is_file() else None
+        if isinstance(self.device_profile, dict):
+            self.observations.fixed_wrist_age_ms = self.device_profile.get("max_frame_age_ms", 200)
             self.observations.decision_frames = self.decision.observations
 
-    def read_worldstate(self):
-        slot = self.registry.get("worldstate")
-        if slot and slot.runtime_started and slot.has_method("capture_observation"):
-            # The store copies frames and summary under one lock. No actor wait under dispatch locks.
-            reading = slot.plugin.capture_observation()
-            return self.fixed_wrist_source.merge(reading) if self.fixed_wrist_source else reading
-        return None
+    def read_control_observation(self):
+        """Read the owner's local cache. Never wait for a dashboard subscriber."""
+        slot = self.registry.get("jetmax_joint")
+        if not slot or not slot.runtime_started or not slot.has_method("capture_control_observation"):
+            return None
+        reading = slot.plugin.capture_control_observation()
+        if not reading:
+            return None
+        basic = self.registry.get("jetmax_basic_actions")
+        if (self.device_profile and basic and basic.runtime_started
+                and basic.has_method("attach_camera_observations")):
+            reading = basic.plugin.attach_camera_observations(reading, self.data_root, self.device_profile)
+        return reading
 
     def catalog(self):
         default = DEFAULT_ROOT / "real_profile.json"
@@ -111,6 +114,7 @@ class Runtime:
         actions = catalog.actions
         facts = {}
         capabilities = self.server.capability_catalog.snapshot()
+        device_errors = {}
         sdk_actions = set()
         for aid, action in actions.items():
             if action_id is not None and aid != action_id:
@@ -119,6 +123,9 @@ class Runtime:
             slot = self.registry.get(owner)
             if not slot or not slot.enabled or not slot.has_method("jetmax_port_facts"):
                 continue
+            if owner == "jetmax_basic_actions" and "fixed_wrist" in catalog.profile:
+                device_errors[aid] = (slot.plugin.profile_blockers(catalog.profile)
+                                      if slot.has_method("profile_blockers") else ["device_adapter_unavailable"])
             if slot.has_method("jetmax_port_facts_for_entry"):
                 facts[aid] = slot.plugin.jetmax_port_facts_for_entry(action)
             else:
@@ -132,6 +139,10 @@ class Runtime:
                                  profile_ready=True, runtime=facts, capabilities=capabilities, action_id_filter=action_id)
         locked = getattr(getattr(self.server, "action_dispatcher", None), "locked_resources", frozenset())
         for entry in result["actions"]:
+            errors = device_errors.get(entry["action_id"])
+            if errors:
+                entry["readiness"]["blocked_reasons"].extend(errors)
+                entry["readiness"]["permitted"] = False
             denied = locked.intersection(actions[entry["action_id"]]["resources"])
             if denied:
                 entry["readiness"]["blocked_reasons"].extend("resource_locked:" + r for r in sorted(denied))
