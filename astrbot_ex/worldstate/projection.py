@@ -116,6 +116,23 @@ def parse_view_metadata(raw, owner):
     """Validate optional outputs and display labels at manifest load time."""
     if not isinstance(raw, dict):
         raise ValueError("invalid worldstate declaration")
+    policies = raw.get("freshness", {})
+    if not isinstance(policies, dict) or len(policies) > 128:
+        raise ValueError("invalid_freshness_policy")
+    for key, rule in policies.items():
+        kind, publisher, _ = source_parts(key)
+        if (kind not in ("ros", "ex") or kind == "ex" and publisher != owner
+                or not isinstance(rule, dict) or not rule
+                or rule.keys() - {"max_age_ms", "age_field", "valid_field", "epoch_field"}):
+            raise ValueError("invalid_freshness_policy")
+        ttl = rule.get("max_age_ms", 60000)
+        if type(ttl) is not int or not 1 <= ttl <= 60000:
+            raise ValueError("invalid_freshness_policy")
+        for name in rule.keys() - {"max_age_ms"}:
+            if not isinstance(rule[name], str) or not NAME.fullmatch(rule[name]):
+                raise ValueError("invalid_freshness_policy")
+        if "epoch_field" in rule and kind != "ros":
+            raise ValueError("invalid_freshness_policy")
     outputs = raw.get("outputs", {})
     labels = raw.get("labels", {})
     if not isinstance(outputs, dict) or len(outputs) > 64 or not isinstance(labels, dict) or len(labels) > 256:

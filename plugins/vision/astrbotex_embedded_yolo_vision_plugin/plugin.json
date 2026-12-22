@@ -11,6 +11,7 @@
   "publishes": [
     {"topic": "astrbotex_embedded_yolo_vision_plugin.detections", "label": "YOLO detections", "schema": "detections"},
     {"topic": "astrbotex_embedded_yolo_vision_plugin.current_target", "label": "Current target", "schema": "target"},
+    {"topic": "astrbotex_embedded_yolo_vision_plugin.annotated_packet", "label": "Instance masks and IDs", "schema": "annotated_packet.v1", "fields": ["image", "frame_id", "objects[].track_id", "objects[].class_name", "objects[].mask_polygon"]},
     {"topic": "astrbotex_embedded_yolo_vision_plugin.raw_packet", "label": "Raw packet", "schema": "raw_json"}
   ],
   "subscribes": []
