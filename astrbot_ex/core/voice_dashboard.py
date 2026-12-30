@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import threading
 
 
@@ -9,7 +10,7 @@ FIELDS = frozenset((
     'provider_id input_device output_device decision_mode decision_type decision_url '
     'decision_model decision_token_env decision_api_key decision_timeout decision_source '
     'decision_topic decision_threshold forward_threshold quiet_threshold decision_json_mode '
-    'decision_stage'
+    'decision_stage duplex_endpoint aec_enabled'
 ).split())
 
 
@@ -81,7 +82,7 @@ class VoiceDashboard:
                 raise ValueError('语音插件状态必须为 JSON 对象')
             data = copy.deepcopy(data)
             status = {key: data[key] for key in ('state', 'streaming_enabled', 'worker_running',
-                      'runtime_active', 'pending_decisions', 'last_error') if key in data}
+                      'runtime_active', 'pending_decisions', 'last_error', 'proposal', 'task') if key in data}
             status.setdefault('state', 'disabled' if not record.enabled else 'stopped')
             public_config = {key: value for key, value in config.items()
                              if key in FIELDS and key != 'decision_api_key'}
@@ -126,7 +127,19 @@ class VoiceDashboard:
             status = self.status(record.manifest.id)['status']
             if status.get('worker_running') or status.get('streaming_enabled'):
                 raise ValueError('请先停止连续对话再保存配置')
-            self.manager.update_config(record.manifest.id, {**config, 'streaming_enabled': False})
+            if record.manifest.id == 'astrbotex_voice_duplex':
+                if set(config) - {'duplex_endpoint', 'aec_enabled', 'input_device', 'output_device'}:
+                    raise ValueError('无效的双工语音配置')
+                if 'duplex_endpoint' in config:
+                    value = config['duplex_endpoint']
+                    if (not isinstance(value, str) or not re.fullmatch(r'tcp://[A-Za-z0-9._-]+:[0-9]{1,5}', value)
+                            or not 1 <= int(value.rsplit(':', 1)[1]) <= 65535):
+                        raise ValueError('请输入带端口的 TCP 地址')
+                self.manager.update_config(record.manifest.id, config)
+            else:
+                if set(config) & {'duplex_endpoint', 'aec_enabled'}:
+                    raise ValueError('所选语音插件不支持双工设置')
+                self.manager.update_config(record.manifest.id, {**config, 'streaming_enabled': False})
             return self.status(record.manifest.id)
 
     def streaming(self, enabled, plugin_id=None):
@@ -136,8 +149,22 @@ class VoiceDashboard:
             record = self.record(plugin_id)
             if enabled and self.controller.runtime.state.value != 'running':
                 raise ValueError('请先在总览启动 EX 运行时')
+            if enabled:
+                for other in self.providers():
+                    if other['enabled'] and other['id'] != record.manifest.id:
+                        info = self.status(other['id'])['status']
+                        if info.get('worker_running') or info.get('streaming_enabled'):
+                            raise ValueError('请先停止正在使用设备的语音插件')
             self._slot(record, 'set_streaming').call('set_streaming', enabled, timeout=5)
             return self.status(record.manifest.id)
+
+    def control(self, action, token=None, plugin_id=None):
+        with self.lock:
+            record = self.record(plugin_id)
+            if record.manifest.id != 'astrbotex_voice_duplex' or action not in ('interrupt', 'confirm'):
+                raise ValueError('无效的双工控制')
+            self._slot(record, 'voice_control').call('voice_control', action, token, timeout=3)
+            return {'ok': True}
 
     def devices(self, payload, plugin_id=None):
         if not self.query_lock.acquire(blocking=False):

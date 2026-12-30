@@ -1,0 +1,21 @@
+# EX 双工语音插件
+
+双工版使用本机 PortAudio 设备。采集、播放、设备选择和 WebRTC 回声参考改自现有 JEV 模块。通用帧处理、播放回执和传输放在 `astrbot_ex/core/audio`。原 JEV 插件仍可独立使用。当前双工插件使用 EX 进程的 Python 环境和独立工作线程。
+
+## 接入
+
+1. 在 EX 根目录的运行环境执行 `python -m pip install -r plugins/special/astrbotex_voice_duplex/requirements.txt`。本机需有可用的 PortAudio 和支持 16 kHz 单声道 PCM16 同时收放的设备。缺少 WebRTC 绑定时，安装绑定或在使用耳机、硬件消回声时明确关闭软件 AEC。
+2. 在 EX 主机单独生成一对 ZeroMQ CURVE 密钥。仅将本机公钥交给 A.E.B。将本机私钥作为 `ASTREX_DUPLEX_SECRET`，将 A.E.B 公钥作为 `AEB_DUPLEX_PUBLIC` 注入 EX 进程。密钥为 40 字符 Z85。密钥生成命令见 A.E.B 的 docs/DUPLEX.md。云端凭据仅配置在 A.E.B。
+3. 在插件页启用「双工语音 · A.E.B」。在语音页选择该插件，配置地址、设备和 AEC。地址默认 `tcp://127.0.0.1:8775`，跨机使用 A.E.B 实际监听地址。刷新并检查设备，停止其他连续语音，保存设置，启动运行时后手动开启连续对话。插件启用、保存、运行时启动均不会自动开麦。
+4. 状态为已连接后，音频会持续上传给 A.E.B 和云端。对话文本在进程内保留最近 80 条并发布到插件 transcript 主题。请避免在敏感环境启用。没有声纹授权或独立的定向唤醒保证。
+5. 打断会丢弃未播放音频并取消当前回答。断线重新建立媒体会话，最多重试 3 次，间隔 1、2、4 秒。停止对话不会取消已提交动作。任务操作需核对机器人、意图、任务编号后单独确认。取消任务也须通过任务系统完成。紧急情况使用已有设备停机机制。
+
+## 现场排查
+
+- 连接超时先检查两端公钥、地址、端口和监听开关。若收到 closed，检查 A.E.B 的模型权限、网络、鉴权与会话状态。
+- 设备检查会验证输入和输出格式，实际共享流能否同时打开仍取决于驱动。队列溢出或输入丢帧会终止会话，避免把缺失片段拼成一条命令。
+- 更换插件前先停止当前语音。停用双工插件并关闭 A.E.B 的 duplex_enabled 即可回到旧链路。不要在两个录音进程中同时打开同一设备。
+
+## 验证
+
+从 EX 根目录执行 `python -m pytest -q tests/test_duplex_audio.py tests/test_voice_dashboard.py tests/test_voice_dashboard_http.py`。第一组使用合成 PCM，安装 pywebrtc-audio 后还会运行真实 WebRTC 算法的延迟回声测试。完整跨仓测试与实机验收表见 A.E.B 的 docs/DUPLEX.md。

@@ -353,6 +353,22 @@
                 <span class="voice-inline-result" id="voiceLiveActionResult" role="status"></span>
               </div>
 
+              <div id="voiceDuplex" hidden>
+                <div class="voice-live-fields">
+                  <label>A.E.B 双工地址<input class="config-input" id="voiceDuplexEndpoint" placeholder="tcp://127.0.0.1:8775"></label>
+                  <label>回声消除<select class="config-input" id="voiceDuplexAec"><option value="on">WebRTC AEC</option><option value="off">关闭（耳机或硬件处理）</option></select></label>
+                </div>
+                <p class="voice-hint">开启后麦克风音频会经 A.E.B 持续传给云端。打断播报和关闭语音都不会停止机器人动作。</p>
+                <div class="voice-live-actions">
+                  <button class="btn btn-ghost" id="voiceDuplexInterrupt" disabled>打断播报</button>
+                  <span id="voiceDuplexTask" role="status"></span>
+                </div>
+                <section id="voiceDuplexProposal" hidden>
+                  <p id="voiceDuplexIntent" role="status"></p>
+                  <button class="btn btn-primary" id="voiceDuplexConfirm">确认提交任务操作</button>
+                </section>
+              </div>
+              <div id="voiceLegacySettings">
               <div class="voice-live-fields">
                 <label>决策协议<select class="config-input" id="voiceLiveType"><option>systemone</option><option>laya</option><option>cloudflare</option><option>http_json</option><option>openai</option></select></label>
                 <label>决策 URL<input class="config-input" id="voiceLiveUrl" type="url" placeholder="https://…"></label>
@@ -362,6 +378,7 @@
                 <label>决策模式<select class="config-input" id="voiceLiveMode"><option value="http">URL 服务</option><option value="topic">EX 消息接口</option></select></label>
               </div>
               <p class="voice-hint" id="voiceLiveHint"></p>
+              </div>
 
               <div class="voice-live-actions">
                 <button class="btn btn-primary" id="voiceLiveSave">保存设备和设置</button>

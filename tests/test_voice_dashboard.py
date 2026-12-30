@@ -177,6 +177,34 @@ def test_missing_and_malformed_plugin_contracts_fail_explicitly(voice):
         dashboard.devices({'action': 'list'})
 
 
+def test_duplex_is_optional_exclusive_and_rejects_stale_confirmation(voice):
+    import shutil
+    dashboard, manager, controller, install = voice
+    install('other_voice')
+    name = 'astrbotex_voice_duplex'
+    shutil.copytree(Path(__file__).parents[1] / 'plugins/special' / name,
+                    manager.plugins_root / 'special' / name)
+    manager.discover()
+    assert not manager.records[name].enabled
+    manager.set_enabled(name, True)
+    assert dashboard.status(name)['status']['state'] == 'stopped'
+    dashboard.configure({'duplex_endpoint': 'tcp://localhost:8775', 'aec_enabled': False}, name)
+    assert dashboard.status(name)['config']['aec_enabled'] is False
+    controller.runtime.state.value = 'running'
+    dashboard.streaming(True, 'other_voice')
+    with pytest.raises(ValueError, match='语音插件'):
+        dashboard.streaming(True, name)
+    plugin = manager.records[name].plugin
+    plugin._report('ready', {})
+    plugin._report('proposal', {'token': 'new', 'operation': 'create', 'text': 'demo'})
+    with pytest.raises(ValueError):
+        dashboard.control('confirm', 'old', name)
+    dashboard.control('confirm', 'new', name)
+    assert plugin.controls.get_nowait() == {'type': 'confirm', 'token': 'new'}
+    with pytest.raises(ValueError):
+        dashboard.control('confirm', 'new', name)
+
+
 def test_dashboard_has_no_audio_hardware_or_platform_dependencies():
     import astrbot_ex.core.voice_dashboard as module
     tree = ast.parse(Path(module.__file__).read_text(encoding='utf-8'))

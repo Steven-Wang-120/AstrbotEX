@@ -61,6 +61,24 @@ def test_aec_reference_and_overrun_fail_closed():
             a.read()
 
 
+def test_real_webrtc_with_synthetic_delayed_echo():
+    webrtc = pytest.importorskip("pywebrtc_audio")
+    device = FakeAudio()
+    np = device.np
+    device.processor = webrtc.AudioProcessor(sample_rate=16000, echo_cancellation=True,
+        noise_suppression=False, auto_gain_control=False)
+    far = np.random.default_rng(100).integers(-6000, 6000, (300, 320), dtype=np.int16)
+    recorded = []
+    with AudioService(device).open() as service:
+        for index, ref in enumerate(far):
+            near = far[index - 3] // 2 if index >= 3 else np.zeros_like(ref)
+            device.callback(near.tobytes(), 320, None, None, (ref.tobytes(), 60))
+            recorded.append(np.frombuffer(service.read(), dtype='<i2'))
+    before = np.mean((far[-53:-3].astype(float) / 2) ** 2)
+    after = np.mean(np.asarray(recorded[-50:], dtype=float) ** 2)
+    assert after < before / 10
+
+
 def test_devices_check_shared_rate(monkeypatch):
     from plugins.special.astrbotex_voice_duplex.lib import audio_devices
     monkeypatch.setattr(audio_devices, "inventory", lambda backend: {})

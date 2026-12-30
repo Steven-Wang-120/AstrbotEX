@@ -2000,6 +2000,9 @@ const liveVoice = {
 function voiceStorageKey() { return `exVoiceClearBefore:${liveVoice.pluginId}`; }
 
 function voiceResetView() {
+  liveVoice.proposal = null;
+  $("voiceDuplexProposal").hidden = true;
+  $("voiceDuplex").hidden = true;
   liveVoice.initialized = false;
   liveVoice.installed = false;
   liveVoice.enabled = false;
@@ -2136,17 +2139,36 @@ async function refreshLiveVoice() {
     const profile = result.decision_profile || {};
     liveVoice.profile = profile;
     setText("voiceLiveState", !result.installed ? "请选择外部语音插件；未安装时可前往插件页安装。" : `EX: ${result.runtime_state || "--"} · 插件: ${result.enabled ? "已启用" : "未启用，请前往插件页启用"} · 语音: ${status.state || "stopped"} · 决策: ${profile.type || "--"} ${profile.model || ""}${status.last_error ? ` · ${status.last_error}` : ""}`);
+    const duplex = chosen === "astrbotex_voice_duplex";
+    $("voiceDuplex").hidden = !duplex;
+    $("voiceLegacySettings").hidden = duplex;
+    $("voiceDuplexInterrupt").disabled = status.state !== "connected";
+    const proposal = liveVoice.proposal = duplex ? status.proposal : null;
+    $("voiceDuplexProposal").hidden = !proposal;
+    const operations = { create: "创建", update: "补充", cancel: "取消", review: "复核并恢复" };
+    setText("voiceDuplexIntent", proposal ? [proposal.robot, operations[proposal.operation], proposal.target, proposal.text].filter(Boolean).join(" · ") : "");
+    const task = status.task;
+    setText("voiceDuplexTask", task ? [task.task_id, task.status, task.verified ? "完成已核实" : ""].filter(Boolean).join(" · ") : "");
     const names = { stt: "语音识别", decision: "决策", chat: "对话", tts: "语音合成" };
     setText("voiceLiveModels", Object.entries(names).map(([kind, label]) => {
       const model = (result.models || {})[kind] || {};
       const check = model.last_check_ok === true ? "实测通过" : model.last_check_ok === false ? "最近检测失败" : model.configured ? "已配置，未检测" : "未配置";
       return `${label}：${model.model || "--"}（${check}）`;
     }).join(" · "));
+    if (duplex) {
+      const states = { connected: "已连接", connecting: "连接中", retrying: "正在重连", error: "连接失败", stopped: "已停止" };
+      setText("voiceLiveState", liveVoice.enabled
+        ? ["双工语音", states[status.state] || status.state, status.last_error].filter(Boolean).join(" · ")
+        : "请先在插件页启用双工语音");
+      setText("voiceLiveModels", "模型、音色、人格和工具权限由 A.E.B 管理");
+    }
     if ($("voiceLiveRuntime")) $("voiceLiveRuntime").hidden = result.runtime_state === "running";
     voiceBusy(Boolean(status.streaming_enabled || status.worker_running));
     if (!liveVoice.initialized) {
       const config = result.config || {};
       liveVoice.config = config;
+      $("voiceDuplexEndpoint").value = config.duplex_endpoint || "tcp://127.0.0.1:8775";
+      $("voiceDuplexAec").value = config.aec_enabled === false ? "off" : "on";
       [["Threshold", "decision_threshold", 0.4], ["Mode", "decision_mode", "http"],
        ["Type", "decision_type", "systemone"], ["Url", "decision_url", ""],
        ["Model", "decision_model", ""]].forEach(([id, key, fallback]) => {
@@ -2355,6 +2377,18 @@ async function voiceDevices() {
 }
 
 async function voiceSaveConfig() {
+  if (liveVoice.pluginId === "astrbotex_voice_duplex") {
+    const config = {
+      input_device: JSON.parse($("voiceLiveInput").value),
+      output_device: JSON.parse($("voiceLiveOutput").value),
+      duplex_endpoint: $("voiceDuplexEndpoint").value.trim(),
+      aec_enabled: $("voiceDuplexAec").value === "on",
+    };
+    await voiceCall("config", { config });
+    voiceSetResult("voiceLiveResult", "双工设置已保存", true);
+    liveVoice.initialized = false;
+    return refreshLiveVoice();
+  }
   const threshold = Number($("voiceLiveThreshold").value);
   if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) throw new Error("阈值须为0～1");
   const config = {
@@ -2398,6 +2432,17 @@ function setupLiveVoice() {
     voiceSetResult("voiceDeviceResult", result.ok ? "格式检查通过" : "格式检查未通过", result.ok === true);
   });
   bind("voiceLiveSave", voiceSaveConfig);
+  bind("voiceDuplexInterrupt", async () => {
+    await voiceCall("interrupt", {});
+    await refreshLiveVoice();
+  });
+  bind("voiceDuplexConfirm", async () => {
+    const proposal = liveVoice.proposal;
+    if (!proposal || !window.confirm("确认发送以下操作？\n" + $("voiceDuplexIntent").textContent)) return;
+    await voiceCall("confirm", { token: proposal.token });
+    $("voiceDuplexProposal").hidden = true;
+    voiceSetResult("voiceLiveActionResult", "确认已发送，等待任务状态更新", true);
+  });
   bind("voiceLiveStart", async () => {
     await voiceCall("streaming", { enabled: true });
     voiceSetResult("voiceLiveActionResult", "已开启连续对话", true);

@@ -1,0 +1,138 @@
+"""Optional EX voice backend. Activation never implicitly opens a microphone."""
+import asyncio
+import queue
+import threading
+import time
+from collections import deque
+
+from astrbot_ex.core.audio.service import AudioService
+from .lib.audio_devices import request, require_selection
+
+ID = "astrbotex_voice_duplex"
+
+
+class Plugin:
+    def __init__(self, context):
+        self.context = context
+        self.config = dict(context.config or {})
+        self.active = False
+        self.thread = None
+        self.stop = threading.Event()
+        self.lock = threading.Lock()
+        self.events = deque(maxlen=80)
+        self.sequence = 0
+        self.state = "stopped"
+        self.error = self.proposal = self.task = None
+        self.controls = queue.Queue(8)
+
+    def on_load(self):
+        pass
+
+    def on_runtime_start(self):
+        self.active = True
+
+    def on_runtime_stop(self, reason="runtime stopped"):
+        self.active = False
+        self.set_streaming(False)
+
+    on_unload = on_disable = on_runtime_stop
+
+    def query_audio_devices(self, payload):
+        if self.thread and self.thread.is_alive():
+            raise ValueError("请先停止双工语音")
+        return request(payload)
+
+    def _device(self):
+        from .lib.acoustic_echo import DuplexAec
+        devices = require_selection(self.config.get("input_device"), self.config.get("output_device"))
+        return AudioService(DuplexAec(*devices, aec=self.config.get("aec_enabled", True)))
+
+    def _report(self, kind, msg):
+        with self.lock:
+            if kind == "ready":
+                self.error = None
+                self.state = "connected"
+            elif kind == "proposal":
+                self.proposal = ({key: msg.get(key) for key in ("token", "operation", "robot", "target", "text")}
+                                 if msg.get("token") else None)
+            elif kind == "task":
+                self.task = {key: msg.get(key) for key in ("task_id", "step", "status", "verified", "seq")}
+            elif kind == "transcript":
+                payload = {"role": msg["role"], "text": msg["text"]}
+                self.sequence += 1
+                self.events.append(dict(type=kind, id=self.sequence, payload=payload, timestamp=time.time()))
+        if kind == "transcript":
+            self.context.topic_bus.publish_payload(ID + ".transcript", timestamp=time.time(),
+                                                   source=ID, payload=payload)
+
+    def _run(self):
+        try:
+            from astrbot_ex.core.audio.transport import stream
+            endpoint = self.config.get("duplex_endpoint", "tcp://127.0.0.1:8775")
+            for delay in (1, 2, 4, 0):
+                if self.stop.is_set():
+                    return
+                with self.lock:
+                    self.state = "connecting"
+                    self.controls = queue.Queue(8)
+                try:
+                    asyncio.run(stream(endpoint, self._device, self.stop, self.controls, self._report))
+                    return
+                except (TimeoutError, ConnectionError) as exc:
+                    with self.lock:
+                        self.state = "retrying" if delay else "error"
+                        self.error = type(exc).__name__ + " " + str(exc)[:64]
+                        self.proposal = self.task = None
+                    if not delay or self.stop.wait(delay):
+                        return
+        except Exception as exc:
+            with self.lock:
+                self.state = "error"
+                self.error = type(exc).__name__
+                if isinstance(exc, (ModuleNotFoundError, KeyError)):
+                    self.error += " " + str(exc)[:80]
+        finally:
+            with self.lock:
+                self.proposal = self.task = None
+                if self.stop.is_set():
+                    self.state = "stopped"
+
+    def set_streaming(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError("enabled 必须为布尔值")
+        if enabled:
+            if not self.active:
+                raise ValueError("请先启动 EX 运行时")
+            if self.thread and self.thread.is_alive():
+                return
+            self.stop.clear()
+            self.error = None
+            self.thread = threading.Thread(target=self._run, name="EX-duplex", daemon=True)
+            self.thread.start()
+        else:
+            self.stop.set()
+            if self.thread:
+                self.thread.join(4)
+                if self.thread.is_alive():
+                    raise TimeoutError("设备仍在释放中")
+            self.state = "stopped"
+
+    def voice_control(self, action, token=None):
+        with self.lock:
+            if self.state != "connected" or action not in ("interrupt", "confirm"):
+                raise ValueError("双工会话不可用")
+            if action == "confirm" and (not self.proposal or token != self.proposal["token"]):
+                raise ValueError("提议已失效")
+            if self.controls.full():
+                raise ValueError("控制队列忙")
+            self.controls.put_nowait({"type": action, "token": token})
+            self.proposal = None
+
+    def get_voice_status(self):
+        with self.lock:
+            running = bool(self.thread and self.thread.is_alive())
+            return dict(state=self.state, runtime_active=self.active, worker_running=running,
+                        streaming_enabled=running, last_error=self.error, events=list(self.events),
+                        proposal=self.proposal, task=self.task)
+
+    get_status = get_voice_status
