@@ -60,7 +60,8 @@ class Plugin:
                 self.proposal = ({key: msg.get(key) for key in ("token", "operation", "robot", "target", "text")}
                                  if msg.get("token") else None)
             elif kind == "task":
-                self.task = {key: msg.get(key) for key in ("task_id", "step", "status", "verified", "seq")}
+                self.task = {key: msg.get(key) for key in
+                             ("task_id", "step", "status", "verified", "seq", "completed", "total")}
             elif kind == "transcript":
                 payload = {"role": msg["role"], "text": msg["text"]}
                 self.sequence += 1

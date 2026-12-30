@@ -2155,7 +2155,14 @@ async function refreshLiveVoice() {
     const operations = { create: "创建", update: "补充", cancel: "取消", review: "复核并恢复" };
     setText("voiceDuplexIntent", proposal ? [proposal.robot, operations[proposal.operation], proposal.target, proposal.text].filter(Boolean).join(" · ") : "");
     const task = status.task;
-    setText("voiceDuplexTask", task ? [task.task_id, task.status, task.verified ? "完成已核实" : ""].filter(Boolean).join(" · ") : "");
+    const phases = {
+      planning: "正在规划", executing: "正在执行", waiting_input: "等待补充信息",
+      resume_review: "等待复核", canceling: "正在取消", canceled: "已取消",
+      unverified: "完成状态待核实", planning_failed: "规划失败", unavailable: "暂无任务状态",
+    };
+    const progress = task?.total ? "步骤 " + task.completed + "/" + task.total : "";
+    const phase = task?.verified ? "完成已核实" : phases[task?.status] || task?.status;
+    setText("voiceDuplexTask", task ? [phase, progress, task.task_id].filter(Boolean).join(" · ") : "");
     const names = { stt: "语音识别", decision: "决策", chat: "对话", tts: "语音合成" };
     setText("voiceLiveModels", Object.entries(names).map(([kind, label]) => {
       const model = (result.models || {})[kind] || {};
