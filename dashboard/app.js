@@ -2143,6 +2143,13 @@ async function refreshLiveVoice() {
     $("voiceDuplex").hidden = !duplex;
     $("voiceLegacySettings").hidden = duplex;
     $("voiceDuplexInterrupt").disabled = status.state !== "connected";
+    const metrics = status.metrics || {};
+    $("voiceDuplexMetrics").hidden = metrics.input_ms == null;
+    setText("voiceDuplexMetrics", metrics.input_ms == null ? "" : [
+      "本次连接上行 " + (metrics.input_ms / 1000).toFixed(1) + " 秒",
+      "下行 " + (metrics.output_ms / 1000).toFixed(1) + " 秒",
+      metrics.first_audio_ms == null ? "" : "最近转写完成到首包音频 " + metrics.first_audio_ms + " ms",
+    ].filter(Boolean).join(" · "));
     const proposal = liveVoice.proposal = duplex ? status.proposal : null;
     $("voiceDuplexProposal").hidden = !proposal;
     const operations = { create: "创建", update: "补充", cancel: "取消", review: "复核并恢复" };
@@ -2164,6 +2171,7 @@ async function refreshLiveVoice() {
     }
     if ($("voiceLiveRuntime")) $("voiceLiveRuntime").hidden = result.runtime_state === "running";
     voiceBusy(Boolean(status.streaming_enabled || status.worker_running));
+    if (duplex && result.runtime_state !== "running") $("voiceLiveStart").disabled = true;
     if (!liveVoice.initialized) {
       const config = result.config || {};
       liveVoice.config = config;

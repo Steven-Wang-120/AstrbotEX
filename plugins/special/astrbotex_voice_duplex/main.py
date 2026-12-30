@@ -23,6 +23,7 @@ class Plugin:
         self.sequence = 0
         self.state = "stopped"
         self.error = self.proposal = self.task = None
+        self.metrics = {}
         self.controls = queue.Queue(8)
 
     def on_load(self):
@@ -51,7 +52,10 @@ class Plugin:
         with self.lock:
             if kind == "ready":
                 self.error = None
+                self.metrics = {}
                 self.state = "connected"
+            elif kind == "metrics":
+                self.metrics = msg
             elif kind == "proposal":
                 self.proposal = ({key: msg.get(key) for key in ("token", "operation", "robot", "target", "text")}
                                  if msg.get("token") else None)
@@ -133,6 +137,6 @@ class Plugin:
             running = bool(self.thread and self.thread.is_alive())
             return dict(state=self.state, runtime_active=self.active, worker_running=running,
                         streaming_enabled=running, last_error=self.error, events=list(self.events),
-                        proposal=self.proposal, task=self.task)
+                        proposal=self.proposal, task=self.task, metrics=dict(self.metrics))
 
     get_status = get_voice_status

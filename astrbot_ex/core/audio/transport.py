@@ -43,12 +43,17 @@ async def stream(endpoint, device, stopped, controls, report):
                 raise ConnectionError(hello.get("type", "handshake_rejected"))
             with device().open() as audio:
                 report("ready", hello)
+                uploaded = received = 0
+                transcript_at = None
+                first_audio_ms = None
                 heartbeat = deadline = time.monotonic()
                 while not stopped.is_set():
                     now = time.monotonic()
                     if now - deadline > 4:
                         raise TimeoutError("duplex_heartbeat")
                     if now >= heartbeat:
+                        report("metrics", {"input_ms": uploaded * 20, "output_ms": received // 48,
+                                           "first_audio_ms": first_audio_ms})
                         await send("ping")
                         heartbeat = now + 1
                     if not controls.empty():
@@ -61,6 +66,7 @@ async def stream(endpoint, device, stopped, controls, report):
                     frame = audio.read()
                     if frame is not None:
                         await send("input", frame)
+                        uploaded += 1
                     done = audio.played()
                     if done:
                         await send("played", stream=done)
@@ -74,14 +80,22 @@ async def stream(endpoint, device, stopped, controls, report):
                     if kind == "pong":
                         deadline = now
                     elif kind == "output":
-                        audio.write(msg["stream"], data[0])
+                        if audio.write(msg["stream"], data[0]):
+                            received += len(data[0])
+                            if transcript_at is not None:
+                                first_audio_ms = round((time.monotonic() - transcript_at) * 1000)
+                                transcript_at = None
                     elif kind == "finish":
                         audio.finish(msg["stream"])
                     elif kind == "flush":
                         audio.interrupt(msg["stream"])
+                        transcript_at = None
+                        report("proposal", {"token": ""})
                     elif kind == "closed":
                         raise ConnectionError("duplex_closed")
                     elif kind in ("transcript", "task", "proposal", "error"):
+                        if kind == "transcript" and msg.get("role") == "user":
+                            transcript_at = time.monotonic()
                         report(kind, msg)
         finally:
             try:
