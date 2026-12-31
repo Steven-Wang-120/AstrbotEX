@@ -50,3 +50,15 @@ def test_replay_preserves_input_and_only_writes_playback(tmp_path):
             assert stats["overlap_ms"] == 500
     with pytest.raises(ValueError, match="no second utterance"):
         simulate(capture, 1100, "clean")
+
+
+def test_stereo_replay_supplies_contiguous_mono_reference(monkeypatch):
+    webrtc = pytest.importorskip("pywebrtc_audio")
+    frames = np.zeros((20, FRAME, 2), dtype="<i2")
+    frames[5:10, :, 0] = 800
+    frames[:, :, 1] = 2000
+    def process(near, far):
+        assert far.flags.c_contiguous and (far == 2000).all()
+        return np.zeros_like(near)
+    monkeypatch.setattr(webrtc, "AudioProcessor", Mock(return_value=Mock(process=process)))
+    simulate(frames, 40, "echo")

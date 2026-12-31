@@ -48,7 +48,9 @@ def simulate(frames, after_ms, condition):
     mixed = frames.copy()
     gains = []
     for i, block in enumerate(frames):
-        played = gate.render(block[:, 1])
+        # The stereo slice has a four-byte stride. AEC needs contiguous mono PCM
+        # even when the unity-gain fast path returns the same array.
+        played = gate.render(block[:, 1].copy())
         mixed[i, :, 1] = played
         gains.append(gate.gain)
         near = block[:, 0].copy()
