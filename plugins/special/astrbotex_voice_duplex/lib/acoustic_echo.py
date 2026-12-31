@@ -9,32 +9,49 @@ SILENCE = bytes(FRAME_SAMPLES * 2)
 
 
 class DuplexAec:
-    def __init__(self, input_device, output_device, *, aec=True):
-        import numpy as np
-        import sounddevice as sd
+    duck = None
 
-        self.np, self.sd = np, sd
+    def __init__(self, input_device, output_device, *, aec=True, ducking=True):
+        import numpy as np
+
+        self.np = np
         self.devices = (input_device, output_device)
         self.processor = None
         if aec:
             from pywebrtc_audio import AudioProcessor
             self.processor = AudioProcessor(sample_rate=RATE, echo_cancellation=True,
                                             noise_suppression=False, auto_gain_control=False)
+            if ducking:
+                from pywebrtc_audio import VoiceDetector
+                from .ducking import Duck
+                self.duck = Duck(VoiceDetector(sample_rate=RATE))
         self.running = threading.Event()
         self.output = None
         self.delay_ms = None
         self.fallback_ms = 120
 
+    def playback_frame(self):
+        output = self.output
+        played = SILENCE
+        if output is not None:
+            try:
+                played = output.frames.get_nowait()
+            except queue.Empty:
+                pass
+        if self.duck is not None:
+            pcm = self.np.frombuffer(played, dtype="<i2")
+            adjusted = self.duck.render(pcm)
+            if adjusted is not pcm:
+                played = adjusted.tobytes()
+        # A flush may have detached the queue while gain was being applied.
+        return played if output is self.output else SILENCE
+
     @contextmanager
     def capture_stream(self, callback, finished):
+        import sounddevice as sd
+
         def on_audio(indata, outdata, frames, timing, status):
-            output = self.output
-            played = SILENCE
-            if output is not None and frames == FRAME_SAMPLES:
-                try:
-                    played = output.frames.get_nowait()
-                except queue.Empty:
-                    pass
+            played = self.playback_frame() if frames == FRAME_SAMPLES else SILENCE
             outdata[:] = played if frames == FRAME_SAMPLES else bytes(frames * 2)
             # Some Windows MME drivers report zero for inputBufferAdcTime.
             adc = timing.inputBufferAdcTime
@@ -43,7 +60,7 @@ class DuplexAec:
             capture_status = status if status.input_overflow or status.input_underflow else None
             callback(indata, frames, timing, capture_status, (played, delay))
 
-        with self.sd.RawStream(device=self.devices, samplerate=RATE, channels=1,
+        with sd.RawStream(device=self.devices, samplerate=RATE, channels=1,
                                dtype='int16', blocksize=FRAME_SAMPLES, latency='low',
                                callback=on_audio, finished_callback=finished) as stream:
             self.fallback_ms = min(500, max(0, round(sum(stream.latency) * 1000)))
@@ -62,7 +79,10 @@ class DuplexAec:
             self.delay_ms = delay
         near = self.np.frombuffer(microphone, dtype='<i2')
         far = self.np.frombuffer(played, dtype='<i2')
-        return self.processor.process(near, far).tobytes()
+        clean = self.processor.process(near, far)
+        if self.duck is not None:
+            self.duck.observe(clean)
+        return clean.tobytes()
 
     def output_stream(self, **settings):
         # The existing TTS player supplies 24 kHz PCM and applies its volume

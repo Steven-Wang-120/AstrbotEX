@@ -46,7 +46,8 @@ class Plugin:
     def _device(self):
         from .lib.acoustic_echo import DuplexAec
         devices = require_selection(self.config.get("input_device"), self.config.get("output_device"))
-        return AudioService(DuplexAec(*devices, aec=self.config.get("aec_enabled", True)))
+        return AudioService(DuplexAec(*devices, aec=self.config.get("aec_enabled", True) is True,
+                                      ducking=self.config.get("ducking_enabled", True) is True))
 
     def _report(self, kind, msg):
         with self.lock:

@@ -1,39 +1,19 @@
 """Offline playback-gain experiment on verify_duplex_barge.py stereo captures."""
 import argparse
 import json
+import sys
 import wave
 from collections import deque
 from pathlib import Path
 
 import numpy as np
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from plugins.special.astrbotex_voice_duplex.lib.ducking import Duck, FLOOR, FRAME
 
 RATE = 16000
-FRAME = 320
-FLOOR = 0.125
-
-
-class Duck:
-    """Use only completed capture frames to change the next playback frame."""
-    def __init__(self, detector):
-        self.detector = detector
-        self.run = self.hold = 0
-        self.gain = 1.
-
-    def observe(self, near):
-        probability = self.detector.process(near)
-        rms = np.mean(near.astype(float) ** 2) ** .5
-        self.run = self.run + 1 if probability >= .6 and rms >= 128 else 0
-        if self.run >= 2:
-            self.hold = 12
-        elif self.hold:
-            self.hold -= 1
-
-    def render(self, pcm):
-        target = FLOOR if self.hold else min(1., self.gain + (1. - FLOOR) / 4)
-        ramp = np.linspace(self.gain, target, FRAME)
-        self.gain = target
-        return np.rint(pcm * ramp).astype("<i2")
 
 
 def load(path):

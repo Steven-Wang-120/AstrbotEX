@@ -9,6 +9,10 @@
       "type": "boolean",
       "default": true
     },
+    "ducking_enabled": {
+      "type": "boolean",
+      "default": true
+    },
     "input_device": {
       "default": null
     },

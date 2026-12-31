@@ -2092,6 +2092,7 @@ const VOICE_PROTOCOLS = {
 
 /* 决策模式 / 协议联动：topic 模式禁用 URL·Key·模型；http 模式给协议提示 */
 function voiceLinkage() {
+  $("voiceDuplexDuck").disabled = liveVoice.busy || !liveVoice.installed || $("voiceDuplexAec").value !== "on";
   const isHttp = ($("voiceLiveMode") || {}).value !== "topic";
   for (const id of ["voiceLiveType", "voiceLiveUrl", "voiceLiveKey", "voiceLiveModel"]) {
     if ($(id)) $(id).disabled = !isHttp || liveVoice.busy || !liveVoice.installed;
@@ -2184,6 +2185,7 @@ async function refreshLiveVoice() {
       liveVoice.config = config;
       $("voiceDuplexEndpoint").value = config.duplex_endpoint || "tcp://127.0.0.1:8775";
       $("voiceDuplexAec").value = config.aec_enabled === false ? "off" : "on";
+      $("voiceDuplexDuck").value = config.ducking_enabled === false ? "off" : "on";
       [["Threshold", "decision_threshold", 0.4], ["Mode", "decision_mode", "http"],
        ["Type", "decision_type", "systemone"], ["Url", "decision_url", ""],
        ["Model", "decision_model", ""]].forEach(([id, key, fallback]) => {
@@ -2398,6 +2400,7 @@ async function voiceSaveConfig() {
       output_device: JSON.parse($("voiceLiveOutput").value),
       duplex_endpoint: $("voiceDuplexEndpoint").value.trim(),
       aec_enabled: $("voiceDuplexAec").value === "on",
+      ducking_enabled: $("voiceDuplexDuck").value === "on",
     };
     await voiceCall("config", { config });
     voiceSetResult("voiceLiveResult", "双工设置已保存", true);
@@ -2447,6 +2450,7 @@ function setupLiveVoice() {
     voiceSetResult("voiceDeviceResult", result.ok ? "格式检查通过" : "格式检查未通过", result.ok === true);
   });
   bind("voiceLiveSave", voiceSaveConfig);
+  $("voiceDuplexAec").addEventListener("change", voiceLinkage);
   bind("voiceDuplexInterrupt", async () => {
     await voiceCall("interrupt", {});
     await refreshLiveVoice();

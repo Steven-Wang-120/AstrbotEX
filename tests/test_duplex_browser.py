@@ -44,13 +44,21 @@ const assert = require("node:assert/strict");
     assert.equal(await page.locator("#voiceLiveStart").isDisabled(), true);
     assert.equal(await page.locator("#voiceDuplexMetrics").isVisible(), false);
     await page.locator("#voiceDuplexEndpoint").fill("tcp://localhost:8775");
+    const duck = page.locator("#voiceDuplexDuck");
+    assert.equal(await duck.inputValue(), "on");
+    await duck.selectOption("off");
     await page.locator("#voiceDuplexAec").selectOption("off");
+    assert.equal(await duck.isDisabled(), true);
     await page.locator("#voiceLiveSave").click();
     await page.getByText("双工设置已保存").waitFor();
     await page.reload({waitUntil: "domcontentloaded"});
     await page.locator("#voiceDuplexEndpoint").waitFor();
     assert.equal(await page.locator("#voiceDuplexEndpoint").inputValue(), "tcp://localhost:8775");
     assert.equal(await page.locator("#voiceDuplexAec").inputValue(), "off");
+    assert.equal(await duck.inputValue(), "off");
+    assert.equal(await duck.isDisabled(), true);
+    await page.locator("#voiceDuplexAec").selectOption("on");
+    assert.equal(await duck.isEnabled(), true);
     if (process.env.DUPLEX_SCREENSHOT) {
       await page.locator(".voice-live-panel").screenshot({path: process.env.DUPLEX_SCREENSHOT});
     }

@@ -10,7 +10,7 @@ FIELDS = frozenset((
     'provider_id input_device output_device decision_mode decision_type decision_url '
     'decision_model decision_token_env decision_api_key decision_timeout decision_source '
     'decision_topic decision_threshold forward_threshold quiet_threshold decision_json_mode '
-    'decision_stage duplex_endpoint aec_enabled'
+    'decision_stage duplex_endpoint aec_enabled ducking_enabled'
 ).split())
 
 
@@ -130,8 +130,11 @@ class VoiceDashboard:
             if status.get('worker_running') or status.get('streaming_enabled'):
                 raise ValueError('请先停止连续对话再保存配置')
             if record.manifest.id == 'astrbotex_voice_duplex':
-                if set(config) - {'duplex_endpoint', 'aec_enabled', 'input_device', 'output_device'}:
+                if set(config) - {'duplex_endpoint', 'aec_enabled', 'ducking_enabled', 'input_device', 'output_device'}:
                     raise ValueError('无效的双工语音配置')
+                for flag in ('aec_enabled', 'ducking_enabled'):
+                    if flag in config and type(config[flag]) is not bool:
+                        raise ValueError('回声消除和快速降音开关必须是布尔值')
                 if 'duplex_endpoint' in config:
                     value = config['duplex_endpoint']
                     if (not isinstance(value, str) or not re.fullmatch(r'tcp://[A-Za-z0-9._-]+:[0-9]{1,5}', value)
@@ -139,7 +142,7 @@ class VoiceDashboard:
                         raise ValueError('请输入带端口的 TCP 地址')
                 self.manager.update_config(record.manifest.id, config)
             else:
-                if set(config) & {'duplex_endpoint', 'aec_enabled'}:
+                if set(config) & {'duplex_endpoint', 'aec_enabled', 'ducking_enabled'}:
                     raise ValueError('所选语音插件不支持双工设置')
                 self.manager.update_config(record.manifest.id, {**config, 'streaming_enabled': False})
             return self.status(record.manifest.id)

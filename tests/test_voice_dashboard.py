@@ -188,8 +188,15 @@ def test_duplex_is_optional_exclusive_and_rejects_stale_confirmation(voice):
     assert not manager.records[name].enabled
     manager.set_enabled(name, True)
     assert dashboard.status(name)['status']['state'] == 'stopped'
-    dashboard.configure({'duplex_endpoint': 'tcp://localhost:8775', 'aec_enabled': False}, name)
+    for flag in ('aec_enabled', 'ducking_enabled'):
+        with pytest.raises(ValueError):
+            dashboard.configure({flag: "false"}, name)
+    with pytest.raises(ValueError):
+        dashboard.configure({'ducking_enabled': True}, 'other_voice')
+    dashboard.configure({'duplex_endpoint': 'tcp://localhost:8775', 'aec_enabled': False,
+                         'ducking_enabled': False}, name)
     assert dashboard.status(name)['config']['aec_enabled'] is False
+    assert dashboard.status(name)['config']['ducking_enabled'] is False
     controller.runtime.state.value = 'running'
     dashboard.streaming(True, 'other_voice')
     with pytest.raises(ValueError, match='语音插件'):
