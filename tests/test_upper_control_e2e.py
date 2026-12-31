@@ -235,7 +235,7 @@ class UpperControlCrossEndTests(unittest.TestCase):
             log=StepInputLog(self.log_path),
             adapter=DecisionInstructionInput(self.service),
             trusted_context=self.manager.control_trusted_context,
-            primitive_status=lambda: pipeline.status() if (pipeline := self.service.primitives) else {},
+            primitive_status=self.service.batch_status,
             request_budget_sec=2.0,
             worker_budget_sec=5.0,
         )
@@ -638,6 +638,11 @@ class StructuredUpperControlCrossEndTests(unittest.TestCase):
         status, _ = self.call(peer, METHOD_PRIMITIVES, {})
         self.assertEqual(status["primitives"]["phase"], "bound")
         self.assertEqual(status["primitives"]["owner"], "arm")
+        ids = {key: payload[key] for key in ("batch_id", "plan_id")}
+        scoped, _ = self.call(peer, METHOD_PRIMITIVES, ids)
+        self.assertEqual(scoped["primitives"]["batch_id"], ids["batch_id"])
+        foreign, _ = self.call(peer, METHOD_PRIMITIVES, dict(ids, plan_id="other"))
+        self.assertEqual(foreign["primitives"], {})
         self.assert_no_execution()
 
 
