@@ -65,6 +65,8 @@ class Plugin:
                              ("task_id", "step", "status", "verified", "seq", "completed", "total")}
             elif kind == "transcript":
                 payload = {"role": msg["role"], "text": msg["text"]}
+                if msg["role"] == "assistant" and msg.get("source") == "task":
+                    payload["source"] = "task"
                 self.sequence += 1
                 self.events.append(dict(type=kind, id=self.sequence, payload=payload, timestamp=time.time()))
         if kind == "transcript":

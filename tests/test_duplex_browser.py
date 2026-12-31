@@ -21,6 +21,8 @@ def test_voice_page(tmp_path, monkeypatch):
     thread.start()
     try:
         server.local_plugins.set_enabled(name, True)
+        server.local_plugins.records[name].plugin._report("transcript", {
+            "role": "assistant", "source": "task", "text": "任务已完成，全部2个步骤都已核实。"})
         key, value = register_admin(server).split("=", 1)
         url = f"http://127.0.0.1:{server.server_port}"
         code = """
@@ -43,6 +45,11 @@ const assert = require("node:assert/strict");
     assert.equal(await page.locator("#voiceDuplexInterrupt").isDisabled(), true);
     assert.equal(await page.locator("#voiceLiveStart").isDisabled(), true);
     assert.equal(await page.locator("#voiceDuplexMetrics").isVisible(), false);
+    await page.locator("#voiceChat .voice-meta").filter({hasText: "任务通知"}).waitFor();
+    assert.equal(await page.locator("#voiceChat .voice-msg.ai .voice-bubble").count(), 1);
+    if (process.env.DUPLEX_SCREENSHOT) {
+      await page.locator(".voice-live-panel").screenshot({path: process.env.DUPLEX_SCREENSHOT});
+    }
     await page.locator("#voiceDuplexEndpoint").fill("tcp://localhost:8775");
     const duck = page.locator("#voiceDuplexDuck");
     assert.equal(await duck.inputValue(), "on");
@@ -66,9 +73,6 @@ const assert = require("node:assert/strict");
     await page.locator("#voiceDuplexEndpoint").waitFor();
     assert.equal(await duck.inputValue(), "on");
     assert.equal(await duck.isEnabled(), true);
-    if (process.env.DUPLEX_SCREENSHOT) {
-      await page.locator(".voice-live-panel").screenshot({path: process.env.DUPLEX_SCREENSHOT});
-    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -2222,6 +2222,9 @@ function voiceExtract(event) {
   const payload = event.payload || {};
   if (event.type === "transcript" && payload.partial !== true && ["user", "assistant"].includes(payload.role)) {
     const text = String(payload.text || "").trim();
+    if (text && payload.role === "assistant" && payload.source === "task") {
+      return { role: "ai", kind: "task", text, at: event.timestamp };
+    }
     return text ? { role: payload.role === "assistant" ? "ai" : "user", text, at: event.timestamp } : null;
   }
   if (event.type === "reply") {
@@ -2304,6 +2307,7 @@ function voiceAppendBubble(message) {
   const meta = document.createElement("div");
   meta.className = "voice-meta";
   meta.textContent = (message.role === "ai" ? "🤖 助手" : "🗣 用户")
+    + (message.kind === "task" ? " · 任务通知" : "")
     + (message.kind === "user-bg" ? " · 背景" : "") + " · " + voiceTime(message.at);
   wrap.append(meta);
   chat.append(wrap);
@@ -2368,7 +2372,8 @@ function voiceExportChat() {
   }
   const lines = ["AstrBotEX 语音对话记录", "导出时间：" + voiceTime(null), "-".repeat(40)];
   for (const message of liveVoice.messages) {
-    const who = message.role === "ai" ? "助手" : (message.kind === "user-bg" ? "用户(背景)" : "用户");
+    const who = message.kind === "task" ? "助手(任务通知)" :
+      message.role === "ai" ? "助手" : (message.kind === "user-bg" ? "用户(背景)" : "用户");
     lines.push(`[${voiceTime(message.at)}] ${who}：${message.text}`);
   }
   const blob = new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
