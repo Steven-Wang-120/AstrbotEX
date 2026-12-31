@@ -39,7 +39,9 @@ def test_callback_applies_gain_after_queue_and_before_aec_reference(monkeypatch)
         # The frames are already queued before any speech is detected.
         service.write(1, np.full(480 * 6, 8000, dtype="<i2").tobytes())
         assert (tick() == 8000).all()
+        assert service.near_speech is False
         assert (tick() == 8000).all()
+        assert service.near_speech is True
         ramp = tick()
         assert (ramp[0], ramp[-1]) == (8000, 1000)
         assert (tick() == 1000).all()
@@ -56,6 +58,7 @@ def test_bypass_preserves_pcm(aec, ducking):
     device.running.set()
     pcm = np.full(480, 7000, dtype="<i2").tobytes()
     service = AudioService(device)
+    assert service.near_speech is None
     service.write(1, pcm)
     assert device.playback_frame() == pcm[:640]
     service.interrupt(1)

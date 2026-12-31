@@ -15,11 +15,15 @@ class Duck:
         self.run = self.hold = 0
         self.gain = 1.0
 
-    def observe(self, near):
+    def observe(self, near, *, playing=False):
         probability = self.detector.process(near)
         voiced = probability >= .6 and np.mean(near.astype(float) ** 2) >= 128 ** 2
         self.run = min(2, self.run + 1) if voiced else 0
-        self.hold = 12 if self.run == 2 else max(0, self.hold - 1)
+        # Bridge gaps within a spoken interruption while the old queue is live.
+        # Do not apply that longer hold to the next answer after a flush.
+        if not playing:
+            self.hold = min(self.hold, 12)
+        self.hold = (50 if playing else 12) if self.run == 2 else max(0, self.hold - 1)
 
     def render(self, pcm):
         target = FLOOR if self.hold else min(1., self.gain + STEP)

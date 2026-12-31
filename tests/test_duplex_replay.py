@@ -31,6 +31,28 @@ def test_loud_but_unvoiced_signal_does_not_duck():
         assert gate.hold == 0
 
 
+def test_short_pause_does_not_restore_old_queue_or_hide_next_reply():
+    voice = np.full(FRAME, 800, dtype="<i2")
+    quiet = np.zeros_like(voice)
+    gate = Duck(Mock(process=Mock(return_value=.95)))
+    for _ in range(2):
+        gate.observe(voice, playing=True)
+    for _ in range(43):
+        assert gate.render(voice)[-1] == 100
+        gate.observe(quiet, playing=True)
+    for _ in range(55):
+        gate.observe(quiet, playing=True)
+        gate.render(voice)
+    assert gate.gain == 1.
+    for _ in range(2):
+        gate.observe(voice, playing=True)
+    gate.render(voice)
+    for _ in range(16):
+        gate.observe(quiet, playing=False)
+        gate.render(quiet)
+    assert np.array_equal(gate.render(voice), voice)
+
+
 def test_replay_preserves_input_and_only_writes_playback(tmp_path):
     pytest.importorskip("pywebrtc_audio")
     path = tmp_path / "fixture.wav"

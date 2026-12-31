@@ -30,6 +30,10 @@ class DuplexAec:
         self.delay_ms = None
         self.fallback_ms = 120
 
+    @property
+    def near_speech(self):
+        return self.duck.run >= 2 if self.duck is not None else None
+
     def playback_frame(self):
         output = self.output
         played = SILENCE
@@ -81,7 +85,7 @@ class DuplexAec:
         far = self.np.frombuffer(played, dtype='<i2')
         clean = self.processor.process(near, far)
         if self.duck is not None:
-            self.duck.observe(clean)
+            self.duck.observe(clean, playing=self.output is not None)
         return clean.tobytes()
 
     def output_stream(self, **settings):

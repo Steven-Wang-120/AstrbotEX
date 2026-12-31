@@ -61,7 +61,7 @@ def simulate(frames, after_ms, condition):
             near = np.clip(mic, -32768, 32767).astype("<i2")
             if canceller:
                 near = canceller.process(near, played)
-        gate.observe(near)
+        gate.observe(near, playing=bool(np.any(block[:, 1])))
     gains = np.array(gains)
     active = np.max(np.abs(frames[:, :, 1].astype(int)), axis=1) >= 256
     if condition in ("echo", "bypass"):

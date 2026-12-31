@@ -65,7 +65,9 @@ async def stream(endpoint, device, stopped, controls, report):
                             await send("confirm", token=command["token"])
                     frame = audio.read()
                     if frame is not None:
-                        await send("input", frame)
+                        # Optional capture-side evidence, never an authorization or stop command.
+                        active = getattr(audio, "near_speech", None)
+                        await send("input", frame, **({"near_speech": active} if type(active) is bool else {}))
                         uploaded += 1
                     done = audio.played()
                     if done:

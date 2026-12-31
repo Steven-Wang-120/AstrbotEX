@@ -24,7 +24,7 @@
 python scripts/replay_duplex_barge.py compare-670.wav --after-ms 4820 --output duck-670.wav
 ```
 
-实验使用插件已有的 [pywebrtc-audio 0.2.0](https://pypi.org/project/pywebrtc-audio/0.2.0/) 和每帧 20 ms 的 PCM。连续两帧语音概率至少 0.6 且 RMS 不低于 128 时，下一帧线性降到 1/8 振幅。保持 240 ms 后用 80 ms 恢复。阈值仅供复现实验，真实声场需要另测。用户与机器人同时有声时，overlap_db 统计播放能量变化，full_duck_ms 统计插话开始到降音完成的时间。云端仍按自己的节奏断句。
+使用插件已有的 [pywebrtc-audio 0.2.0](https://pypi.org/project/pywebrtc-audio/0.2.0/) 和每帧 20 ms 的 PCM。连续两帧语音概率至少 0.6 且 RMS 不低于 128 时，下一帧线性降到 1/8 振幅。当前播报期间保持最多 1000 ms，播放队列释放后缩至最多 240 ms，再用 80 ms 恢复。真实声场需要另测。纯 WAV 回放用下行非零帧估计正在播放的状态。用户与机器人同时有声时，overlap_db 统计播放能量变化，full_duck_ms 统计插话开始到降音完成的时间。云端仍按自己的节奏断句。
 
 | 条件 | 输入与用途 |
 | --- | --- |

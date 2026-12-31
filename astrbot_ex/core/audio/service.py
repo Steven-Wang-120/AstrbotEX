@@ -48,6 +48,10 @@ class AudioService:
             finally:
                 self.interrupt(self.stream_id)
 
+    @property
+    def near_speech(self):
+        return getattr(self.backend, "near_speech", None)
+
     def read(self):
         if self.fault.is_set():
             raise RuntimeError("capture_discontinuity")
