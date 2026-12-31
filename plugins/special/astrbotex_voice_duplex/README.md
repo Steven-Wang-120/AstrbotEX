@@ -1,5 +1,7 @@
 # EX 双工语音插件
 
+JetMax 现场使用[分阶段部署手册](../../../docs/DUPLEX_JETMAX.md)和[实测记录表](../../../docs/DUPLEX_JETMAX_CHECKLIST.csv)。配套宿主改动见 [A.E.B #5](https://github.com/Steven-Wang-120/A.E.B./pull/5)。
+
 双工版使用本机 PortAudio 设备。采集、播放、设备选择和 WebRTC 回声参考改自现有 JEV 模块。通用帧处理、播放回执和传输放在 `astrbot_ex/core/audio`。原 JEV 插件仍可独立使用。当前双工插件使用 EX 进程的 Python 环境和独立工作线程。
 
 ## 接入
