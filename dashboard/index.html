@@ -339,7 +339,7 @@
               <div class="panel-head">
                 <span class="panel-num">04.B</span>
                 <h2>连续语音对话</h2>
-                <span class="panel-meta">设备属于运行音频模块的主机；播报时保持收音。</span>
+                <span class="panel-meta">使用 EX 主机的音频设备，播报时保持收音。</span>
               </div>
 
               <p id="voiceLiveState" role="status">正在获取状态</p>
@@ -353,6 +353,35 @@
                 <span class="voice-inline-result" id="voiceLiveActionResult" role="status"></span>
               </div>
 
+              <div id="voiceDuplex" hidden>
+                <div class="voice-duplex-status" aria-label="双工连接状态">
+                  <div><span>A.E.B 通信</span><strong id="voiceBridgeState">未检查</strong></div>
+                  <div><span>双工模型</span><strong id="voiceBridgeModel">未知</strong></div>
+                  <div><span>音频设备</span><strong id="voiceBridgeDevices">未检查</strong></div>
+                  <div><span>往返延迟</span><strong id="voiceBridgeRtt">—</strong></div>
+                </div>
+                <div class="voice-live-fields">
+                  <label>A.E.B 双工地址<input class="config-input" id="voiceDuplexEndpoint" placeholder="tcp://127.0.0.1:8775"></label>
+                  <label>回声消除<select class="config-input" id="voiceDuplexAec"><option value="on">WebRTC AEC</option><option value="off">关闭（耳机或硬件处理）</option></select></label>
+                  <label>插话快速降音<select class="config-input" id="voiceDuplexDuck"><option value="on">随 WebRTC AEC 启用</option><option value="off">关闭</option></select></label>
+                </div>
+                <div class="voice-live-actions">
+                  <button class="btn btn-ghost" id="voiceBridgeProbe" disabled>检查 A.E.B 通信</button>
+                  <span class="voice-inline-result" id="voiceBridgeResult" role="status"></span>
+                </div>
+                <p class="voice-hint">通信检查只验证已保存地址的加密握手，不开启麦克风或云会话。模型状态由 A.E.B 报告。</p>
+                <p class="voice-hint">开启后麦克风音频会经 A.E.B 持续传给云端。打断播报和关闭语音都不会停止机器人动作。</p>
+                <p class="voice-hint" id="voiceDuplexMetrics"></p>
+                <div class="voice-live-actions">
+                  <button class="btn btn-ghost" id="voiceDuplexInterrupt" disabled>打断播报</button>
+                  <span id="voiceDuplexTask" role="status"></span>
+                </div>
+                <section id="voiceDuplexProposal" hidden>
+                  <p id="voiceDuplexIntent" role="status"></p>
+                  <button class="btn btn-primary" id="voiceDuplexConfirm">确认提交任务操作</button>
+                </section>
+              </div>
+              <div id="voiceLegacySettings">
               <div class="voice-live-fields">
                 <label>决策协议<select class="config-input" id="voiceLiveType"><option>systemone</option><option>laya</option><option>cloudflare</option><option>http_json</option><option>openai</option></select></label>
                 <label>决策 URL<input class="config-input" id="voiceLiveUrl" type="url" placeholder="https://…"></label>
@@ -362,6 +391,7 @@
                 <label>决策模式<select class="config-input" id="voiceLiveMode"><option value="http">URL 服务</option><option value="topic">EX 消息接口</option></select></label>
               </div>
               <p class="voice-hint" id="voiceLiveHint"></p>
+              </div>
 
               <div class="voice-live-actions">
                 <button class="btn btn-primary" id="voiceLiveSave">保存设备和设置</button>

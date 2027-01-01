@@ -2000,6 +2000,14 @@ const liveVoice = {
 function voiceStorageKey() { return `exVoiceClearBefore:${liveVoice.pluginId}`; }
 
 function voiceResetView() {
+  liveVoice.proposal = null;
+  liveVoice.bridgeProbe = null;
+  liveVoice.probing = false;
+  liveVoice.duplexState = null;
+  liveVoice.bridgeConfig = null;
+  voiceSetResult("voiceBridgeResult", "");
+  $("voiceDuplexProposal").hidden = true;
+  $("voiceDuplex").hidden = true;
   liveVoice.initialized = false;
   liveVoice.installed = false;
   liveVoice.enabled = false;
@@ -2089,6 +2097,7 @@ const VOICE_PROTOCOLS = {
 
 /* 决策模式 / 协议联动：topic 模式禁用 URL·Key·模型；http 模式给协议提示 */
 function voiceLinkage() {
+  $("voiceDuplexDuck").disabled = liveVoice.busy || !liveVoice.installed || $("voiceDuplexAec").value !== "on";
   const isHttp = ($("voiceLiveMode") || {}).value !== "topic";
   for (const id of ["voiceLiveType", "voiceLiveUrl", "voiceLiveKey", "voiceLiveModel"]) {
     if ($(id)) $(id).disabled = !isHttp || liveVoice.busy || !liveVoice.installed;
@@ -2106,6 +2115,53 @@ function voiceLinkage() {
     hint += " Key 留空会保留已保存的凭据，或使用插件配置的环境变量。";
   }
   setText("voiceLiveHint", hint);
+}
+
+function duplexSessionState(status) {
+  const {state, attempt, attempt_limit: limit, retry_delay: delay, last_error: error} = status;
+  const progress = attempt && limit ? "（" + attempt + "/" + limit + "）" : "";
+  if (state === "connected") return "已连接";
+  if (state === "connecting") return "正在连接" + progress;
+  if (state === "stopped") return "已停止";
+  const reason = error?.includes("duplex_heartbeat") ? "心跳超时"
+    : error?.includes("TimeoutError") ? "通信超时"
+    : error?.includes("ConnectionError") ? "会话已断开"
+    : error?.includes("KeyError") ? "请检查双端通信密钥"
+    : error || "连接失败";
+  if (state === "retrying") return reason + progress + (delay ? " · 等待 " + delay + " 秒后重连" : " · 正在重连");
+  if (state === "error") return reason + progress + (attempt === limit && limit ? " · 已停止重试，请检查 A.E.B 通信" : "");
+  return state || "状态未知";
+}
+
+function voiceBridgeStatus(status, config) {
+  if (!status || !config) {
+    $("voiceBridgeProbe").disabled = true;
+    for (const id of ["State", "Model", "Devices", "Rtt"]) setText("voiceBridge" + id, "未知");
+    voiceSetResult("voiceBridgeResult", "");
+    return;
+  }
+  const connected = status.state === "connected";
+  const running = Boolean(status.worker_running || status.streaming_enabled);
+  const endpoint = config.duplex_endpoint || "tcp://127.0.0.1:8775";
+  const draft = $("voiceDuplexEndpoint").value.trim() !== endpoint;
+  const check = liveVoice.bridgeProbe;
+  if (check && (running || check.endpoint !== endpoint || Date.now() - check.at >= 30000)) {
+    liveVoice.bridgeProbe = null;
+    voiceSetResult("voiceBridgeResult", "");
+  }
+  const recent = liveVoice.bridgeProbe;
+  const link = connected ? status.metrics : recent;
+  $("voiceBridgeProbe").disabled = !liveVoice.enabled || liveVoice.probing || draft || running;
+  setText("voiceBridgeState", connected ? "已连接" : status.state === "retrying" ? "等待重连" : running ? "连接中" :
+    recent?.failed ? "检查失败" : recent ? "刚刚可达" : status.state === "error" ? "未连接" : "未检查");
+  setText("voiceBridgeModel", {online: "在线", connecting: "连接中"}[link?.model_state] || "未知");
+  setText("voiceBridgeRtt", link?.rtt_ms == null ? "—" : link.rtt_ms + " ms");
+  setText("voiceBridgeDevices", connected ? "采集与播放中" :
+    config.input_device != null && config.output_device != null ? "已选择 · 未启动" : "未指定 · 未启动");
+  if (draft && !running) voiceSetResult("voiceBridgeResult", "请先保存新地址");
+  else if (liveVoice.probing) voiceSetResult("voiceBridgeResult", "正在检查…");
+  else if (recent) voiceSetResult("voiceBridgeResult", recent.message, !recent.failed);
+  else voiceSetResult("voiceBridgeResult", "");
 }
 
 async function refreshLiveVoice() {
@@ -2136,17 +2192,51 @@ async function refreshLiveVoice() {
     const profile = result.decision_profile || {};
     liveVoice.profile = profile;
     setText("voiceLiveState", !result.installed ? "请选择外部语音插件；未安装时可前往插件页安装。" : `EX: ${result.runtime_state || "--"} · 插件: ${result.enabled ? "已启用" : "未启用，请前往插件页启用"} · 语音: ${status.state || "stopped"} · 决策: ${profile.type || "--"} ${profile.model || ""}${status.last_error ? ` · ${status.last_error}` : ""}`);
+    const duplex = chosen === "astrbotex_voice_duplex";
+    $("voiceDuplex").hidden = !duplex;
+    $("voiceLegacySettings").hidden = duplex;
+    $("voiceDuplexInterrupt").disabled = status.state !== "connected";
+    const metrics = status.metrics || {};
+    $("voiceDuplexMetrics").hidden = status.state !== "connected" || metrics.input_ms == null;
+    setText("voiceDuplexMetrics", metrics.input_ms == null ? "" : [
+      "本次连接上行 " + (metrics.input_ms / 1000).toFixed(1) + " 秒",
+      "下行 " + (metrics.output_ms / 1000).toFixed(1) + " 秒",
+      metrics.first_audio_ms == null ? "" : "最近转写完成到首包音频 " + metrics.first_audio_ms + " ms",
+    ].filter(Boolean).join(" · "));
+    const proposal = liveVoice.proposal = duplex && status.state === "connected" ? status.proposal : null;
+    $("voiceDuplexProposal").hidden = !proposal;
+    const operations = { create: "创建", update: "补充", cancel: "取消", review: "复核并恢复" };
+    setText("voiceDuplexIntent", proposal ? [proposal.robot, operations[proposal.operation], proposal.target, proposal.text].filter(Boolean).join(" · ") : "");
+    const task = status.task;
+    const phases = {
+      planning: "正在规划", executing: "正在执行", waiting_input: "等待补充信息",
+      resume_review: "等待复核", canceling: "正在取消", canceled: "已取消",
+      unverified: "完成状态待核实", planning_failed: "规划失败", unavailable: "暂无任务状态",
+    };
+    const progress = task?.total ? "步骤 " + task.completed + "/" + task.total : "";
+    const phase = task?.verified ? "完成已核实" : phases[task?.status] || task?.status;
+    setText("voiceDuplexTask", task ? [phase, progress, task.task_id].filter(Boolean).join(" · ") : "");
     const names = { stt: "语音识别", decision: "决策", chat: "对话", tts: "语音合成" };
     setText("voiceLiveModels", Object.entries(names).map(([kind, label]) => {
       const model = (result.models || {})[kind] || {};
       const check = model.last_check_ok === true ? "实测通过" : model.last_check_ok === false ? "最近检测失败" : model.configured ? "已配置，未检测" : "未配置";
       return `${label}：${model.model || "--"}（${check}）`;
     }).join(" · "));
+    if (duplex) {
+      setText("voiceLiveState", liveVoice.enabled
+        ? "双工语音 · " + duplexSessionState(status)
+        : "请先在插件页启用双工语音");
+      setText("voiceLiveModels", "模型与用量请在 A.E.B 控制台的双工语音页查看。");
+    }
     if ($("voiceLiveRuntime")) $("voiceLiveRuntime").hidden = result.runtime_state === "running";
     voiceBusy(Boolean(status.streaming_enabled || status.worker_running));
+    if (duplex && result.runtime_state !== "running") $("voiceLiveStart").disabled = true;
     if (!liveVoice.initialized) {
       const config = result.config || {};
       liveVoice.config = config;
+      $("voiceDuplexEndpoint").value = config.duplex_endpoint || "tcp://127.0.0.1:8775";
+      $("voiceDuplexAec").value = config.aec_enabled === false ? "off" : "on";
+      $("voiceDuplexDuck").value = config.ducking_enabled === false ? "off" : "on";
       [["Threshold", "decision_threshold", 0.4], ["Mode", "decision_mode", "http"],
        ["Type", "decision_type", "systemone"], ["Url", "decision_url", ""],
        ["Model", "decision_model", ""]].forEach(([id, key, fallback]) => {
@@ -2163,10 +2253,28 @@ async function refreshLiveVoice() {
       liveVoice.initialized = true;
       voiceLinkage();
     }
+    if (duplex) {
+      if (!liveVoice.duplexState) voiceSetResult("voiceLiveActionResult", "");
+      liveVoice.duplexState = status;
+      liveVoice.bridgeConfig = result.config || {};
+      voiceBridgeStatus(status, liveVoice.bridgeConfig);
+    }
     // 事件过滤：只把完整消息渲染成气泡，原始事件进调试日志
     voiceIngestEvents(result.events || []);
   } catch (error) {
+    if (requestedPlugin !== liveVoice.pluginId) return;
     setText("voiceLiveState", error.message);
+    if (liveVoice.pluginId === "astrbotex_voice_duplex") {
+      // Invalidate late probe responses and pending approvals. Keep Stop available.
+      liveVoice.duplexState = liveVoice.bridgeProbe = liveVoice.proposal = null;
+      liveVoice.probing = false;
+      voiceBridgeStatus(null, null);
+      $("voiceLiveStart").disabled = $("voiceDuplexInterrupt").disabled = true;
+      $("voiceDuplexMetrics").hidden = $("voiceDuplexProposal").hidden = true;
+      setText("voiceDuplexIntent", "");
+      setText("voiceDuplexTask", "");
+      voiceSetResult("voiceLiveActionResult", "会话状态未知，正在等待刷新", false);
+    }
   } finally {
     liveVoice.fetching = false;
   }
@@ -2183,6 +2291,9 @@ function voiceExtract(event) {
   const payload = event.payload || {};
   if (event.type === "transcript" && payload.partial !== true && ["user", "assistant"].includes(payload.role)) {
     const text = String(payload.text || "").trim();
+    if (text && payload.role === "assistant" && payload.source === "task") {
+      return { role: "ai", kind: "task", text, at: event.timestamp };
+    }
     return text ? { role: payload.role === "assistant" ? "ai" : "user", text, at: event.timestamp } : null;
   }
   if (event.type === "reply") {
@@ -2265,6 +2376,7 @@ function voiceAppendBubble(message) {
   const meta = document.createElement("div");
   meta.className = "voice-meta";
   meta.textContent = (message.role === "ai" ? "🤖 助手" : "🗣 用户")
+    + (message.kind === "task" ? " · 任务通知" : "")
     + (message.kind === "user-bg" ? " · 背景" : "") + " · " + voiceTime(message.at);
   wrap.append(meta);
   chat.append(wrap);
@@ -2329,7 +2441,8 @@ function voiceExportChat() {
   }
   const lines = ["AstrBotEX 语音对话记录", "导出时间：" + voiceTime(null), "-".repeat(40)];
   for (const message of liveVoice.messages) {
-    const who = message.role === "ai" ? "助手" : (message.kind === "user-bg" ? "用户(背景)" : "用户");
+    const who = message.kind === "task" ? "助手(任务通知)" :
+      message.role === "ai" ? "助手" : (message.kind === "user-bg" ? "用户(背景)" : "用户");
     lines.push(`[${voiceTime(message.at)}] ${who}：${message.text}`);
   }
   const blob = new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
@@ -2355,6 +2468,20 @@ async function voiceDevices() {
 }
 
 async function voiceSaveConfig() {
+  if (liveVoice.pluginId === "astrbotex_voice_duplex") {
+    const config = {
+      input_device: JSON.parse($("voiceLiveInput").value),
+      output_device: JSON.parse($("voiceLiveOutput").value),
+      duplex_endpoint: $("voiceDuplexEndpoint").value.trim(),
+      aec_enabled: $("voiceDuplexAec").value === "on",
+      ducking_enabled: $("voiceDuplexDuck").value === "on",
+    };
+    await voiceCall("config", { config });
+    liveVoice.bridgeProbe = null;
+    voiceSetResult("voiceLiveResult", "双工设置已保存", true);
+    liveVoice.initialized = false;
+    return refreshLiveVoice();
+  }
   const threshold = Number($("voiceLiveThreshold").value);
   if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) throw new Error("阈值须为0～1");
   const config = {
@@ -2398,9 +2525,49 @@ function setupLiveVoice() {
     voiceSetResult("voiceDeviceResult", result.ok ? "格式检查通过" : "格式检查未通过", result.ok === true);
   });
   bind("voiceLiveSave", voiceSaveConfig);
+  $("voiceDuplexEndpoint").addEventListener("input", () => {
+    liveVoice.bridgeProbe = null;
+    liveVoice.probing = false;
+    voiceBridgeStatus(liveVoice.duplexState, liveVoice.bridgeConfig);
+  });
+  bind("voiceBridgeProbe", async () => {
+    const id = liveVoice.pluginId;
+    if (id !== "astrbotex_voice_duplex" || liveVoice.probing || liveVoice.busy) return;
+    const endpoint = $("voiceDuplexEndpoint").value.trim();
+    const probe = liveVoice.probing = {};
+    const current = () => liveVoice.pluginId === id && liveVoice.probing === probe;
+    voiceBridgeStatus(liveVoice.duplexState, liveVoice.bridgeConfig);
+    try {
+      const result = await voiceCall("probe", {});
+      if (current()) liveVoice.bridgeProbe = {
+        ...result, at: Date.now(), endpoint, message: "加密握手通过 · 仅检查通信"
+      };
+    } catch (error) {
+      if (current()) liveVoice.bridgeProbe = {
+        failed: true, message: error.message, at: Date.now(), endpoint
+      };
+    } finally {
+      if (current()) {
+        liveVoice.probing = false;
+        voiceBridgeStatus(liveVoice.duplexState, liveVoice.bridgeConfig);
+      }
+    }
+  });
+  $("voiceDuplexAec").addEventListener("change", voiceLinkage);
+  bind("voiceDuplexInterrupt", async () => {
+    await voiceCall("interrupt", {});
+    await refreshLiveVoice();
+  });
+  bind("voiceDuplexConfirm", async () => {
+    const proposal = liveVoice.proposal;
+    if (!proposal || !window.confirm("确认发送以下操作？\n" + $("voiceDuplexIntent").textContent)) return;
+    await voiceCall("confirm", { token: proposal.token });
+    $("voiceDuplexProposal").hidden = true;
+    voiceSetResult("voiceLiveActionResult", "确认已发送，等待任务状态更新", true);
+  });
   bind("voiceLiveStart", async () => {
     await voiceCall("streaming", { enabled: true });
-    voiceSetResult("voiceLiveActionResult", "已开启连续对话", true);
+    voiceSetResult("voiceLiveActionResult", liveVoice.pluginId === "astrbotex_voice_duplex" ? "" : "已开启连续对话", true);
     await refreshLiveVoice();
   });
   bind("voiceLiveStop", async () => {

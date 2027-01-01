@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "duplex_endpoint": {
+      "type": "string",
+      "default": "tcp://127.0.0.1:8775"
+    },
+    "aec_enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "ducking_enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "input_device": {
+      "default": null
+    },
+    "output_device": {
+      "default": null
+    }
+  }
+}

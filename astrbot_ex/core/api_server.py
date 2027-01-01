@@ -387,7 +387,7 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
                 result = voice.status(plugin_id=plugin_id)
             elif method == 'GET' and action == 'devices':
                 result = voice.devices({'action': 'list'}, plugin_id=plugin_id)
-            elif method == 'POST' and action in ('config', 'streaming', 'devices/check'):
+            elif method == 'POST' and action in ('config', 'streaming', 'devices/check', 'interrupt', 'confirm', 'probe'):
                 payload = self._read_json()
                 if not isinstance(payload, dict):
                     raise ValueError('请求必须为 JSON 对象')
@@ -398,6 +398,12 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
                     result = voice.configure(payload.get('config'), plugin_id=plugin_id)
                 elif action == 'streaming':
                     result = voice.streaming(payload.get('enabled'), plugin_id=plugin_id)
+                elif action == 'probe':
+                    if set(payload) != {'plugin_id'}:
+                        raise ValueError('通信检查只使用已保存的双工地址')
+                    result = voice.probe_bridge(plugin_id)
+                elif action in ('interrupt', 'confirm'):
+                    result = voice.control(action, payload.get('token'), plugin_id=plugin_id)
                 else:
                     request = {key: value for key, value in payload.items() if key != 'plugin_id'}
                     result = voice.devices({**request, 'action': 'validate'}, plugin_id=plugin_id)
