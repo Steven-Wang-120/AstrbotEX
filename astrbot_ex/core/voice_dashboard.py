@@ -163,6 +163,22 @@ class VoiceDashboard:
             self._slot(record, 'set_streaming').call('set_streaming', enabled, timeout=5)
             return self.status(record.manifest.id)
 
+    def probe_bridge(self, plugin_id):
+        if not self.query_lock.acquire(blocking=False):
+            raise ValueError('上一项检查尚未结束')
+        try:
+            record = self.record(plugin_id)
+            if record.manifest.id != 'astrbotex_voice_duplex':
+                raise ValueError('请选择双工语音插件')
+            result = self._slot(record, 'probe_bridge').call('probe_bridge', timeout=5)
+            if not isinstance(result, dict) or type(result.get('rtt_ms')) is not int:
+                raise ValueError('无效的双工握手')
+            state = result.get('model_state')
+            return {'ok': True, 'rtt_ms': result['rtt_ms'],
+                    'model_state': state if state in ('online', 'connecting') else 'unknown'}
+        finally:
+            self.query_lock.release()
+
     def control(self, action, token=None, plugin_id=None):
         with self.lock:
             record = self.record(plugin_id)

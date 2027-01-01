@@ -55,7 +55,7 @@ def test_voice_http_requires_management_auth_and_same_origin(http_voice):
 def test_duplex_controls_require_auth_and_same_origin(http_voice):
     request, _, _, _, install = http_voice
     install('other_voice')
-    for path in ('confirm', 'interrupt'):
+    for path in ('confirm', 'interrupt', 'probe'):
         assert request(path, {}, authorized=False)[0] == 401
         assert request(path, {}, origin='http://other.invalid')[0] == 403
         assert request(path, {'plugin_id': 'other_voice'})[0] == 400

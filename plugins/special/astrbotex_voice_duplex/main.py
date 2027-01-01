@@ -43,6 +43,18 @@ class Plugin:
             raise ValueError("请先停止双工语音")
         return request(payload)
 
+    def probe_bridge(self):
+        # Use the saved address and an independent CURVE socket, even when a
+        # voice session exists. Never touch the worker or the device factory.
+        from astrbot_ex.core.audio.transport import probe
+        endpoint = self.config.get("duplex_endpoint", "tcp://127.0.0.1:8775")
+        try:
+            return asyncio.run(probe(endpoint))
+        except KeyError:
+            raise ValueError("请检查 EX 私钥和 A.E.B 公钥配置") from None
+        except Exception:
+            raise ValueError("未收到有效握手，请检查地址、密钥、监听状态及双端版本") from None
+
     def _device(self):
         from .lib.acoustic_echo import DuplexAec
         devices = require_selection(self.config.get("input_device"), self.config.get("output_device"))
@@ -53,7 +65,7 @@ class Plugin:
         with self.lock:
             if kind == "ready":
                 self.error = None
-                self.metrics = {}
+                self.metrics = {"model_state": msg.get("model_state", "unknown")}
                 self.state = "connected"
             elif kind == "metrics":
                 self.metrics = msg
@@ -141,6 +153,7 @@ class Plugin:
             running = bool(self.thread and self.thread.is_alive())
             return dict(state=self.state, runtime_active=self.active, worker_running=running,
                         streaming_enabled=running, last_error=self.error, events=list(self.events),
-                        proposal=self.proposal, task=self.task, metrics=dict(self.metrics))
+                        proposal=self.proposal, task=self.task,
+                        metrics=dict(self.metrics) if self.state == "connected" else {})
 
     get_status = get_voice_status

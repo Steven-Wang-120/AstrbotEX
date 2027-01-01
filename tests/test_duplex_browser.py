@@ -16,12 +16,22 @@ def test_voice_page(tmp_path, monkeypatch):
     name = "astrbotex_voice_duplex"
     shutil.copytree(Path(__file__).parents[1] / "plugins/special" / name, tmp_path / "plugins/special" / name)
     monkeypatch.setenv("ASTRBOTEX_DATA_DIR", str(tmp_path))
+    from astrbot_ex.core.audio import transport
+    checks = []
+
+    async def probe(endpoint):
+        checks.append(endpoint)
+        return {"rtt_ms": 14, "model_state": "unknown"}
+
+    monkeypatch.setattr(transport, "probe", probe)
     server = build_server("127.0.0.1", 0, 20)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         server.local_plugins.set_enabled(name, True)
-        server.local_plugins.records[name].plugin._report("transcript", {
+        plugin = server.local_plugins.records[name].plugin
+        monkeypatch.setattr(plugin, "_device", lambda: pytest.fail("must not open audio"))
+        plugin._report("transcript", {
             "role": "assistant", "source": "task", "text": "任务已完成，全部2个步骤都已核实。"})
         key, value = register_admin(server).split("=", 1)
         url = f"http://127.0.0.1:{server.server_port}"
@@ -47,10 +57,21 @@ const assert = require("node:assert/strict");
     assert.equal(await page.locator("#voiceDuplexMetrics").isVisible(), false);
     await page.locator("#voiceChat .voice-meta").filter({hasText: "任务通知"}).waitFor();
     assert.equal(await page.locator("#voiceChat .voice-msg.ai .voice-bubble").count(), 1);
+    const probe = page.locator("#voiceBridgeProbe");
+    assert.equal(await probe.isEnabled(), true);
+    assert.equal(await page.locator("#voiceBridgeState").innerText(), "未检查");
+    await probe.click();
+    await page.getByText("刚刚可达").waitFor();
+    assert.equal(await page.locator("#voiceBridgeModel").innerText(), "未知");
+    assert.equal(await page.locator("#voiceBridgeRtt").innerText(), "14 ms");
+    assert.equal(await page.locator("#voiceDuplex input[type=password]").count(), 0);
+    // Exercise at least one periodic GET after the explicit check.
+    await page.waitForResponse(r => r.url().includes("/voice/status"));
     if (process.env.DUPLEX_SCREENSHOT) {
       await page.locator(".voice-live-panel").screenshot({path: process.env.DUPLEX_SCREENSHOT});
     }
     await page.locator("#voiceDuplexEndpoint").fill("tcp://localhost:8775");
+    assert.equal(await probe.isDisabled(), true);
     const duck = page.locator("#voiceDuplexDuck");
     assert.equal(await duck.inputValue(), "on");
     await duck.selectOption("off");
@@ -73,6 +94,11 @@ const assert = require("node:assert/strict");
     await page.locator("#voiceDuplexEndpoint").waitFor();
     assert.equal(await duck.inputValue(), "on");
     assert.equal(await duck.isEnabled(), true);
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.locator(".voice-duplex-status").evaluate(n => n.scrollWidth <= n.clientWidth), true);
+    if (process.env.DUPLEX_SCREENSHOT) {
+      await page.locator(".voice-live-panel").screenshot({path: process.env.DUPLEX_SCREENSHOT + ".mobile.png"});
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -81,6 +107,7 @@ const assert = require("node:assert/strict");
 """
         env = {**os.environ, "EX_TEST_SESSION": json.dumps(dict(name=key, value=value, url=url))}
         subprocess.run(["node", "-e", code], timeout=35, check=True, env=env)
+        assert checks == ["tcp://127.0.0.1:8775"]
         assert not server.voice_dashboard.status(name)["status"]["worker_running"]
     finally:
         server.shutdown()
