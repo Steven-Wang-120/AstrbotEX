@@ -68,6 +68,9 @@ async def stream(endpoint, device, stopped, controls, report):
             hello = json.loads((await sock.recv_multipart())[0])
             if hello.get("sid") != sid or hello.get("type") != "ready" or hello.get("v") != 1:
                 raise ConnectionError(hello.get("type", "handshake_rejected"))
+            # A stop can arrive while poll() is awaiting the final handshake.
+            if stopped.is_set():
+                return
             with device().open() as audio:
                 report("ready", hello)
                 uploaded = received = 0

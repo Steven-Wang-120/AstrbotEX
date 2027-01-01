@@ -99,6 +99,43 @@ const assert = require("node:assert/strict");
     if (process.env.DUPLEX_SCREENSHOT) {
       await page.locator(".voice-live-panel").screenshot({path: process.env.DUPLEX_SCREENSHOT + ".mobile.png"});
     }
+    // Intercept status only. Never send a stream start or an approval.
+    let mode = "retrying";
+    await page.route("**/voice/status*", async route => {
+      if (mode === "offline") return route.fulfill({json:{ok:false, error:"状态暂不可用"}});
+      const response = await route.fetch();
+      const data = await response.json();
+      const running = mode !== "error";
+      data.status = {state:mode, attempt:running ? 2 : 4, attempt_limit:4, retry_delay:2,
+        last_error:"TimeoutError", worker_running:running, streaming_enabled:running,
+        metrics:mode === "connected" ? {model_state:"online", rtt_ms:18} : {},
+        proposal:mode === "connected" ? {token:"dummy", operation:"create", text:"模拟提议"} : null};
+      await route.fulfill({response, json:data});
+    });
+    const state = page.locator("#voiceLiveState");
+    await state.filter({hasText:"通信超时（2/4） · 等待 2 秒后重连"}).waitFor();
+    assert.equal(await probe.isDisabled(), true);
+    assert.equal(await page.locator("#voiceBridgeModel").innerText(), "未知");
+    assert.equal(await page.locator(".voice-live-panel .panel-meta").evaluate(n => n.scrollWidth <= n.clientWidth), true);
+    if (process.env.DUPLEX_SCREENSHOT) {
+      await page.locator(".voice-live-panel").screenshot({path: process.env.DUPLEX_SCREENSHOT + ".retry.png"});
+    }
+    mode = "error";
+    await state.filter({hasText:"已停止重试"}).waitFor();
+    assert.equal(await probe.isEnabled(), true);
+    mode = "connected";
+    await page.locator("#voiceDuplexProposal").waitFor();
+    assert.equal(await page.locator("#voiceBridgeModel").innerText(), "在线");
+    mode = "offline";
+    await state.filter({hasText:"状态暂不可用"}).waitFor();
+    assert.equal(await page.locator("#voiceDuplexProposal").isVisible(), false);
+    assert.equal(await page.locator("#voiceDuplexInterrupt").isDisabled(), true);
+    assert.equal(await page.locator("#voiceLiveStop").isEnabled(), true);
+    assert.equal(await page.locator("#voiceBridgeModel").innerText(), "未知");
+    assert.equal(await probe.isDisabled(), true);
+    await page.unroute("**/voice/status*");
+    await probe.waitFor();
+    await page.waitForFunction(() => !document.getElementById("voiceBridgeProbe").disabled);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

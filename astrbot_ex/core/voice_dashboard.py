@@ -84,7 +84,9 @@ class VoiceDashboard:
             status = {key: data[key] for key in ('state', 'streaming_enabled', 'worker_running',
                       'runtime_active', 'pending_decisions', 'last_error') if key in data}
             if record.manifest.id == 'astrbotex_voice_duplex':
-                status.update({key: data[key] for key in ('proposal', 'task', 'metrics') if key in data})
+                status.update({key: data[key] for key in (
+                    'proposal', 'task', 'metrics', 'attempt', 'attempt_limit', 'retry_delay'
+                ) if key in data})
             status.setdefault('state', 'disabled' if not record.enabled else 'stopped')
             public_config = {key: value for key, value in config.items()
                              if key in FIELDS and key != 'decision_api_key'}

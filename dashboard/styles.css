@@ -1784,7 +1784,11 @@ body {
 .voice-duplex-status div { padding: 12px; border: 1px solid var(--line, #dbe6df); border-radius: 6px; }
 .voice-duplex-status span { font-size: 12px; opacity: .78; }
 .voice-duplex-status strong { display: block; font-size: 15px; margin-top: 6px; overflow-wrap: anywhere; }
-@media (max-width: 720px) { .voice-duplex-status { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) {
+  .voice-duplex-status { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .voice-live-panel .panel-head { flex-wrap: wrap; row-gap: 6px; }
+  .voice-live-panel .panel-meta { max-width: 100%; flex-basis: 100%; white-space: normal; }
+}
 #voiceDuplexIntent { overflow-wrap: anywhere; white-space: pre-wrap; }
 #voiceDuplexTask { overflow-wrap: anywhere; }
 .voice-live-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 16px 0; }

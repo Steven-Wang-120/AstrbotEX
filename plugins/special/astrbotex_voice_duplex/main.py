@@ -9,6 +9,7 @@ from astrbot_ex.core.audio.service import AudioService
 from .lib.audio_devices import request, require_selection
 
 ID = "astrbotex_voice_duplex"
+RETRY_DELAYS = (1, 2, 4, 0)
 
 
 class Plugin:
@@ -22,6 +23,7 @@ class Plugin:
         self.events = deque(maxlen=80)
         self.sequence = 0
         self.state = "stopped"
+        self.attempt = self.retry_delay = 0
         self.error = self.proposal = self.task = None
         self.metrics = {}
         self.controls = queue.Queue(8)
@@ -89,11 +91,12 @@ class Plugin:
         try:
             from astrbot_ex.core.audio.transport import stream
             endpoint = self.config.get("duplex_endpoint", "tcp://127.0.0.1:8775")
-            for delay in (1, 2, 4, 0):
+            for attempt, delay in enumerate(RETRY_DELAYS, 1):
                 if self.stop.is_set():
                     return
                 with self.lock:
                     self.state = "connecting"
+                    self.attempt, self.retry_delay = attempt, 0
                     self.controls = queue.Queue(8)
                 try:
                     asyncio.run(stream(endpoint, self._device, self.stop, self.controls, self._report))
@@ -101,6 +104,7 @@ class Plugin:
                 except (asyncio.TimeoutError, TimeoutError, ConnectionError) as exc:
                     with self.lock:
                         self.state = "retrying" if delay else "error"
+                        self.retry_delay = delay
                         self.error = type(exc).__name__ + " " + str(exc)[:64]
                         self.proposal = self.task = None
                     if not delay or self.stop.wait(delay):
@@ -153,6 +157,9 @@ class Plugin:
             running = bool(self.thread and self.thread.is_alive())
             return dict(state=self.state, runtime_active=self.active, worker_running=running,
                         streaming_enabled=running, last_error=self.error, events=list(self.events),
+                        attempt=self.attempt if self.state != "stopped" else 0,
+                        attempt_limit=len(RETRY_DELAYS),
+                        retry_delay=self.retry_delay if self.state == "retrying" else 0,
                         proposal=self.proposal, task=self.task,
                         metrics=dict(self.metrics) if self.state == "connected" else {})
 

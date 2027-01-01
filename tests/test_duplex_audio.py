@@ -1,7 +1,7 @@
 import asyncio
-from contextlib import contextmanager
-from unittest.mock import Mock, call
+from contextlib import asynccontextmanager, contextmanager
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
@@ -25,6 +25,9 @@ def test_retry_timeouts_before_audio(monkeypatch, timeout, cancel):
         raise timeout()
 
     def wait(delay):
+        status = plugin.get_voice_status()
+        assert status["attempt"] == len(attempts) and status["attempt_limit"] == 4
+        assert status["retry_delay"] == delay and status["metrics"] == {}
         if cancel:
             plugin.stop.set()
         return plugin.stop.is_set()
@@ -35,7 +38,35 @@ def test_retry_timeouts_before_audio(monkeypatch, timeout, cancel):
     assert attempts == ["connecting"] * (1 if cancel else 4)
     assert plugin.stop.wait.call_args_list == ([call(1)] if cancel else [call(1), call(2), call(4)])
     assert plugin.state == ("stopped" if cancel else "error")
+    status = plugin.get_voice_status()
+    assert status["attempt"] == (0 if cancel else 4)
+    assert status["retry_delay"] == 0
     plugin._device.assert_not_called()
+
+
+def test_stop_during_ready_handshake_does_not_open_device(monkeypatch):
+    from astrbot_ex.core.audio import transport
+
+    stopped = asyncio.Event()
+    device = Mock(side_effect=AssertionError("device opened"))
+    sock = AsyncMock()
+
+    async def poll(_):
+        stopped.set()
+        return True
+
+    sock.poll = poll
+    sock.recv_multipart.return_value = [b'{"sid":"sid","type":"ready","v":1}']
+    send = AsyncMock()
+
+    @asynccontextmanager
+    async def channel(endpoint):
+        yield sock, "sid", send
+
+    monkeypatch.setattr(transport, "_channel", channel)
+    asyncio.run(transport.stream("offline", device, stopped, None, None))
+    device.assert_not_called()
+    assert send.await_args_list == [call("open"), call("close")]
 
 
 class FakeAudio(DuplexAec):

@@ -30,6 +30,8 @@ python -m pip check
 
 ### J03　分开安装两端依赖
 
+本轮按 [JetMax 清单 0689c43](https://github.com/Steven-Wang-120/JetMaxUbuntu22-rootfs/tree/0689c4366c078333060d7794a740c21e44ec5641) 复现 Ubuntu 22.04 ARM64 用户态，用 QEMU 和 Python 3.10.12 验证 EX 与 A.E.B 双工模块。729 项清单中 437 项版本一致，292 项版本或构建号有差异。AstrBot 4.26.7 的发行包要求 Python 3.12 以上，本轮用独立的 Python 3.13 宿主验证其核心组件。部署时按实际 AstrBot 版本选择宿主解释器，保留 JetMax 系统和 ROS 自带的 Python。
+
 在各自的候选发布环境执行。EX 命令从 EX 根目录运行，A.E.B 命令从 AstrBot 插件目录运行。安装后重新执行 pip check。缺少依赖时先查看架构、Python ABI 和系统 PortAudio。不要在生产服务运行期间直接更新其共用环境。
 
 ```sh
@@ -79,10 +81,17 @@ EX 主动连接 A.E.B 的 TCP 8775。跨机时将 duplex_bind_host 改成 A.E.B 
 
 ```sh
 # EX 仓库根目录
-python -m pytest -q -rs tests/test_duplex_audio.py tests/test_duplex_ducking.py
+python -m pytest -q -rs tests/test_duplex_audio.py tests/test_duplex_ducking.py tests/test_duplex_replay.py
 # A.E.B 插件根目录
-python -m pytest -q -rs tests/test_duplex_notifications.py tests/test_duplex_closure.py
+python -m pytest -q -rs tests/test_duplex_notifications.py tests/test_duplex_closure.py tests/test_duplex_wire.py tests/test_duplex_tasks.py
 ```
+
+#### 不开麦排障
+
+- EX 页面只点“检查 A.E.B 通信”。握手成功后仍可显示“模型未知”。仅 A.E.B 管理页的“测试模型”发起独立云测试，需要手动确认。
+- 仅在隔离测试中用虚拟设备模拟正式会话。初次连接失败后依次等待 1、2、4 秒，最多尝试 4 次。页面显示当前次数和等待间隔。停止会取消后续重试。若握手就绪时已收到停止信号，不打开音频设备。
+- 状态查询中断时，旧提议应消失，打断和确认不可用，原有停止按钮仍可用。恢复后以新状态为准。切勿根据语音停止或连接丢失推断机器人已停止。
+- 复现环境用合成音频和虚拟声卡，无法验证真机拾音、扬声器回灌、USB 延迟、负载和机械动作。J09 及后续现场检查仍需另行安排。
 
 ### J08　可选的合成语音云端复验
 
