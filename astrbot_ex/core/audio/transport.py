@@ -138,5 +138,5 @@ async def stream(endpoint, device, stopped, controls, report):
         finally:
             try:
                 await send("close")
-            except (zmq.ZMQError, TimeoutError):
+            except (zmq.ZMQError, asyncio.TimeoutError, TimeoutError):
                 pass

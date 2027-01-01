@@ -98,7 +98,7 @@ class Plugin:
                 try:
                     asyncio.run(stream(endpoint, self._device, self.stop, self.controls, self._report))
                     return
-                except (TimeoutError, ConnectionError) as exc:
+                except (asyncio.TimeoutError, TimeoutError, ConnectionError) as exc:
                     with self.lock:
                         self.state = "retrying" if delay else "error"
                         self.error = type(exc).__name__ + " " + str(exc)[:64]

@@ -1,4 +1,6 @@
+import asyncio
 from contextlib import contextmanager
+from unittest.mock import Mock, call
 from types import SimpleNamespace
 
 import pytest
@@ -6,6 +8,34 @@ import pytest
 from astrbot_ex.core.audio.service import AudioService
 from plugins.special.astrbotex_voice_duplex.lib.acoustic_echo import DuplexAec, SILENCE
 from plugins.special.astrbotex_voice_duplex.lib.audio_devices import validate_selection
+
+
+@pytest.mark.parametrize("timeout", [asyncio.TimeoutError, TimeoutError])
+@pytest.mark.parametrize("cancel", [False, True])
+def test_retry_timeouts_before_audio(monkeypatch, timeout, cancel):
+    from astrbot_ex.core.audio import transport
+    from plugins.special.astrbotex_voice_duplex.main import Plugin
+
+    plugin = Plugin(SimpleNamespace(config={}))
+    plugin._device = Mock(side_effect=AssertionError("device opened"))
+    attempts = []
+
+    async def unreachable(*args):
+        attempts.append(plugin.state)
+        raise timeout()
+
+    def wait(delay):
+        if cancel:
+            plugin.stop.set()
+        return plugin.stop.is_set()
+
+    monkeypatch.setattr(transport, "stream", unreachable)
+    monkeypatch.setattr(plugin.stop, "wait", Mock(side_effect=wait))
+    plugin._run()
+    assert attempts == ["connecting"] * (1 if cancel else 4)
+    assert plugin.stop.wait.call_args_list == ([call(1)] if cancel else [call(1), call(2), call(4)])
+    assert plugin.state == ("stopped" if cancel else "error")
+    plugin._device.assert_not_called()
 
 
 class FakeAudio(DuplexAec):
