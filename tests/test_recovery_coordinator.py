@@ -33,6 +33,69 @@ class RecoveryCoordinatorTest(unittest.TestCase):
 
     def current(self): return self.targets.snapshots()[0]
 
+    def _normal_result(self, *, change=None, include_ref=True, parent_status='succeeded'):
+        from astrbot_ex.core.actions.snapshots import SnapshotTargetRef, freeze_terminal_facts
+
+        r = self.fixture.record
+        when = r.recorded_monotonic_ns + 1
+        self.store.record_outcome(parent_command_id=r.parent_command_id, segment_id=r.segment_id,
+                                  outcome='succeeded', reason='result', expected_revision=0,
+                                  at_monotonic_ns=when).result(2)
+        target = SnapshotTargetRef(r.segment_id, r.goal_id, r.owner_id, r.owner_generation,
+                                   r.task_id, 'succeeded', False)
+        if change:
+            target = dataclasses.replace(target, **change)
+        facts = freeze_terminal_facts(None, now_ns=when + 1,
+                                      target_refs=(target,) if include_ref else ())
+        self.ledger.report('parent', self.fixture.binding, 'accepted').result(2)
+        self.ledger.report('parent', self.fixture.binding, parent_status, snapshot=facts).result(2)
+
+    def test_completed_goal_gets_one_scoped_audit_without_replay_or_opening_gate(self):
+        self._normal_result()
+        self.assertTrue(self.recover().complete)
+        saved = self.fixture.current()
+        self.assertEqual(saved.recovery_disposition, 'confirmed_terminal')
+        self.assertEqual(saved.disposition_evidence_ref, 'outcome:1')
+        self.assertEqual(saved.last_review.source, 'framework:control_node_terminal')
+        self.assertEqual(saved.revision, 2)
+        self.assertFalse(self.store.health.blocked)
+        self.assertFalse(self.current().requires_reconciliation)
+        self.assertTrue(self.recover().complete)
+        self.assertEqual(self.fixture.current(), saved)
+        self.assertFalse(self.gate[0])
+        self.assertTrue(all(not c.sent for c in self.sdk.node.clients.values()))
+
+    def _assert_unconfirmed(self):
+        before = self.fixture.current()
+        self.assertFalse(self.recover().complete)
+        self.assertTrue(self.store.health.blocked)
+        self.assertFalse(self.gate[0])
+        self.assertTrue(self.current().requires_reconciliation)
+        self.assertEqual(self.fixture.current(), before)
+
+    def test_completed_parent_without_original_target_remains_blocked(self):
+        self._normal_result(include_ref=False)
+        self._assert_unconfirmed()
+
+    def test_completed_parent_for_another_uuid_remains_blocked(self):
+        self._normal_result(change={'goal_id': 'a-different-target'})
+        self._assert_unconfirmed()
+
+    def test_target_requiring_reconciliation_remains_blocked(self):
+        self._normal_result(change={'requires_reconciliation': True})
+        self._assert_unconfirmed()
+
+    def test_unknown_parent_does_not_certify_segment(self):
+        self._normal_result(parent_status='unknown')
+        self._assert_unconfirmed()
+
+    def test_conflicting_result_before_first_recovery_is_not_auto_confirmed(self):
+        self._normal_result()
+        with self.assertRaises(ValueError):
+            self.store.record_outcome(parent_command_id='parent', segment_id='s', outcome='aborted',
+                                      reason='conflicting', expected_revision=1, at_monotonic_ns=10).result(2)
+        self._assert_unconfirmed()
+
     def test_unresolved_original_is_scanned_without_send_or_fake_handle(self):
         status=self.recover()
         self.assertFalse(status.complete)

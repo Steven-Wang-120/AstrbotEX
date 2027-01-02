@@ -313,7 +313,8 @@ class DecisionConfigStore:
             raise ManagementError("use_model_router", 409)
         value = copy.deepcopy(raw)
         if isinstance(value["openai_json"], dict):
-            value["openai_json"].setdefault("response_format", defaults["openai_json"]["response_format"])
+            for field in ("response_format", "reasoning_effort"):
+                value["openai_json"].setdefault(field, defaults["openai_json"][field])
         if not isinstance(value["backend"], str) or value["backend"] not in {"mock", "jev", "laya", "structured", "openai_json"}:
             raise ManagementError("unknown_backend", 400)
         if not isinstance(value["mock"], dict) or set(value["mock"]) != {"kind"} or not isinstance(value["mock"]["kind"], str) or value["mock"]["kind"] not in {

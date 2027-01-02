@@ -232,7 +232,7 @@ class Plugin:
 
 移动抓取模拟插件仅用于自动化测试，不属于运行时自动发现的内置插件。协议说明见 [移动抓取测试夹具](tests/fixtures/mobile_manipulation/guide.md)。
 
-外部机器人插件通过 `create_primitive_provider(observations, registry)` 提供动作目录及参数绑定。在插件管理中安装 ZIP、配置 ROS 端口并启用。JetMax 的四个元动作和 ROS 包由 [JetMax-Control](https://github.com/sssxy-Mr2p5pi/jetmax_control) 维护。
+外部机器人插件通过 `create_primitive_provider(observations, registry)` 提供动作目录及参数绑定。在插件管理中安装 ZIP、配置 ROS 端口并启用。
 
 已有上层结构化动作时，选择 `structured` 后端，通过 A.E.B 在指令段中传入 `structured_action`。使用模型从文本填参时，选择 `openai_json` 并配置兼容的服务地址、模型和凭据。两条路径均由已启用的元动作插件校验参数，再交给 EX 执行。
 
@@ -285,13 +285,10 @@ ROS 2 侧不引入私有消息协议。插件在 `ros2.ports` 中声明消息类
 | 平台组合                                                | 部署形态                | 记录在案的验收                                             |
 | --------------------------------------------------- | ------------------- | --------------------------------------------------- |
 | Windows x64                                         | 普通模式 + Dashboard 联调 | 2026-11-03 全套 968 项：967 通过、1 项环境跳过                  |
-| JetMax（Ubuntu / Python 3.10 / Humble / Cyclone DDS） | 原生部署，host 网络        | 2026-11-03 全套 968 项全通过；Domain 0/73/74 各 2 轮无旁路观察者验收 |
 | Ubuntu 24.04 / amd64 / Jazzy / Python 3.12          | Docker              | 2026-09-24 131 项通过；QoS 修复后 5 项原生用例复验                |
 | 香橙派（Ubuntu 22.04 / arm64 / Humble）                  | Docker 镜像，host 网络   | 2026-09-24 131 项通过；宿主机节点与容器示例双向收发                   |
 
-两组数字范围不同：131 项是 2026-09-24 的 ROS 2 框架交付轮，968 项是 2026-11-03 的全量验收。不可相加，也不代表当前 HEAD 的测试数量。来源见 [docs/ROS2-ACCEPTANCE.md](docs/ROS2-ACCEPTANCE.md) 与 [acceptance/ros-diagnostics/jetmax-20261103/REPORT.md](acceptance/ros-diagnostics/jetmax-20261103/REPORT.md)。
-
-JetMax 现场另有一组本机通信配置模板 `deploy/ros2/jetmax-local/`（Domain 0 + localhost only + Cyclone），2026-10-30 单机验证，不自动启用，不可跨现场照抄。
+历史验收环境与范围见 [ROS 2 验收记录](docs/ROS2-ACCEPTANCE.md)。
 
 部署要点：
 

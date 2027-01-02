@@ -77,10 +77,10 @@ class NativeService:
 
 
 PORTS = [
-    {'id': 'arm', 'direction': 'action', 'message_types': ['jetmax_control/action/MoveJoints'],
-     'default_topic': '/jetmax_control/move_joints', 'response_timeout_sec': 30},
-    {'id': 'stop', 'direction': 'service', 'message_types': ['jetmax_control/srv/Stop'],
-     'default_topic': '/jetmax_control/stop', 'safety_stop': True},
+    {'id': 'arm', 'direction': 'action', 'message_types': ['fixture_control/action/MoveJoints'],
+     'default_topic': '/fixture_control/move_joints', 'response_timeout_sec': 30},
+    {'id': 'stop', 'direction': 'service', 'message_types': ['fixture_control/srv/Stop'],
+     'default_topic': '/fixture_control/stop', 'safety_stop': True},
 ]
 
 

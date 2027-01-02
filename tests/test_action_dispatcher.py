@@ -172,6 +172,20 @@ class DispatcherTests(unittest.TestCase):
             time.sleep(0.001)
         return self.dispatcher.blocked
 
+    def test_joint_lock_blocks_only_affected_resources_and_revokes_live_send(self):
+        arm = self.owner(resource="fixture_arm.arm_elbow")
+        self.owner("claw", resource="fixture_arm.gripper")
+        self.enabled("arm", "claw")
+        self.assertEqual(self.dispatcher.lock_resource("fixture_arm.arm_elbow"), [])
+        with self.assertRaisesRegex(RuntimeError, "resource_locked"):
+            self.dispatcher.start(command("arm", "blocked")).result(2)
+        self.assertFalse(arm.commands)
+        self.dispatcher.start(command("claw", "moving")).result(2)
+        self.wait_status("moving", ActionStatus.ACCEPTED)
+        self.assertEqual(self.dispatcher.lock_resource("fixture_arm.gripper"), [("moving", OwnerBinding("claw", 3))])
+        self.assertFalse(self.dispatcher.parent_send_permit("moving", OwnerBinding("claw", 3)))
+        self.dispatcher.cancel("moving", OwnerBinding("claw", 3)).result(2)
+
     def test_priority_saturation_retries_timeout_until_durable(self):
         plugin = self.owner(resource="joint")
         self.enabled("arm")

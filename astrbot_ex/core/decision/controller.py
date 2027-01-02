@@ -163,6 +163,8 @@ class DecisionController:
                 reject("revision_conflict", "expected_revision", "current CAS required")
         if parsed.expected_revision is None:
             reject("revision_conflict", "expected_revision", "CAS required at framework boundary")
+        if self.service.recovery.pending is not None and not replay:
+            reject("stop_not_proven", "goal", "Previous step is being recovered.")
         if self.service.mode == "disabled" and not replay:
             reject("decision_disabled", "goal", "decision execution is disabled")
 
@@ -306,10 +308,12 @@ class DecisionController:
                     **copy.deepcopy(action)} for action in entry["manifest"]["actions"])
         if len(actions) > 256:
             raise RuntimeError("context_catalog_capacity")
+        # Optional sensor streams are local evidence for recovery. Only expose
+        # observations needed to plan an available action.
+        required = {source for action in actions for source in action.get("requires_observations", ())}
         result = {"schema_version": 1, "ex_session": self.service.goals.ex_session,
             "revision": self.service.goals.revision, "catalog_revision": catalog.revision,
-            "actions": actions, "guides": guides, "observations": self.service.observations.snapshot(
-                source for entry in catalog.entries for source in entry["manifest"].get("observation_sources", {})),
+            "actions": actions, "guides": guides, "observations": self.service.observations.snapshot(required),
             "execution": {"mode": self.service.mode,
                           "execution_allowed": self.service.mode == "execute" and
                           getattr(self.service.backend, "execution_allowed", False) is True}}
@@ -352,6 +356,10 @@ class DecisionController:
             "new_authorization_required": not active and not pending,
             "feedback": snapshot["feedback"], "goal_summaries": snapshot["goal_summaries"],
             "previous_session_manual_review": snapshot["previous_session_manual_review"]}
+        report = status.get("action_recovery")
+        if (report and report["goal_revision"] == goals["revision"]
+                and report["goal_id"] in {active, pending}):
+            execution["action_recovery"] = report
         return DecisionState.parse({"schema_version": 1, "ex_session": goals["ex_session"],
             "revision": goals["revision"], "active_goal_id": active,
             "active_phase": "active" if active else None, "pending_goal_id": pending,
@@ -458,6 +466,11 @@ class DecisionController:
                 return
         try:
             self.journal.collect(self.service.actions.ledger)
+            with self.service._condition:
+                notice = self.service.recovery.notice
+                self.service.recovery.notice = None
+            if notice is not None:
+                self.journal.report_pending_stop(*notice)
             facts = self.journal.pending()
         except Exception:
             self._journal_fault()

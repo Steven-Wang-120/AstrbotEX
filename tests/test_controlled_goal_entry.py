@@ -593,7 +593,7 @@ class ControlledGoalEntryTest(unittest.TestCase):
             topic_bus=TopicBus(), adapter_factory=lambda mode, config: CommandAdapter())
         store = FakeSegmentStore()
         bindings = {'arm': {'enabled': True, 'topic': '/b03/custom_joints',
-                            'message_type': 'jetmax_control/action/MoveJoints'}}
+                            'message_type': 'fixture_control/action/MoveJoints'}}
         facade = PluginRosFacade(plugin_id='robot', environment_manager=manager,
             ports=PORTS, bindings=bindings,
             command_contract=CommandContractSeams(session_id=SESSION,
@@ -621,7 +621,7 @@ class ControlledGoalEntryTest(unittest.TestCase):
             ref = handle.send_controlled_goal(request)
             record = store.records[0]
             self.assertEqual(record.endpoint_topic, '/b03/custom_joints')
-            self.assertEqual(record.interface_type, 'jetmax_control/action/MoveJoints')
+            self.assertEqual(record.interface_type, 'fixture_control/action/MoveJoints')
             self.assertEqual(record.environment_generation, port.generation)
             self.assertEqual(record.binding_generation, port.binding_generation)
             self.assertEqual(record.port_id, 'arm')

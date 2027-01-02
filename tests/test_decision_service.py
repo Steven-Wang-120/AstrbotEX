@@ -556,7 +556,7 @@ class DecisionServiceTests(unittest.TestCase):
         self.assertEqual(ledger.execution_snapshot.call_count, 1)
         self.assertEqual(budgets, [1.0])
 
-    def test_disabled_startup_recovery_remains_blocked_until_explicit_review(self):
+    def test_disabled_startup_recovery_retires_only_after_proof(self):
         from astrbot_ex.core.actions.models import ActionCommand
         command = ActionCommand.parse({"schema_version": 1, "command_id": "recovered",
             "ex_session": "old-session", "goal_id": "old-goal", "goal_revision": 1,
@@ -572,14 +572,14 @@ class DecisionServiceTests(unittest.TestCase):
         self.actions = ActionService(self.ledger, self.dispatcher, make_catalog(), stop_timeout=0.05)
         self.service = service = DecisionService(self.actions)
         self.assertEqual(service.goals.phase, "blocked")
-        self.assertEqual(service.goals.reason, "startup_recovery_requires_explicit_review")
+        self.assertEqual(service.goals.reason, "action_recovery_pending")
         self.assertFalse(service.status()["gate_open"])
         with self.assertRaises(RuntimeError):
             service.review().result(2)
         self.assertEqual(self.ledger.get(command.command_id).result(1).held_resources, ("shared",))
         self.dispatcher.reconcile_recovered_stop(command.command_id, binding,
             StopEvidence(command.command_id, True, "fixture", "parked")).result(1)
-        self.assertTrue(service.review().result(2)["new_authorization_required"])
+        self.assertTrue(wait_for(lambda: service.goals.phase == "idle"), service.status())
         self.assertEqual(service.goals.phase, "idle")
         self.assertFalse(service.status()["gate_open"])
         self.assertIsNone(service.goals.active)

@@ -12,7 +12,9 @@ import threading
 import time
 from astrbot_ex.core.actions.ledger import StopEvidence
 from astrbot_ex.core.actions.models import ActionCommand
-from astrbot_ex.core.tasks.contracts import ACTION_IDS, validate_skill_parameters
+from astrbot_ex.core.tasks.contracts import action_ids, validate_skill_parameters
+
+ACTION_IDS = action_ids("mobile_manipulation")
 
 IDENTITY = ('command_id', 'ex_session', 'goal_revision', 'execution_epoch')
 

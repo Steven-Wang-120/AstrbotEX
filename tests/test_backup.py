@@ -292,7 +292,7 @@ class SnapshotActionFactsTest(unittest.TestCase):
             return poll_rows()
         def observe_queue(*args, **kwargs):
             result = queue_stop(*args, **kwargs)
-            if "receipt" in captured and service.goals.reason == "uncertain_action_requires_explicit_review":
+            if "receipt" in captured and service.goals.reason == "action_recovery_pending":
                 captured["replacement"] = service.status()["stop"]
                 replaced.set()
             return result

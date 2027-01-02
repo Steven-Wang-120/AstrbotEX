@@ -45,6 +45,16 @@ class ObservationTests(unittest.TestCase):
         self.now -= 82_000_000
         self.assertEqual(self.frame()["health"]["reason_code"], "future_receive_time")
 
+    def test_snapshot_then_dispatch_count_elapsed_time_once(self):
+        self.ingest()
+        self.now += 50_000_000
+        frozen = self.frame()
+        self.now += 20_000_000
+        self.assertAlmostEqual(self.store.request_observations([frozen])[0]["age_ms"], 70)
+        self.now += 11_000_000
+        with self.assertRaisesRegex(RuntimeError, "request_observation_expired"):
+            self.store.request_observations([frozen])
+
     def test_G05_old_frame_missing_frame_epoch_restart_and_no_rollback(self):
         self.assertEqual(self.store.snapshot(["arm_pose"]), [])
         self.ingest(50)

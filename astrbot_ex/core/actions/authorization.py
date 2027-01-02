@@ -465,7 +465,7 @@ class ParentAuthorizationService:
         # block, versions, runtime state, owner slot, parent lease/context expiry and
         # the required-observation freshness. It takes the same re-entrant lock.
         if not dispatcher.parent_send_permit(
-                record.parent_command_id, OwnerBinding(record.owner_id, record.generation)):
+                record.parent_command_id, OwnerBinding(record.owner_id, record.generation), port_id=port_id):
             _reject("send_permit_revoked",
                     "the dispatcher revoked the parent send permit")
 

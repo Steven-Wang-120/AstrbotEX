@@ -184,6 +184,8 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         if self.server.decision_management.handle_http(self):
             return
         path = self._path()
+        if getattr(self.server, 'control_extensions', None) and self.server.control_extensions.management(self, 'GET'):
+            return
         if worldstate_api.management(self, 'GET') or self._voice_api(path, 'GET'):
             return
         backup_filename = self._match_backup_filename(path)
@@ -413,6 +415,8 @@ class AstrBotEXRequestHandler(BaseHTTPRequestHandler):
         if not self._authorize_http():
             return
         if self.server.decision_management.handle_http(self):
+            return
+        if getattr(self.server, 'control_extensions', None) and self.server.control_extensions.management(self, 'POST'):
             return
         if worldstate_api.management(self, 'POST'):
             return
@@ -1301,7 +1305,7 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
         try:
             if hasattr(self, "connections"):
                 self.connections.set_step_input_handler(None)
-                self.connections.set_jetmax_handler(None)
+                self.connections.control_extensions = None
                 self.connections.set_control_session_provider(None)
         except Exception as exc:
             errors.append(exc)
@@ -1312,11 +1316,14 @@ class AstrBotEXHTTPServer(ThreadingHTTPServer):
                 errors.append(exc)
 
     def server_close(self) -> None:
-        if hasattr(self, "jetmax"):
-            self.jetmax.close()
         self._closing = True
         errors = []
         self._close_step_input(errors)
+        if hasattr(self, "control_extensions"):
+            try:
+                self.control_extensions.close()
+            except Exception as exc:
+                errors.append(exc)
         if hasattr(self, 'worldstate'):
             self.worldstate.close()
         if hasattr(self, '_event_streams_lock'):
@@ -1572,6 +1579,9 @@ def build_server(host: str, port: int, tick_hz: float, *,
             capability_catalog=catalog,
             on_primitive_owner=decision_service.set_primitive_owner,
         )
+        from astrbot_ex.core.control_extensions import ControlExtensions
+        server.control_extensions = ControlExtensions(server, data_root)
+        server.local_plugins.control_extensions = connections.control_extensions = server.control_extensions
         server.local_plugins.discover()
         server.local_plugins.load_enabled()
         server.worldstate = Worldstate(data_root / "profiles/default/worldstate_views.json",
@@ -1589,8 +1599,6 @@ def build_server(host: str, port: int, tick_hz: float, *,
             topic_bus=runtime.topic_bus,
         )
         decision_management.action_prompts.legacy = server.bridge
-        from astrbot_ex.jetmax_control_wiring import install as install_jetmax
-        server.jetmax = install_jetmax(server, data_root)
 
     except BaseException:
         server.server_close()

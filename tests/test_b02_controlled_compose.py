@@ -64,15 +64,15 @@ OTHER_PORT_ID = "arm_b"
 ACTION_PORTS = [
     {
         "id": PORT_ID, "direction": "action",
-        "message_types": ["jetmax_control/action/MoveJoints"],
-        "default_topic": "/jetmax/move",
+        "message_types": ["fixture_control/action/MoveJoints"],
+        "default_topic": "/fixture_arm/move",
         "controlled": {"enabled": True, "actions": [
             {"action_id": ACTION_ID, "resources": [RESOURCE]}]},
     },
     {
         "id": OTHER_PORT_ID, "direction": "action",
-        "message_types": ["jetmax_control/action/MoveJoints"],
-        "default_topic": "/jetmax/move_b",
+        "message_types": ["fixture_control/action/MoveJoints"],
+        "default_topic": "/fixture_arm/move_b",
         "controlled": {"enabled": True, "actions": [
             {"action_id": ACTION_ID, "resources": [RESOURCE]}]},
     },
@@ -341,8 +341,8 @@ class IssuanceTest(ControlledCompositionFixture):
         self.assertEqual(authorization.generation, self.binding.generation)
         self.assertEqual(authorization.facade_owner_id, self.facade.owner_id)
         self.assertEqual(authorization.port_id, PORT_ID)
-        self.assertEqual(authorization.endpoint_topic, "/jetmax/move")
-        self.assertEqual(authorization.interface_type, "jetmax_control/action/MoveJoints")
+        self.assertEqual(authorization.endpoint_topic, "/fixture_arm/move")
+        self.assertEqual(authorization.interface_type, "fixture_control/action/MoveJoints")
         self.assertEqual(authorization.environment_generation, self.port.generation)
         self.assertEqual(authorization.binding_generation, self.port.binding_generation)
         # Resources come from the ledger's real held_resources, never from the request.
@@ -473,8 +473,8 @@ class IssuedRecordTest(ControlledCompositionFixture):
         forged = ParentAuthorization(
             authorization_id="0" * 32, parent_command_id="parent-1", owner_id=PLUGIN_ID,
             generation=self.binding.generation, facade_owner_id=self.facade.owner_id,
-            port_id=PORT_ID, endpoint_topic="/jetmax/move",
-            interface_type="jetmax_control/action/MoveJoints",
+            port_id=PORT_ID, endpoint_topic="/fixture_arm/move",
+            interface_type="fixture_control/action/MoveJoints",
             environment_generation=self.port.generation,
             binding_generation=self.port.binding_generation, resources=(RESOURCE,),
             expires_monotonic_ns=self.clock() + 10 ** 9, session_id=self.session, task_id="task-1")
@@ -514,7 +514,7 @@ class IssuedRecordTest(ControlledCompositionFixture):
         decision = self.authorization.verify(
             real, port_id=PORT_ID, facade_owner_id=self.facade.owner_id,
             generation=self.port.generation, endpoint_topic="/smuggled/topic",
-            interface_type="jetmax_control/action/MoveJoints",
+            interface_type="fixture_control/action/MoveJoints",
             binding_generation=self.port.binding_generation, now_monotonic_ns=self.clock())
         self.assertIs(decision.verified, False)
         self.assertIn("authorization_unregistered", decision.reason)
@@ -566,8 +566,8 @@ class VerifyTest(ControlledCompositionFixture):
     def verify(self, authorization):
         return self.authorization.verify(
             authorization, port_id=PORT_ID, facade_owner_id=self.facade.owner_id,
-            generation=self.port.generation, endpoint_topic="/jetmax/move",
-            interface_type="jetmax_control/action/MoveJoints",
+            generation=self.port.generation, endpoint_topic="/fixture_arm/move",
+            interface_type="fixture_control/action/MoveJoints",
             binding_generation=self.port.binding_generation,
             now_monotonic_ns=self.clock())
 
