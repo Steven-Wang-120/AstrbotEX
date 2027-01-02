@@ -75,6 +75,8 @@ class GoalManager:
             digest, replay = self._replay(goal.request_id, "submit", goal.to_dict())
             if replay is not None:
                 return replay
+            if self.phase == "blocked" and self.reason == "action_recovery_pending":
+                reject("stop_not_proven", "goal", "Previous step is being recovered.")
             revision = check_revision(goal.expected_revision, self.revision)
             entries = self.catalog.snapshot().entries
             actions = {a["action_id"]: (entry, a) for entry in entries for a in entry["manifest"]["actions"]}
@@ -154,6 +156,41 @@ class GoalManager:
         with self._lock:
             self._close_gate(reason)
             self.phase = "blocked"
+
+    def wait_for_cancel_proof(self, terminal) -> bool:
+        """The cancel already revoked admission. Preserve its terminal permit."""
+        with self._lock:
+            if (self._terminal_stop != terminal or terminal[1] != self.gate_epoch
+                    or terminal[2] != "canceled" or self.active != terminal[0]
+                    or self.pending_replace is not None or self.phase != "stopping"):
+                return False
+            self.phase, self.reason = "blocked", "action_recovery_pending"
+            return True
+
+    def finish_action_recovery(self, epoch: int, goal: GoalRecord | None, outcome: str) -> bool:
+        """Consume only this stop. No lease renewal or pending goal activation."""
+        with self._lock:
+            if (self.gate_epoch != epoch or self.phase != "blocked"
+                    or self.active != goal or self.pending_replace is not None):
+                return False
+            if outcome == "retire":
+                if self._terminal_stop is not None and self._terminal_stop[1] == epoch:
+                    self.phase = "stopping"
+                else:
+                    self.active = self._terminal_stop = None
+                    self.phase, self.reason = "idle", "new_authorization_required"
+            elif self.reason != "action_recovery_pending" or goal is None:
+                return False
+            elif outcome == "replan":
+                self.phase, self.reason = "stopping", "action_replan_required"
+                self._terminal_stop = (goal, epoch, "failed", self.reason, goal)
+            elif outcome == "continue":
+                self.phase, self.reason = "awaiting_llm", "completion_evidence_committed"
+            elif outcome == "retry" and self._clock() < goal.expires_ns:
+                self.phase, self.reason = "active", ""
+            else:
+                return False
+            return True
 
     def reviewed(self, epoch: int) -> bool:
         with self._lock:

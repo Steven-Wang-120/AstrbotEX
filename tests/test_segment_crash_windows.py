@@ -34,7 +34,7 @@ class SegmentCrashWindowTest(unittest.TestCase):
                                 record=items[0].record
                                 self.assertEqual(record.goal_id,derive_goal_id('parent-1','seg-1'))
                                 self.assertEqual(record.task_id,'task-1')
-                                self.assertEqual(record.endpoint_topic,'/jetmax/move')
+                                self.assertEqual(record.endpoint_topic,'/fixture_arm/move')
                                 self.assertEqual(items[0].review_state,'pending')
                         finally: store.close()
                     trace=root/'native_trace.json'

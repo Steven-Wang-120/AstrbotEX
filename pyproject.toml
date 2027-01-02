@@ -11,10 +11,10 @@ dependencies = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["astrbot_ex*", "resources.jetmax_control"]
+include = ["astrbot_ex*"]
 
 [tool.setuptools.package-data]
-"resources.jetmax_control" = ["*.json", "*.md", "actions/*/*.json", "skills/*/*.md", "success_policies/*.json", "manifests/*.json"]
+"astrbot_ex.core.decision" = ["recovery_prompt.txt"]
 
 [tool.setuptools.data-files]
 "share/astrbotex/dashboard" = ["dashboard/*.css", "dashboard/*.html", "dashboard/*.js"]

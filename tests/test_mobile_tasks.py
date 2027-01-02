@@ -27,11 +27,19 @@ class MobileTaskTests(unittest.TestCase):
         client=TaskLayaClient(LayaConfig(enabled=True,**config),transport=transport or FixtureTransport(choices={"task":"C"}))
         client.generation="g1";self.addCleanup(client.close);return client
     def test_projection_keeps_unavailable_owner_and_rejects_schema_drift(self):
-        raw={"revision":7,"entries":[{"owner":"mobile_manipulation","manifest":action_manifest().to_dict(),"available":False,"unavailable_reason":"loading"}]}
+        raw={"revision":7,"entries":[{"owner":"sample_device","manifest":action_manifest("sample_device").to_dict(),"available":False,"unavailable_reason":"loading"}]}
         projection=project_catalog(raw)
         self.assertFalse(projection["available"]);self.assertEqual(projection["source_catalog_revision"],7)
         raw["entries"][0]["manifest"]["actions"][0]["schema"]["properties"]["position_tolerance_m"]["enum"]=[1.0]
         with self.assertRaisesRegex(ValueError,"schema_mismatch"):project_catalog(raw)
+
+    def test_projection_requires_an_unambiguous_provider(self):
+        snapshot = {"revision": 8, "entries": [
+            {"owner": name, "manifest": action_manifest(name).to_dict(), "available": True}
+            for name in ("cart", "bench")]}
+        with self.assertRaisesRegex(ValueError, "owner_unavailable"):
+            project_catalog(snapshot)
+        self.assertEqual(project_catalog(snapshot, owner="bench")["owner"], "bench")
 
     def test_cli_clarification_keeps_one_session_and_zero_goals(self):
         from astrbot_ex.core.tasks.session import run_cli

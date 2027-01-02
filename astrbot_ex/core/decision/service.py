@@ -15,6 +15,7 @@ from ..actions.dispatcher import DispatcherBusy
 from ..actions.ledger import LedgerBusy, LedgerClosed, LedgerFault, OwnerBinding
 from ..actions.models import ActionCommand, ActionStatus, ContractError, TERMINAL_STATUSES, measure_json_budget, validate_params
 from .action_prompts import ExpiredBindingFeedback
+from .action_recovery import ActionRecovery, PENDING, UNCERTAIN
 from .backends import MockBackend
 from .primitive_pipeline import PrimitivePipeline
 from .goal_manager import GoalManager
@@ -64,7 +65,7 @@ class DecisionService:
         self.actions = action_service
         self.catalog = action_service.catalog
         self.backend = backend or MockBackend()
-        self._jetmax_step = None
+        self._bound_step = None
         self._backend_name = type(self.backend).__name__
         self._backend_switch = None
         self._backend_cleanup_error = ""
@@ -82,7 +83,7 @@ class DecisionService:
         self.config_revision = 0
         self.goals = GoalManager(self.catalog, revoke=self._revoke_goal, clock_ns=clock_ns)
         if self.actions.dispatcher.blocked:
-            self.goals.block("startup_recovery_requires_explicit_review")
+            self.goals.block("startup_fault" if self.actions.dispatcher._independent_fault else PENDING)
         self.observations = ObservationStore(topic_bus, clock_ns=clock_ns, on_update=self.notify)
         self._dirty = False
         self._stop_pending = False
@@ -130,6 +131,7 @@ class DecisionService:
         self._last_poll_ns = 0
         self._last_stop_epoch = -1
         self.completion_hook = None
+        self.recovery = ActionRecovery(self)
         self._decision_rejection = None
         self._control = threading.Thread(target=self._run, name="decision-control", daemon=True)
         self._backend_worker = threading.Thread(target=self._backend_loop, name="decision-backend", daemon=True)
@@ -168,7 +170,7 @@ class DecisionService:
                             break
             self._condition.notify_all()
 
-    def start_jetmax_step(self, step, raw):
+    def start_bound_step(self, step, raw):
         """Admit one already-bound step on the regular decision worker."""
         with self._condition:
             goal, _, phase = self.goals.current()
@@ -179,7 +181,7 @@ class DecisionService:
             self._check_backend_switch()
             step.validate_binding(step.binding)
             receipt = self.goals.submit(dict(raw, expected_revision=self.goals.revision))
-            self._jetmax_step = step
+            self._bound_step = step
             self._queue_stop()
             self._dirty = True
             self._condition.notify_all()
@@ -189,8 +191,8 @@ class DecisionService:
         plan = self._task_primitive
         if plan is not None and goal is not None and plan.goal_revision == goal.revision and plan.owns(goal):
             return plan
-        if self._jetmax_step is not None and self._jetmax_step.owns(goal):
-            return self._jetmax_step
+        if self._bound_step is not None and self._bound_step.owns(goal):
+            return self._bound_step
         return self.primitives
 
     def submit_goal(self, raw) -> dict:
@@ -303,6 +305,7 @@ class DecisionService:
     def _queue_stop(self, *, new_request: bool = False) -> None:
         """Under the state lock. Retries retain one operation, not one per poll."""
         epoch = self.goals.gate_epoch
+        self.recovery.stop_requested()
         if (new_request or self._stop_operation is None or
                 self._stop_operation["gate_epoch"] != epoch):
             with self.actions.dispatcher._lock:
@@ -407,7 +410,8 @@ class DecisionService:
 
     def backend_requests_idle(self) -> bool:
         with self._lock:
-            return (self._live_snapshot is None and self._backend_input is None and
+            return (self.recovery.job is None and not self.recovery.reporting
+                    and self._live_snapshot is None and self._backend_input is None and
                     self._backend_result is None and not self._backend_applying and
                     self._primitive_running is None and self._primitive_request is None and
                     (self._instruction_running is None or self._instruction_running[4] is None) and
@@ -668,7 +672,7 @@ class DecisionService:
             if snapshot is not None:
                 self._trace("outcome", snapshot, outcome=outcome, reason_code=reason[:256], details=details)
 
-    def _validate_response(self, snapshot, decision):
+    def _validate_response(self, snapshot, decision, *, retry=None):
         current = self._versions(self.catalog.snapshot())
         current_values = current.to_dict()
         for key, value in snapshot.versions.to_dict().items():
@@ -711,8 +715,24 @@ class DecisionService:
             # A bound primitive already names its single allowed action and exact parameters.
             # Keep the same admission, observation, revision and dispatcher checks as model selections.
             pipeline = self._pipeline_for(goal)
+            if retry is not None:
+                if (retry["ex_session"] != self.goals.ex_session or retry["goal_revision"] != goal.revision
+                        or retry["goal_id"] != snapshot.goal["goal_id"]
+                        or retry["params"] != snapshot.goal["parameters"].get(retry["action_id"])
+                        or retry["command_id"] not in self.recovery.handled):
+                    raise RuntimeError("recovery_authorization_changed")
+                selected = [opt for owner in snapshot.owners if owner["owner"] == retry["owner"]
+                            and owner["plugin_generation"] == retry["plugin_generation"]
+                            for opt in owner["candidates"] if opt["kind"] == "start"
+                            and opt["eligible"] and opt.get("action_id") == retry["action_id"]]
+                if len(selected) != 1:
+                    raise RuntimeError("recovery_action_unavailable")
+                if pipeline is None or not pipeline.owns(goal):
+                    return selected
+                if pipeline.binding["action_id"] != retry["action_id"]:
+                    raise RuntimeError("recovery_binding_changed")
             if (pipeline is None or not pipeline.owns(goal) or pipeline.phase != "running"
-                    or pipeline.goal_id != snapshot.goal["goal_id"] or self._current_rows(goal)):
+                    or pipeline.goal_id != snapshot.goal["goal_id"] or (retry is None and self._current_rows(goal))):
                 raise RuntimeError("primitive_dispatch_changed")
             # This check also runs under the observation lock just before admission.
             wait = self._feedback_wait
@@ -818,7 +838,7 @@ class DecisionService:
             self._record(snapshot, "decision_rejected", "bound_dispatch_rejected", **diagnostic)
             return True
 
-    def _apply(self, snapshot, decision) -> None:
+    def _apply(self, snapshot, decision, *, retry=None) -> None:
         try:
             if self.environment is not None:
                 self._environment_snapshot = self.environment.snapshot()
@@ -839,7 +859,7 @@ class DecisionService:
                 if fresh.goal != snapshot.goal:
                     raise RuntimeError("primitive_dispatch_changed")
                 snapshot = fresh
-            selected = self._validate_response(snapshot, decision)
+            selected = self._validate_response(snapshot, decision, retry=retry)
             catalog = self.catalog.snapshot()
             entries = {e["owner"]: e for e in catalog.entries}
             threshold = getattr(self.backend, "min_confidence", None)
@@ -884,7 +904,7 @@ class DecisionService:
                     self.actions.cancel(cid, binding, "backend_cancel")
                 self._record(snapshot, "cancel_requested")
                 return  # mixed cancel/start requires a new snapshot after committed stop
-            self._validate_response(snapshot, decision)
+            self._validate_response(snapshot, decision, retry=retry)
             if not starts:
                 self._record(snapshot, "no_dispatch", choices=copy.deepcopy(selected))
                 return
@@ -893,7 +913,7 @@ class DecisionService:
             dispatcher = self.actions.dispatcher
             # Serialize only admission authority, never persistence completion.
             with self.goals._lock, self.observations._lock:
-                self._validate_response(snapshot, decision)
+                self._validate_response(snapshot, decision, retry=retry)
                 for entry, action in starts:
                     _, reason = self.observations.relevant(action,
                         snapshot.goal["parameters"][action["action_id"]], dangerous=action["danger"] == "high")
@@ -918,7 +938,9 @@ class DecisionService:
                             "params": snapshot.goal["parameters"][action["action_id"]],
                             "lease_ms": min(int(ttl), action.get("max_duration_ms", 1000))})
                         if decision is None:
-                            self._pipeline_for(goal).steps[-1]["action_submit_ns"] = self._clock()
+                            pipeline = self._pipeline_for(goal)
+                            if pipeline is not None and pipeline.owns(goal):
+                                pipeline.steps[-1]["action_submit_ns"] = self._clock()
                         future = self.actions.start(command)
                         admitted.append((command.command_id, entry["owner"], entry["generation"], future))
                 except Exception:
@@ -938,7 +960,11 @@ class DecisionService:
             for cid, owner, generation, future in admitted:
                 row = future.result(max(0.0, admission_deadline - time.monotonic()))
                 if row.status in {ActionStatus.REJECTED, ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED}:
-                    raise RuntimeError("owner_rejected_or_uncertain")
+                    # The committed row, including an immediate refusal, belongs
+                    # to the same recovery path as an asynchronous owner report.
+                    self._poll_rows()
+                    self._progress()
+                    return
         except Exception:
             self.request_stop("partial_dispatch_failure")
             batch["rolled_back"] = True
@@ -977,6 +1003,8 @@ class DecisionService:
             self._settle_observed_stop()
             if not self._owns_control():
                 return
+            if self.recovery.observe():
+                return
             rows = {r.command_id: r for r in self._rows}
             for batch in self._batches:
                 if not batch["rolled_back"] and any(rows.get(cid) and rows[cid].status in {
@@ -1001,9 +1029,10 @@ class DecisionService:
                     # erase its pending replacement or revoke its epoch again.
                     self._record(None, "partial_execution", "partial_owner_rejection", commands=batch["commands"])
             goal, _, phase = self.goals.current()
-            if any(r.status in {ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT, ActionStatus.FAILED}
-                   and r.command_id not in self._proven_uncertain for r in self._rows) and phase != "blocked":
-                self.goals.block("uncertain_action_requires_explicit_review")
+            if any(r.status in UNCERTAIN and r.command_id not in self._proven_uncertain
+                   for r in self._rows) and phase != "blocked" and (
+                       goal is None or phase not in {"stopping", "pending_cancel"}):
+                self.goals.block(PENDING)
                 self._queue_stop()
                 return
             if goal and phase == "active":
@@ -1018,7 +1047,9 @@ class DecisionService:
         while True:
             with self._condition:
                 self._condition.wait_for(lambda: self._closed or self._backend_input is not None
-                                         or self._instruction_input is not None or self._primitive_request is not None)
+                                         or self._instruction_input is not None or self._primitive_request is not None
+                                         or (self.recovery.job is not None and not self.recovery.job.started
+                                             and not self.recovery.job.done))
                 if self._closed:
                     self._settle_instruction_locked("unknown", "closed")
                     return
@@ -1039,6 +1070,15 @@ class DecisionService:
                 else:
                     self._backend_input = None
                 backend = self.backend
+                report = None
+                if snapshot is None and primitive is None and instruction is None:
+                    report = self.recovery.job
+                    if report is None or report.done or report.started:
+                        continue
+                    report.started = self.recovery.reporting = True
+            if report is not None:
+                self.recovery.run_report(report, backend)
+                continue
             if primitive is not None:
                 try:
                     if pipeline is not None:
@@ -1353,10 +1393,15 @@ class DecisionService:
                 ActionStatus.SUCCEEDED, ActionStatus.REJECTED, ActionStatus.CANCELED}
                 and not (row.status in {ActionStatus.FAILED, ActionStatus.UNKNOWN, ActionStatus.TIMED_OUT}
                          and row.command_id in self._proven_uncertain)) for row in self._rows)
+            recovery = self.recovery.last
+            if (not recovery or recovery["goal_id"] != goal.payload()["goal_id"]
+                    or recovery["goal_revision"] != goal.revision):
+                recovery = None
             failed_commands = {row.command_id for row, _ in rows
-                if row.status == ActionStatus.FAILED and row.command_id in self._proven_uncertain
+                if row.status in UNCERTAIN and row.command_id in self._proven_uncertain
                 and not row.held_resources and row.event_seq > 0
-                and row.details.get("stop_evidence", {}).get("stopped") is True}
+                and (recovery is not None or row.status == ActionStatus.FAILED
+                     and row.details.get("stop_evidence", {}).get("stopped") is True)}
         if unresolved:
             with self._condition, self.goals._lock:
                 if self.goals._terminal_stop == terminal and self.goals.gate_epoch == epoch:
@@ -1368,14 +1413,23 @@ class DecisionService:
                                                  "bound_dispatch_rejected"} else None)
         if reason == "bound_dispatch_rejected" and (rows or rejection is None):
             return
-        if status == "failed" and not failed_commands and rejection is None:
+        if reason == "action_replan_required":
+            if not recovery:
+                return
+            if not recovery["robot_state"]:
+                with self._condition:
+                    if (self.goals._terminal_stop == terminal and self.goals.gate_epoch == epoch
+                            and self.recovery.last is recovery):
+                        self.recovery.start_report(goal, terminal)
+                return
+        if status == "failed" and not failed_commands and rejection is None and reason != "action_replan_required":
             return
         commands = []
         deadline = time.monotonic() + self._io_timeout
         for row, command in rows:
             if row.held_resources or (row.status not in {
                     ActionStatus.SUCCEEDED, ActionStatus.REJECTED, ActionStatus.CANCELED}
-                    and not (status == "failed" and row.command_id in failed_commands)):
+                    and not ((status == "failed" or recovery) and row.command_id in failed_commands)):
                 with self._condition, self.goals._lock:
                     if self.goals._terminal_stop == terminal and self.goals.gate_epoch == epoch:
                         self.goals.block("terminal_stop_requires_explicit_review")
@@ -1383,7 +1437,7 @@ class DecisionService:
             item = {"command_id": row.command_id, "ex_session": command["ex_session"],
                 "goal_id": command["goal_id"],
                 "goal_revision": command["goal_revision"], "status": row.status, "event_seq": row.event_seq}
-            if row.status in {ActionStatus.CANCELED, ActionStatus.FAILED}:
+            if row.status == ActionStatus.CANCELED or row.status in UNCERTAIN:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("terminal stop evidence deadline")
@@ -1396,7 +1450,7 @@ class DecisionService:
         failure_evidence = ([item for item in commands if item["command_id"] in failed_commands]
                             if status == "failed" else [])
         with self._condition, self.goals._lock, self.actions.dispatcher._lock:
-            if (self._closed or self.completion_hook is None or self.goals._terminal_stop != terminal
+            if (self._closed or self._completion_for(goal) is None or self.goals._terminal_stop != terminal
                     or self.goals.gate_epoch != epoch or self.goals.revision != goal.revision
                     or self.goals.pending_replace is not None or self.goals.phase != "stopping"
                     or self.actions.dispatcher._gate or self.actions.dispatcher.blocked
@@ -1410,6 +1464,8 @@ class DecisionService:
                     "terminal_evidence": {"verified": True, "goal_id": goal.payload()["goal_id"],
                         "goal_revision": goal.revision, "stop_proof_epoch": proof_epoch,
                         "dispatcher_epoch": self.actions.dispatcher._epoch, "commands": commands}}}
+            if recovery is not None:
+                summary["details"]["action_recovery"] = copy.deepcopy(recovery)
             if rejection is not None:
                 summary["details"]["decision_rejection"] = rejection
             if status == "failed" and failed_commands:
@@ -1444,6 +1500,9 @@ class DecisionService:
             passive_stop = (self.mode == "disabled" and goal is None and self.goals.pending_replace is None
                             and phase == "stopping")
             if review is not None and not review.set_running_or_notify_cancel():
+                review = None
+            if review is not None and (self.goals.reason == PENDING or self.recovery.pending is not None):
+                review.set_exception(RuntimeError(PENDING))
                 review = None
             if review is not None:
                 self._queue_stop(new_request=True)
@@ -1500,6 +1559,13 @@ class DecisionService:
             retry_request = True
             error = f"stop request unavailable: {type(exc).__name__}: {exc}"
         with self._condition:
+            incident = self.recovery.pending
+            if incident is not None and not self.recovery.current(incident):
+                incident = None
+        if incident is not None and proven:
+            self.recovery.review(incident, operation_id)
+            return
+        with self._condition:
             if self._closed or not self._stop_is_current(operation_id, epoch):
                 return  # a new explicit intent keeps its own pending flag
             self._stop_request_retry = retry_request
@@ -1510,13 +1576,15 @@ class DecisionService:
                 return  # full physical proof never clears an independent fault latch
             phase_before = self.goals.phase
             terminal = self.goals._terminal_stop
-            terminal_hook = (self.completion_hook is not None and terminal is not None
+            terminal_hook = (terminal is not None and self._completion_for(terminal[0]) is not None
                              and terminal[1] == epoch and phase_before == "stopping")
             activated = self.goals.resolve_stop(epoch, proven,
                 activate=self.mode != "disabled" and self.actions.control_mode == "decision" and
                 self.actions._runtime_state in {"ready", "running"}) if (
                     phase_before != "awaiting_llm" and not terminal_hook) else False
             if not proven:
+                if terminal_hook and terminal[2] == "canceled":
+                    self.recovery.hold_cancel(terminal)
                 # resolve_stop already marks an ordinary failed stop blocked;
                 # do not revoke/change goal epoch repeatedly while proving it.
                 if self.goals.phase != "blocked":
@@ -1525,6 +1593,8 @@ class DecisionService:
                 self._stop_pending = self._stop_attempts < 3
                 self._next_stop_time = time.monotonic() + 0.1 * 2 ** (self._stop_attempts - 1)
                 self._update_stop("requested" if self._stop_pending else "failed", error)
+                if not self._stop_pending and incident is not None:
+                    self.recovery.waiting(incident)
             elif not activated:
                 self._update_stop("proven")
         if proven and terminal_hook:
@@ -1574,6 +1644,7 @@ class DecisionService:
             self._last_poll_ns = now
             self._progress()
         self._process_control()
+        self.recovery.publish_ready()
         with self._condition:
             snapshot = self._live_snapshot
             if snapshot and now - snapshot.created_monotonic_ns >= self._timeout_ns and not self._timed_out:
@@ -1706,6 +1777,7 @@ class DecisionService:
                     "error": self._last_error, "stop_error": self._stop_error,
                     "stop": copy.deepcopy(self._stop_operation),
                     "stop_attempts": self._stop_attempts, "faults": list(self.actions.dispatcher.faults),
+                    "action_recovery": copy.deepcopy(self.recovery.last),
                     "backend_live": self._live_snapshot is not None, "backend_timed_out": self._timed_out,
                     "backend": {"name": self._backend_name, "type": type(self.backend).__name__,
                                 "switching": self._backend_switch is not None,

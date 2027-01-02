@@ -156,6 +156,19 @@ class FeedbackJournal:
                 cursor = event.event_seq
             self._db.execute("UPDATE sessions SET ledger_cursor=MAX(ledger_cursor,?) WHERE session=?", (cursor, self.session))
 
+    def report_pending_stop(self, goal, report):
+        """Durable diagnostic only. Neither a terminal fact nor permission to dispatch."""
+        payload = goal.payload()
+        with self._lock, self._db:
+            if not self.registered(payload["goal_id"], goal.revision):
+                return
+            self._append("pending-stop:" + report["command_id"], {
+                "ex_session": self.session, "task_id": payload["task_id"],
+                "goal_id": payload["goal_id"], "goal_revision": goal.revision,
+                "status": "running", "reason_code": "action_stop_pending",
+                "details": {"action_recovery": report}},
+                command_id=report["command_id"], owner="ex-framework")
+
     def prepare_completion(self, goal, epoch, summary, ledger, timeout=1) -> tuple:
         # Flush predecessor facts before the goal summary; polling is idempotent.
         for _ in range(80):

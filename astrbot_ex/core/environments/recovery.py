@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, fields
 from ..actions.ledger import ActionLedger
+from ..actions.snapshots import SnapshotTargetRef
 from ..actions.segments import SQLiteSegmentStore, StoredSegment, FrameworkRecoveryDispositionService, SegmentConflict
 from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -176,6 +177,47 @@ class RecoveryCoordinator:
         self._scan=self._submit(self._recover)
         return self._scan
 
+    def _confirm_normal_completion(self, saved: StoredSegment, parent) -> StoredSegment:
+        """Recover an ordinary committed success, not a stop or an uncertain send.
+
+        A clean first result has no recovery audit yet. Require independent
+        corroboration from the parent's immutable commit before using the
+        existing revision-checked terminal confirmation and audit path.
+        """
+        if (saved.outcome != 'succeeded' or saved.review_state != 'resolved'
+                or saved.revision != 1 or saved.attempt_seq or saved.last_attempt
+                or saved.voided or saved.last_review is not None
+                or saved.recovery_disposition or saved.disposition_evidence_kind
+                or saved.disposition_evidence_ref
+                or parent.status != 'succeeded' or parent.held_resources):
+            return saved
+        record = saved.record
+        snapshot = self.ledger.terminal_snapshot(record.parent_command_id).result(2)
+        if (snapshot is None or snapshot.status != parent.status
+                or snapshot.command_id != record.parent_command_id
+                or snapshot.event_seq != parent.event_seq
+                or snapshot.snapshot_id != parent.details.get('terminal_snapshot_id')
+                or snapshot.missing_reason == 'target_reference_mismatch'
+                or not record.recorded_monotonic_ns <= saved.updated_monotonic_ns
+                    <= snapshot.observed_monotonic_ns <= snapshot.recorded_monotonic_ns):
+            return saved
+        identity = snapshot.identity_dict
+        if (identity.get('parent_command_id') != record.parent_command_id
+                or identity.get('owner_id') != record.owner_id
+                or identity.get('owner_generation') != str(record.owner_generation)
+                or identity.get('task_id') != record.task_id):
+            return saved
+        expected = SnapshotTargetRef(record.segment_id, record.goal_id, record.owner_id,
+                                     record.owner_generation, record.task_id, 'succeeded', False)
+        refs = snapshot.target_refs
+        if (expected not in refs or any(ref.outcome != 'succeeded' or ref.requires_reconciliation
+                                       for ref in refs)):
+            return saved
+        return self.dispositions.confirm_terminal(
+            segment=saved, disposition='confirmed_terminal', evidence_kind='control_node_terminal',
+            evidence_ref=f'outcome:{saved.revision}', operator='framework:startup-success',
+            expected_revision=saved.revision).result(3)
+
     def _recover(self):
         scanned=0
         versions=[]
@@ -201,7 +243,9 @@ class RecoveryCoordinator:
                         else: valid=False
                     verified=False
                     if valid:
-                        try: verified=self.dispositions.verify_existing(segment=saved).result(3) is True
+                        try:
+                            saved = self._confirm_normal_completion(saved, parent)
+                            verified = self.dispositions.verify_existing(segment=saved).result(3) is True
                         except (ValueError,KeyError): verified=False
                     self.registry.restore(saved,resources,self.store,verified=valid and verified)
                     versions.append((record.parent_command_id,record.segment_id,saved.revision))

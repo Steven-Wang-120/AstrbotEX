@@ -54,20 +54,20 @@ _UNSET = object()
 #: refused by parse_ports, so it must keep the legacy lane).
 PORTS = [
     {'id': 'arm', 'direction': 'action',
-     'message_types': ['jetmax_control/action/MoveJoints'],
-     'default_topic': '/jetmax_control/move_joints', 'response_timeout_sec': 30,
+     'message_types': ['fixture_control/action/MoveJoints'],
+     'default_topic': '/fixture_control/move_joints', 'response_timeout_sec': 30,
      'controlled': {'enabled': True, 'actions': [
-         {'action_id': 'adapter.base_raw.v1', 'resources': ['jetmax.arm_base']}]}},
+         {'action_id': 'adapter.base_raw.v1', 'resources': ['fixture_arm.arm_base']}]}},
     {'id': 'legacy', 'direction': 'action',
-     'message_types': ['jetmax_control/action/MoveJoints'],
-     'default_topic': '/jetmax_control/legacy_joints', 'response_timeout_sec': 30},
+     'message_types': ['fixture_control/action/MoveJoints'],
+     'default_topic': '/fixture_control/legacy_joints', 'response_timeout_sec': 30},
     {'id': 'almost', 'direction': 'action',
-     'message_types': ['jetmax_control/action/MoveJoints'],
-     'default_topic': '/jetmax_control/almost_joints', 'response_timeout_sec': 30,
+     'message_types': ['fixture_control/action/MoveJoints'],
+     'default_topic': '/fixture_control/almost_joints', 'response_timeout_sec': 30,
      'controlled': {'enabled': False, 'actions': []}},
     {'id': 'stop', 'direction': 'service',
-     'message_types': ['jetmax_control/srv/Stop'],
-     'default_topic': '/jetmax_control/stop', 'safety_stop': True},
+     'message_types': ['fixture_control/srv/Stop'],
+     'default_topic': '/fixture_control/stop', 'safety_stop': True},
 ]
 
 
@@ -142,7 +142,7 @@ class SendGuardTestCase(unittest.TestCase):
     def issue(self, *, parent_command_id='cmd-1', facade_owner_id=None,
               environment_generation=None, binding_generation=None,
               session_id=SESSION, expires_monotonic_ns=None,
-              resources=('jetmax.arm_base',)):
+              resources=('fixture_arm.arm_base',)):
         port = self.arm._port
         return _issue_for_framework(
             parent_command_id=parent_command_id,

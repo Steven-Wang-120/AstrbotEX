@@ -496,9 +496,9 @@ class SendGuardContractTests(Step2Case):
             port_id=PORT, facade_owner_id=FACADE, endpoint_topic=ENDPOINT_TOPIC,
             interface_type=INTERFACE_TYPE, environment_generation=9,
             binding_generation=BINDING_GENERATION,
-            controlled_actions=(("adapter.base_raw.v1", ("jetmax.arm_base",)),))
+            controlled_actions=(("adapter.base_raw.v1", ("fixture_arm.arm_base",)),))
         self.assertEqual(facts.controlled_actions,
-                         (("adapter.base_raw.v1", ("jetmax.arm_base",)),))
+                         (("adapter.base_raw.v1", ("fixture_arm.arm_base",)),))
 
     def test_the_send_guard_protocol_owns_the_send(self):
         # v2: the guard must perform the send inside its own critical section, so the
@@ -597,12 +597,12 @@ class ControlledPortPolicyTests(unittest.TestCase):
         policy = self.parse(self.declared(
             enabled=True,
             actions=[{"action_id": "adapter.base_raw.v1",
-                      "resources": ["jetmax.arm_base", "jetmax.arm_tool"]},
-                     {"action_id": "adapter.home.v1", "resources": ["jetmax.arm_base"]}]))
+                      "resources": ["fixture_arm.arm_base", "fixture_arm.arm_tool"]},
+                     {"action_id": "adapter.home.v1", "resources": ["fixture_arm.arm_base"]}]))
         self.assertIs(policy["enabled"], True)
         self.assertEqual(policy["actions"],
-                         {"adapter.base_raw.v1": ["jetmax.arm_base", "jetmax.arm_tool"],
-                          "adapter.home.v1": ["jetmax.arm_base"]})
+                         {"adapter.base_raw.v1": ["fixture_arm.arm_base", "fixture_arm.arm_tool"],
+                          "adapter.home.v1": ["fixture_arm.arm_base"]})
 
     def test_an_enabled_port_may_grant_no_actions(self):
         policy = self.parse(self.declared(enabled=True, actions=[]))
@@ -663,13 +663,13 @@ class ControlledPortPolicyTests(unittest.TestCase):
         parsed = parse_ports({"ports": [self.declared(
             enabled=True,
             actions=[{"action_id": "adapter.base_raw.v1",
-                      "resources": ["jetmax.arm_base", "jetmax.arm_tool"]}])]})
+                      "resources": ["fixture_arm.arm_base", "fixture_arm.arm_tool"]}])]})
         first = parsed[0]["controlled"]
         second = parse_ports({"ports": parsed})[0]["controlled"]
         self.assertEqual(first, second)
         self.assertEqual(second, {"enabled": True,
                                   "actions": {"adapter.base_raw.v1":
-                                              ["jetmax.arm_base", "jetmax.arm_tool"]}})
+                                              ["fixture_arm.arm_base", "fixture_arm.arm_tool"]}})
         # The normalised declaration must survive bounded-JSON validation: it travels
         # into the plugin manifest, so a tuple here would make every controlled port
         # unloadable with ``invalid_type``.

@@ -543,6 +543,10 @@ class LocalPluginManager:
             record.loaded_config_hash = None
             record.loaded_manifest_hash = None
         self.records.pop(plugin_id, None)
+        module_name = f"astrbotex_local_plugin_{plugin_id}"
+        for name in tuple(sys.modules):
+            if name == module_name or name.startswith(module_name + "."):
+                sys.modules.pop(name, None)
         shutil.rmtree(record.root)
         self._save_enabled_state()
         self.refresh_capabilities()
@@ -821,8 +825,13 @@ class LocalPluginManager:
                 command_contract=self._contract_seams(),
             ),
         )
-        if record.manifest.id in {"jetmax_navigation","jetmax_basic_actions","jetmax_joint"}:
-            context.jetmax_execution = lambda cmd: self.jetmax_owner_context(record.manifest.id,cmd)
+        if record.manifest.action_manifest_v2 is not None:
+            extensions = getattr(self, "control_extensions", None)
+            if extensions is not None:
+                context.control_extensions = extensions
+                context.control_extension = extensions.require
+                context.execution_context = lambda namespace, cmd: extensions.require(namespace).owner_context(
+                    record.manifest.id, cmd)
         record.ros = context.ros
         factory = getattr(module, "create_plugin", None)
         if callable(factory):

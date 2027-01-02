@@ -2,7 +2,7 @@
 
 任务层位于正式 Goal 之前。L1 返回已检查的提议，不提交 Goal。EX 继续使用 Mock；Laya 不获得执行权限。
 
-- `contracts.action_manifest()` 是 `mobile_manipulation.move.v1/fetch.v1` 的唯一动作声明来源。插件与目录均引用此函数。
+- `contracts.action_manifest(owner)` defines the move and fetch schemas for a provider. `project_catalog(snapshot, owner=...)` validates its declarations. Without an explicit owner, exactly one matching provider is required.
 - `TaskSession.feed(text, observation)` 更新同一会话版本，返回上下文及澄清状态。`accept()` 核对选择与最新版本，返回参数提议或拒绝原因。
 - `TaskModelSession(existing_owned_service, execution_idle=...)` 复用 B08 的服务所有者。恢复前必须由可信调用方确认执行端已停止。它不切换 EX 后端。
 - `run_cli(session, observation_provider, selector)` 是嵌入现有 EX 进程的输入通道。它不构造第二个 EX runtime。

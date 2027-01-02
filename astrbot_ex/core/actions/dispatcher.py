@@ -91,6 +91,7 @@ class _Live:
     #: loses its send permit before the ledger releases the parent's resources.
     send_revoked: bool = False
     deferred_reports: list[_ControlItem] = None
+    segment_frame: tuple[str, int, int, str | None] | None = None
 
 
 @dataclass
@@ -137,6 +138,7 @@ class ActionDispatcher:
         self._versions: tuple[int, int, int] | None = None
         self._runtime_state: str | None = None
         self._live: dict[str, _Live] = {}
+        self.locked_resources = frozenset()
         self._timeout_pending: dict[str, str] = {}
         self._timeout_enqueued: set[str] = set()
         self._segment_store = None
@@ -146,6 +148,7 @@ class ActionDispatcher:
         self._closed = False
         self._recovery_complete = False
         self._review_required = False
+        self._independent_fault = False
         self._emergency_stop = emergency_stop
         self._wake = threading.Event()
         self._notifier = threading.Thread(target=self._notify_stop, name="action-dispatch-stop-notify", daemon=True)
@@ -325,6 +328,24 @@ class ActionDispatcher:
                                            runtime_state, *versions, self._epoch, now,
                                            now + ttl_ms * 1_000_000, tuple(observed))
 
+    def lock_resource(self, resource: str):
+        """Revoke pending and in-flight sends before requesting cancellation."""
+        with self._lock:
+            self.locked_resources |= {resource}
+            for batch in self._pending.values():
+                for pending in batch:
+                    owner = self._owners.get(pending.command.owner)
+                    action = owner and owner.manifest.by_id(pending.command.action_id)
+                    if action and resource in action.resources:
+                        pending.cancel_requested = True
+            affected = []
+            for key, live in self._live.items():
+                if (live.status not in TERMINAL_STATUSES and
+                        resource in live.owner.manifest.by_id(live.command.action_id).resources):
+                    live.send_revoked = True
+                    affected.append((key, live.binding))
+            return affected
+
     def _check(self, command: ActionCommand, context: TrustedContext, owner: _Owner,
                now: int) -> None:
         if now >= context.expires_ns or now < context.received_ns:
@@ -352,6 +373,9 @@ class ActionDispatcher:
             current_revision=context.goal_revision, runtime_state=context.runtime_state,
             trusted_owner=owner.binding.owner, granted_operations=frozenset({CommandOperation.START}),
         )
+        denied = self.locked_resources.intersection(declaration.resources)
+        if denied:
+            raise RuntimeError("resource_locked:" + ",".join(sorted(denied)))
         if command.action_id not in context.allowed_actions:
             reject(ErrorCode.UNKNOWN_ACTION, "action_id", "action not granted by trusted goal")
         params = dict(context.bound_params)[command.action_id]
@@ -370,7 +394,7 @@ class ActionDispatcher:
             if item.age_ms + (now - item.received_ns) / 1_000_000 > spec["max_age_ms"]:
                 raise TimeoutError(f"observation {source} expired")
 
-    def _observations_fresh(self, live: _Live, owner: _Owner, now: int) -> bool:
+    def _observations_fresh(self, live: _Live, owner: _Owner, now: int, *, refreshed=None) -> bool:
         """Required observation sources must be present and inside their max age.
 
         One helper shared by ``_execution_guard`` and ``parent_send_permit`` so the two
@@ -386,6 +410,8 @@ class ActionDispatcher:
             spec = owner.manifest.observation_sources.get(source)
             if item is None or spec is None:
                 return False
+            if source == refreshed:
+                continue
             if item.age_ms + (now - item.received_ns) / 1_000_000 > spec["max_age_ms"]:
                 return False
         return True
@@ -394,6 +420,7 @@ class ActionDispatcher:
         with self._lock:
             live = self._live.get(command.command_id)
             if (live is None or live.owner is not owner or not live.delivered or
+                    live.send_revoked or self.locked_resources.intersection(owner.manifest.by_id(command.action_id).resources) or
                     live.status in TERMINAL_STATUSES or live.cancel_deadline_ns or
                     live.stop_requested or self._closed or self._blocked or
                     not self._gate or self._storage_blocked or
@@ -409,7 +436,34 @@ class ActionDispatcher:
                 return False
             return self._observations_fresh(live, owner, now)
 
-    def parent_send_permit(self, command_id: str, binding: OwnerBinding) -> bool:
+    def record_segment_frame(self, command_id: str, binding: OwnerBinding,
+                             port: str, stamp: int, *, source: str | None, max_age_ms: int) -> None:
+        """Bind one measured frame to a controlled port of the same live owner.
+
+        Only the named observation may be refreshed. Its manifest TTL remains
+        an upper bound. Other required observations retain their original age.
+        """
+        with self._lock:
+            live = self._live.get(command_id)
+            if (not live or live.binding != binding or live.status != ActionStatus.RUNNING
+                    or self._owners.get(binding.owner) is not live.owner or live.send_revoked
+                    or type(stamp) is not int or type(max_age_ms) is not int
+                    or not 1 <= max_age_ms <= 5000 or not isinstance(port, str) or not port):
+                raise ValueError("segment_evidence_unavailable")
+            manifest = live.owner.manifest
+            action = manifest.by_id(live.command.action_id)
+            if not any(p["id"] == port and (p.get("controlled") or {}).get("enabled")
+                       and action.action_id in p["controlled"]["actions"] for p in manifest.ros2_ports):
+                raise ValueError("undeclared_segment_port")
+            if source is not None:
+                if source not in action.requires_observations:
+                    raise ValueError("undeclared_segment_observation")
+                max_age_ms = min(max_age_ms, manifest.observation_sources[source]["max_age_ms"])
+            if not 0 <= time.monotonic_ns() - stamp <= max_age_ms * 1_000_000:
+                raise ValueError("segment_evidence_unavailable")
+            live.segment_frame = (port, stamp, max_age_ms, source)
+
+    def parent_send_permit(self, command_id: str, binding: OwnerBinding, *, port_id=None) -> bool:
         """B03 step 2: may a *new* native goal still be created for this parent?
 
         Same live facts and the same required-observation freshness as
@@ -437,6 +491,12 @@ class ActionDispatcher:
             now = time.monotonic_ns()
             if now >= live.deadline_ns or now >= live.context.expires_ns:
                 return False
+            if self.locked_resources.intersection(live.owner.manifest.by_id(live.command.action_id).resources):
+                return False
+            if live.segment_frame is not None:
+                port, stamp, max_age_ms, source = live.segment_frame
+                return (port_id == port and 0 <= now - stamp <= max_age_ms * 1_000_000
+                        and self._observations_fresh(live, live.owner, now, refreshed=source))
             return self._observations_fresh(live, live.owner, now)
 
     def _enqueue(self, work: Callable[[], Any], *, priority: bool = False,                 start_id: str = "") -> Future[Any]:
@@ -459,6 +519,10 @@ class ActionDispatcher:
             self._review_required = True
             self._gate = False
             self._faults.append(reason)
+            # An automatic action review cannot acknowledge storage, transport,
+            # owner lifecycle or independent control faults.
+            if reason not in {"uncertain_action", "action_deadline", "recovery_review"}:
+                self._independent_fault = True
             self._wake.set()
         if first and self._emergency_stop is not None:
             try:
@@ -961,7 +1025,7 @@ class ActionDispatcher:
             return tuple(rows)
         return self._enqueue(load)
 
-    def review_stops(self) -> Future[tuple[ActionSnapshot, ...]]:
+    def review_stops(self, *, automatic_epoch: int | None = None) -> Future[tuple[ActionSnapshot, ...]]:
         """Explicit framework review after physical stop; never opens the gate."""
         def review() -> tuple[ActionSnapshot, ...]:
             # One ordered authority read keeps the complete review within one
@@ -977,7 +1041,14 @@ class ActionDispatcher:
             if self.ledger.health.admission_blocked:
                 raise RuntimeError("ledger fault requires new recovered ledger")
             with self._lock:
+                if automatic_epoch is not None and (
+                        self._closed or self._gate or self._epoch != automatic_epoch
+                        or self._pending or self._independent_fault or self._storage_blocked
+                        or not self._recovery_complete
+                        or any(live.status not in TERMINAL_STATUSES for live in self._live.values())):
+                    raise RuntimeError("action_recovery_fenced")
                 self._blocked = False
+                self._independent_fault = False
                 self._review_required = False
                 self._gate = False
                 self._context = None

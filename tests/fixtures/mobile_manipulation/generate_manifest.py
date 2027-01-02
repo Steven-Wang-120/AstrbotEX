@@ -4,7 +4,7 @@ from pathlib import Path
 from astrbot_ex.core.tasks.contracts import action_manifest
 
 def manifest():
-    actions=action_manifest().to_dict()['actions']
+    actions=action_manifest('mobile_manipulation').to_dict()['actions']
     ports=[]
     for name in ('command','lease','cancel','ack','feedback','result','status'):
         pub=name in {'command','lease','cancel'}

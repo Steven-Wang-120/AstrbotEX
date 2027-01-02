@@ -97,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_login_arguments(parser, required=False)
     parser.add_argument("--scenario", choices=SCENARIOS, default="synthetic")
     parser.add_argument("--domain", type=int, default=DEFAULT_DOMAIN,
-                        help=f"ROS domain for this run (default {DEFAULT_DOMAIN}; the JetMax "
+                        help=f"ROS domain for this run (default {DEFAULT_DOMAIN}; the robot "
                              "site itself runs on 0, which must not be reused for synthetic)")
     parser.add_argument("--duration", type=int, default=MIN_DURATION_SEC,
                         help=f"seconds per round, minimum {MIN_DURATION_SEC}")
@@ -150,7 +150,7 @@ def validate_args(args) -> list:
         problems.append("--entry is only valid with --scenario entry")
 
     if args.scenario == "synthetic" and args.domain == 0:
-        problems.append("--scenario synthetic must not use domain 0: that is the live JetMax "
+        problems.append("--scenario synthetic must not use domain 0: that is the live robot "
                         "site domain, not a test domain")
 
     if not args.dry_run:

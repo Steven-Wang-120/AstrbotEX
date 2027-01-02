@@ -706,7 +706,7 @@ class ConnectionManager:
         #: ``upper.*`` dispatch.  Deliberately a separate slot from
         #: ``_business_handler`` so an upper-step request can never fall through
         #: to InteractionCore.
-        self._jetmax_handler = None
+        self.control_extensions = None
         self._step_input_handler: Callable[[str, str, dict[str, Any], bytes | None], tuple[dict[str, Any], bytes | None]] | None = None
         self._control_session_provider: Callable[[], str] | None = None
         self._load()
@@ -956,9 +956,6 @@ class ConnectionManager:
     def set_task_turn_handler(self, handler: Callable) -> None:
         self._task_turn_handler = handler
 
-    def set_jetmax_handler(self, handler):
-        self._jetmax_handler = handler
-
     def set_step_input_handler(self, handler: Callable | None) -> None:
         """Install the ``upper.*`` handler; ``None`` detaches it on shutdown."""
         self._step_input_handler = handler
@@ -1014,10 +1011,13 @@ class ConnectionManager:
 
     def _handle_business_request(self, feature: str, method: str, payload: dict[str, Any], binary: bytes | None,
                                  *, connection_id: str = "") -> tuple[dict[str, Any], bytes | None]:
-        if method.startswith("jetmax."):
-            if feature != CONTROL_CHANNEL or self._jetmax_handler is None:
-                return {"ok":False,"error":{"code":"route_mismatch"}}, None
-            return self._jetmax_handler(connection_id,method,payload,binary)
+        namespace, separator, _ = method.partition(".")
+        extensions = getattr(self, "control_extensions", None)
+        extension = extensions.get(namespace) if separator and extensions is not None else None
+        if extension is not None:
+            if feature != CONTROL_CHANNEL:
+                return {"ok": False, "error": {"code": "route_mismatch"}}, None
+            return extension.handle(connection_id, method, payload, binary)
         if method.startswith("upper."):
             # Upper-step input has its own handler and must never fall back to
             # InteractionCore, the public task handler, or the generic business

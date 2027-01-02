@@ -54,7 +54,7 @@ class MobilePluginTests(unittest.TestCase):
         ports.s['result'].push(value);plugin.on_worker_step();return value
     def test_manifest_matches_single_schema_source(self):
         manifest=json.loads((FIXTURE/'plugin.json').read_text())
-        self.assertEqual(manifest['actions'],action_manifest().to_dict()['actions'])
+        self.assertEqual(manifest['actions'],action_manifest(manifest['id']).to_dict()['actions'])
         self.assertEqual(len(parse_ports(manifest['ros2'])),7)
         self.assertFalse(manifest['enabled_default'])
     def test_callback_queues_move_and_worker_sends_real_protocol(self):

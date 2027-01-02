@@ -226,6 +226,31 @@ class TextActionDispatchTests(unittest.TestCase):
         self.assertEqual([r["action_index"] for r in self.service.primitives.status()["steps"]], [0, 1])
         self.assertEqual(self.service.backend.bind_actions.call_count, 1)
 
+    def test_second_action_retries_without_repeating_the_first(self):
+        self.assertEqual(self.inject([move("arm", 3), move("base", 4)])["phase"], "injected")
+        first = self.wait_command("arm")
+        self.dispatcher.report(first["command_id"], OwnerBinding("arm", 1), "succeeded").result(1)
+        second = self.wait_command("base")
+        report_model = self.service.backend.request_step_json = Mock(return_value={
+            "summary": "The base stopped without completing the motion. The arm step finished earlier."})
+        for n in range(1, 4):
+            self.assertTrue(fixtures.wait_for(lambda: len(self.plugins["base"].commands) == n, timeout=5), self.service.status())
+            current = self.plugins["base"].commands[-1]
+            self.assertEqual(current.goal_id, second["goal_id"])
+            self.assertTrue(fixtures.wait_for(lambda: self.ledger.get(current.command_id).result(1).status == "accepted"))
+            self.dispatcher.report(current.command_id, OwnerBinding("base", 1), "unknown").result(1)
+        self.assertTrue(fixtures.wait_for(lambda: self.service.primitives.phase == "failed", timeout=5), self.service.status())
+        plan = self.service.primitives.status()
+        self.assertEqual(plan["reason"], "action_replan_required")
+        report = plan["steps"][-1]["action_recovery"]
+        self.assertEqual(report["retry_count"], 2)
+        self.assertEqual(report["completed_substeps"], [{"index": 0, "action_id": first["action_id"]}])
+        self.assertEqual(report["robot_state"]["summary"], report_model.return_value["summary"])
+        report_model.assert_called_once()
+        self.assertIn("English only", report_model.call_args.args[0][0]["content"])
+        self.assertEqual(len(self.plugins["arm"].commands), 1)
+        self.assertEqual(self.service.backend.bind_actions.call_count, 1)
+
     def test_invalid_second_action_rejects_entire_segment(self):
         result = self.inject([move("arm", 3), move("base", -1)])
         self.assertEqual(result, {"phase": "rejected", "detail": "model_parameter_schema_invalid"})

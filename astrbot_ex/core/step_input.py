@@ -477,6 +477,17 @@ class StepInputIngress:
                     return _error_response("invalid_request","expected batch_id and plan_id"), None
                 args = (payload["batch_id"],payload["plan_id"])
             value = dict(self._primitive_status(*args) or {}) if callable(self._primitive_status) else {}
+            # Keep sensor payloads local. Preserve requested parameters and
+            # command identities for clients tracking the original batch.
+            if "steps" in value:
+                steps = []
+                for item in value["steps"]:
+                    step = {k: v for k, v in item.items() if k != "result"}
+                    if "commands" in item:
+                        step["commands"] = [{k: cmd[k] for k in ("command_id", "status") if k in cmd}
+                                            for cmd in item["commands"]]
+                    steps.append(step)
+                value["steps"] = steps
             return {'ok': True, 'ex_session': trusted.ex_session, 'primitives': value}, None
         return _error_response("unsupported_method", f"未知方法: {method}"), None
 

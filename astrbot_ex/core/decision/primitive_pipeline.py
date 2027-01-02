@@ -169,17 +169,21 @@ class PrimitivePipeline:
             if self.epoch != service.config_revision or self.backend is not service.backend:
                 self.cancel('configuration_changed')
                 return
+            if service.recovery.pending is not None and self.owns(service.recovery.pending.goal):
+                return  # Preserve this batch, step and suffix until the stop is resolved.
             if service.goals.phase == 'blocked':
                 self.phase, self.reason = 'unknown', service.goals.reason
                 return
             if self.phase == 'running':
                 for row in service._rows:
                     command = json_command(row)
-                    if command.get('goal_id') != self.goal_id:
+                    if command.get('goal_id') != self.goal_id or row.command_id in service.recovery.handled:
                         continue
                     self.steps[-1].update(command_id=row.command_id, state=str(row.status),
                                           result=copy.deepcopy(row.details))
-                    if row.status in {'rejected', 'failed', 'unknown', 'timed_out', 'canceled'}:
+                    if row.status in {'rejected', 'failed', 'unknown', 'timed_out'}:
+                        return  # DecisionService reviews the committed failure before advancing.
+                    if row.status == 'canceled':
                         self.phase, self.reason = str(row.status), getattr(self.provider, "failure_prefix", "command_") + str(row.status)
                         return
                 return  # Existing completion hook retires the Goal before next.

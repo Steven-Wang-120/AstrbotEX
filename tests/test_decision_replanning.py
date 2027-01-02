@@ -238,7 +238,7 @@ class DecisionReplanningTests(WiringFixture):
         self.assertEqual(self.owners["arm"].cancels, [])
         self.assertEqual(self.owners["camera"].cancels, [camera])
 
-    def test_unknown_command_never_becomes_replan_feedback_or_success(self):
+    def test_unknown_command_waits_for_proof_before_retry(self):
         clock = patch('astrbot_ex.core.actions.dispatcher.time.monotonic_ns', return_value=time.monotonic_ns())
         clock.start()
         self.addCleanup(clock.stop)
@@ -251,12 +251,12 @@ class DecisionReplanningTests(WiringFixture):
         self.assertEqual(self.c.journal.snapshot()["goal_summaries"], [])
         self.assertFalse(self.c.state()["execution"]["stop_proven"])
         self.assertEqual(len(self.owners["arm"].commands), 1)
-        # This case deliberately withholds the mock owner's cancellation proof.
-        # Supply late, explicit cleanup evidence without replaying its stop call.
+        self.s.backend.kind = "keep"
         self.server.action_dispatcher.reconcile_stop(cid, OwnerBinding("arm", 1),
-            StopEvidence(cid, True, "arm", "unknown-test-cleanup")).result(3)
-        self.assertEqual(self.s.goals.phase, "blocked")
+            StopEvidence(cid, True, "arm", "unknown-test-parked")).result(3)
+        self.assertTrue(wait_for(lambda: len(self.owners["arm"].commands) == 2, timeout=5), self.diagnostics())
         self.assertEqual(self.c.journal.snapshot()["goal_summaries"], [])
+        self.succeed()
 
     def test_low_confidence_shadow_only_records_original_choice(self):
         self.execute()
@@ -329,12 +329,12 @@ class DecisionReplanningTests(WiringFixture):
             self.s.backend = ScoredBackend()
             validate = self.s._validate_response
             calls, state = [], []
-            def race(*args):
+            def race(*args, **kwargs):
                 calls.append(True)
                 if len(calls) == 2:
                     self.assertTrue(self.s.goals._lock._is_owned())
                     self.assertTrue(self.s.actions.dispatcher._lock._is_owned())
-                selected = validate(*args)
+                selected = validate(*args, **kwargs)
                 if len(calls) == 1:
                     if change == "cancel":
                         self.s.goals.cancel({"schema_version": 1, "request_id": "race-cancel",
