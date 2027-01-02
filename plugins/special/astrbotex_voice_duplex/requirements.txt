@@ -1,0 +1,6 @@
+pyzmq>=26
+tornado>=6.1; sys_platform == "win32"
+sounddevice>=0.5
+numpy>=1.24
+# Needed for the default software AEC. Omit only for hardware AEC or headphones.
+pywebrtc-audio==0.2.0

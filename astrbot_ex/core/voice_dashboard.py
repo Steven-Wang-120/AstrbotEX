@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import threading
 
 
@@ -9,7 +10,7 @@ FIELDS = frozenset((
     'provider_id input_device output_device decision_mode decision_type decision_url '
     'decision_model decision_token_env decision_api_key decision_timeout decision_source '
     'decision_topic decision_threshold forward_threshold quiet_threshold decision_json_mode '
-    'decision_stage'
+    'decision_stage duplex_endpoint aec_enabled ducking_enabled'
 ).split())
 
 
@@ -82,6 +83,10 @@ class VoiceDashboard:
             data = copy.deepcopy(data)
             status = {key: data[key] for key in ('state', 'streaming_enabled', 'worker_running',
                       'runtime_active', 'pending_decisions', 'last_error') if key in data}
+            if record.manifest.id == 'astrbotex_voice_duplex':
+                status.update({key: data[key] for key in (
+                    'proposal', 'task', 'metrics', 'attempt', 'attempt_limit', 'retry_delay'
+                ) if key in data})
             status.setdefault('state', 'disabled' if not record.enabled else 'stopped')
             public_config = {key: value for key, value in config.items()
                              if key in FIELDS and key != 'decision_api_key'}
@@ -126,7 +131,22 @@ class VoiceDashboard:
             status = self.status(record.manifest.id)['status']
             if status.get('worker_running') or status.get('streaming_enabled'):
                 raise ValueError('请先停止连续对话再保存配置')
-            self.manager.update_config(record.manifest.id, {**config, 'streaming_enabled': False})
+            if record.manifest.id == 'astrbotex_voice_duplex':
+                if set(config) - {'duplex_endpoint', 'aec_enabled', 'ducking_enabled', 'input_device', 'output_device'}:
+                    raise ValueError('无效的双工语音配置')
+                for flag in ('aec_enabled', 'ducking_enabled'):
+                    if flag in config and type(config[flag]) is not bool:
+                        raise ValueError('回声消除和快速降音开关必须是布尔值')
+                if 'duplex_endpoint' in config:
+                    value = config['duplex_endpoint']
+                    if (not isinstance(value, str) or not re.fullmatch(r'tcp://[A-Za-z0-9._-]+:[0-9]{1,5}', value)
+                            or not 1 <= int(value.rsplit(':', 1)[1]) <= 65535):
+                        raise ValueError('请输入带端口的 TCP 地址')
+                self.manager.update_config(record.manifest.id, config)
+            else:
+                if set(config) & {'duplex_endpoint', 'aec_enabled', 'ducking_enabled'}:
+                    raise ValueError('所选语音插件不支持双工设置')
+                self.manager.update_config(record.manifest.id, {**config, 'streaming_enabled': False})
             return self.status(record.manifest.id)
 
     def streaming(self, enabled, plugin_id=None):
@@ -136,8 +156,38 @@ class VoiceDashboard:
             record = self.record(plugin_id)
             if enabled and self.controller.runtime.state.value != 'running':
                 raise ValueError('请先在总览启动 EX 运行时')
+            if enabled:
+                for other in self.providers():
+                    if other['enabled'] and other['id'] != record.manifest.id:
+                        info = self.status(other['id'])['status']
+                        if info.get('worker_running') or info.get('streaming_enabled'):
+                            raise ValueError('请先停止正在使用设备的语音插件')
             self._slot(record, 'set_streaming').call('set_streaming', enabled, timeout=5)
             return self.status(record.manifest.id)
+
+    def probe_bridge(self, plugin_id):
+        if not self.query_lock.acquire(blocking=False):
+            raise ValueError('上一项检查尚未结束')
+        try:
+            record = self.record(plugin_id)
+            if record.manifest.id != 'astrbotex_voice_duplex':
+                raise ValueError('请选择双工语音插件')
+            result = self._slot(record, 'probe_bridge').call('probe_bridge', timeout=5)
+            if not isinstance(result, dict) or type(result.get('rtt_ms')) is not int:
+                raise ValueError('无效的双工握手')
+            state = result.get('model_state')
+            return {'ok': True, 'rtt_ms': result['rtt_ms'],
+                    'model_state': state if state in ('online', 'connecting') else 'unknown'}
+        finally:
+            self.query_lock.release()
+
+    def control(self, action, token=None, plugin_id=None):
+        with self.lock:
+            record = self.record(plugin_id)
+            if record.manifest.id != 'astrbotex_voice_duplex' or action not in ('interrupt', 'confirm'):
+                raise ValueError('无效的双工控制')
+            self._slot(record, 'voice_control').call('voice_control', action, token, timeout=3)
+            return {'ok': True}
 
     def devices(self, payload, plugin_id=None):
         if not self.query_lock.acquire(blocking=False):

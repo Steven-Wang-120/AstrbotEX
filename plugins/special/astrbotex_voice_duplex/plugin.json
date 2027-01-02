@@ -1,0 +1,19 @@
+{
+  "id": "astrbotex_voice_duplex",
+  "name": "双工语音 · A.E.B",
+  "version": "0.1.0",
+  "entry": "main.py",
+  "provides": [
+    "trace_plugin"
+  ],
+  "enabled_default": false,
+  "voice_dashboard": true,
+  "config_schema": "config.schema.json",
+  "description": "本机音频和 WebRTC 回声消除。通过独立 ZeroMQ 通道连接 A.E.B 双工模型。",
+  "publishes": [
+    {
+      "topic": "astrbotex_voice_duplex.transcript",
+      "schema": "json"
+    }
+  ]
+}

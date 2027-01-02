@@ -1779,6 +1779,18 @@ body {
 @media (max-width: 680px) { .action-layout { grid-template-columns: minmax(0,1fr); } }
 
 .voice-live-panel { padding: 24px; margin: 20px 0; }
+.voice-live-panel [hidden] { display: none; }
+.voice-duplex-status { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.voice-duplex-status div { padding: 12px; border: 1px solid var(--line, #dbe6df); border-radius: 6px; }
+.voice-duplex-status span { font-size: 12px; opacity: .78; }
+.voice-duplex-status strong { display: block; font-size: 15px; margin-top: 6px; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .voice-duplex-status { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .voice-live-panel .panel-head { flex-wrap: wrap; row-gap: 6px; }
+  .voice-live-panel .panel-meta { max-width: 100%; flex-basis: 100%; white-space: normal; }
+}
+#voiceDuplexIntent { overflow-wrap: anywhere; white-space: pre-wrap; }
+#voiceDuplexTask { overflow-wrap: anywhere; }
 .voice-live-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 16px 0; }
 .voice-live-fields label { display: flex; flex-direction: column; gap: 6px; }
 #voiceLiveEvents { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
